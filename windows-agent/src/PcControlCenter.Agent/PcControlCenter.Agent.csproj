@@ -30,11 +30,19 @@
     <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="Whisper.net" Version="1.9.1" />
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <PackageReference Include="KokoroSharp" Version="0.8.5" GeneratePathProperty="true" />
+    <PackageReference Include="KokoroSharp.CPU" Version="0.8.5" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(WindowsDesktop)' == 'true'">
+    <Content Include="$(PkgKokoroSharp)\content\voices\im_nicola.npy" Link="voices\im_nicola.npy" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgKokoroSharp)\content\voices\LICENSE" Link="Kokoro-Apache-2.0.txt" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="Kokoro-ThirdPartyNotices.txt" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup Condition="'$(WindowsDesktop)' != 'true'">
     <Compile Remove="Desktop\**" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PcControlCenter.Agent.Tests" />
+    <InternalsVisibleTo Include="PcControlCenter.Tests" />
   </ItemGroup>
 </Project>

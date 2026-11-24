@@ -166,10 +166,16 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             Text("Sintesi vocale e risorse", style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("windows" to "Windows", "piper" to "Piper locale", "azure" to "Azure").forEach { (id, label) -> FilterChip(ttsProvider == id, { ttsProvider = id }, { Text(label) }) }
+                listOf("windows" to "Windows", "piper" to "Piper").forEach { (id, label) -> FilterChip(ttsProvider == id, { ttsProvider = id }, { Text(label) }) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("kokoro" to "Kokoro", "azure" to "Azure").forEach { (id, label) -> FilterChip(ttsProvider == id, { ttsProvider = id }, { Text(label) }) }
             }
             if (ttsProvider == "piper") {
                 Text("Voce italiana Riccardo: sintesi offline. Richiede Piper e il modello installati sul PC.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (ttsProvider == "kokoro") {
+                Text("Voce italiana Nicola: sintesi offline. Richiede il modello Kokoro installato sul PC.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (ttsProvider == "azure") {
                 Text("Azure invia il testo della risposta al cloud Microsoft; possono applicarsi costi basati sui caratteri.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

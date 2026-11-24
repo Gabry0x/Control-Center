@@ -4,6 +4,10 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.2.4] - 2026-11-24
+### Added
+- Sintesi vocale locale Kokoro con voce italiana maschile Nicola, selezionabile nelle impostazioni JARVIS; il modello ONNX va installato separatamente.
+
 ## [2.2.3] - 2026-11-24
 ### Added
 - Voce neurale locale Piper con modello italiano Riccardo installabile separatamente, selezionabile nelle impostazioni JARVIS.

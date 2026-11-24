@@ -52,6 +52,13 @@ inviare il testo al cloud. Piper e la voce sono componenti separati: scarica
 `it_IT-riccardo-x_low.onnx` e `it_IT-riccardo-x_low.onnx.json` in `%LOCALAPPDATA%\PcControlCenter\piper`.
 Se mancano i componenti, l'agent segnala l'errore invece di cambiare voce silenziosamente.
 
+Per usare **Kokoro** con la voce italiana maschile Nicola, scarica separatamente il
+[modello Kokoro ONNX](https://github.com/Lyrcaxis/KokoroSharpBinaries/releases/tag/v2.0.0)
+`kokoro.onnx` e collocalo in `%LOCALAPPDATA%\PcControlCenter\kokoro\kokoro.onnx`.
+Seleziona quindi **Kokoro** nelle impostazioni JARVIS. La sintesi avviene sulla CPU, senza
+inviare il testo al cloud; il modello non è incluso nell'agent. La voce Nicola è inclusa.
+Kokoro e le sue voci sono distribuiti sotto licenza Apache 2.0; KokoroSharp è sotto licenza MIT.
+
 ## Sviluppo
 ```bash
 scripts/test-all.sh                                   # test agent + core Android (nessun SDK richiesto)

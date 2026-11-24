@@ -26,6 +26,9 @@ jobs:
       - name: Test
         working-directory: windows-agent
         run: dotnet test --configuration Release --logger "trx;LogFileName=results.trx"
+      - name: Test Kokoro desktop
+        working-directory: windows-agent
+        run: dotnet test tests\PcControlCenter.Tests -c Release -p:WindowsDesktop=true --filter "FullyQualifiedName~KokoroTests"
       - name: Vulnerable dependencies
         working-directory: windows-agent
         shell: pwsh

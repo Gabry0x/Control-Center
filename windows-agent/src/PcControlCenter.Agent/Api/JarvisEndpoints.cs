@@ -76,7 +76,7 @@ public static class JarvisEndpoints
                 WhisperModel = req.WhisperModel is "base" or "small" or "tiny" ? req.WhisperModel : o.WhisperModel,
                 SilenceMs = req.SilenceMs is { } sm ? Math.Clamp(sm, 400, 4000) : o.SilenceMs,
                 ListenTimeoutSeconds = req.ListenTimeoutSeconds is { } lt ? Math.Clamp(lt, 3, 60) : o.ListenTimeoutSeconds,
-                TtsProvider = req.TtsProvider is "windows" or "azure" or "piper" ? req.TtsProvider : o.TtsProvider,
+                TtsProvider = req.TtsProvider is "windows" or "azure" or "piper" or "kokoro" ? req.TtsProvider : o.TtsProvider,
                 AzureRegion = req.AzureRegion?.Trim() is { Length: > 0 } region ? region[..Math.Min(region.Length, 64)] : o.AzureRegion,
                 AzureVoice = req.AzureVoice?.Trim() is { Length: > 0 } azureVoice ? azureVoice[..Math.Min(azureVoice.Length, 128)] : o.AzureVoice,
                 SpeechRatePercent = req.SpeechRatePercent is { } rate ? Math.Clamp(rate, 50, 200) : o.SpeechRatePercent,
@@ -87,7 +87,7 @@ public static class JarvisEndpoints
             };
             if (!Uri.TryCreate(next.BaseUrl, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https"))
                 return Results.BadRequest(new { error = "baseUrl must be an http(s) URL, e.g. http://localhost:3001/v1" });
-            if (req.TtsProvider is not null and not ("windows" or "azure" or "piper")) return Results.BadRequest(new { error = "ttsProvider must be windows, azure or piper" });
+            if (req.TtsProvider is not null and not ("windows" or "azure" or "piper" or "kokoro")) return Results.BadRequest(new { error = "ttsProvider must be windows, azure, piper or kokoro" });
             if (req.AzureSpeechKey?.Length > 4096 || req.ApiKey?.Length > 4096) return Results.BadRequest(new { error = "API key is too long" });
             if (next.TtsProvider == "azure" && string.IsNullOrWhiteSpace(req.AzureRegion) && string.IsNullOrWhiteSpace(o.AzureRegion))
                 return Results.BadRequest(new { error = "azureRegion is required for Azure speech" });

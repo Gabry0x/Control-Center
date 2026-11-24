@@ -380,6 +380,7 @@ public sealed class ResourceManager : IDisposable
             {
                 "azure" => _streamingTts is AzureSpeechTts,
                 "piper" => _streamingTts is PiperTts,
+                "kokoro" => _streamingTts is KokoroTts,
                 _ => _streamingTts is StreamingWindowsTts,
             };
             if (!matchesProvider)
@@ -389,6 +390,7 @@ public sealed class ResourceManager : IDisposable
                 {
                     "azure" => new AzureSpeechTts(_settings, _log),
                     "piper" => new PiperTts(_dataDirectory),
+                    "kokoro" => new KokoroTts(_dataDirectory),
                     _ => new StreamingWindowsTts(),
                 };
             }
