@@ -376,13 +376,24 @@ public sealed class ResourceManager : IDisposable
         lock (_ttsLock)
         {
             var options = _settings.Options;
-            var useAzure = options.TtsProvider == "azure";
-            if (_streamingTts is null || useAzure != (_streamingTts is AzureSpeechTts))
+            var matchesProvider = options.TtsProvider switch
+            {
+                "azure" => _streamingTts is AzureSpeechTts,
+                "piper" => _streamingTts is PiperTts,
+                _ => _streamingTts is StreamingWindowsTts,
+            };
+            if (!matchesProvider)
             {
                 _streamingTts?.Dispose();
-                _streamingTts = useAzure ? new AzureSpeechTts(_settings, _log) : new StreamingWindowsTts();
+                _streamingTts = options.TtsProvider switch
+                {
+                    "azure" => new AzureSpeechTts(_settings, _log),
+                    "piper" => new PiperTts(_dataDirectory),
+                    _ => new StreamingWindowsTts(),
+                };
             }
-            _streamingTts.Configure(options.VoiceName, options.SpeechVolume, options.SpeechRatePercent);
+            var tts = _streamingTts ?? throw new InvalidOperationException("Speech provider was not initialized.");
+            tts.Configure(options.VoiceName, options.SpeechVolume, options.SpeechRatePercent);
         }
         return Task.CompletedTask;
     }

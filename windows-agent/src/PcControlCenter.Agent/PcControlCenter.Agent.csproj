@@ -21,6 +21,9 @@
     <OutputType>WinExe</OutputType>
     <ApplicationIcon>Desktop\app.ico</ApplicationIcon>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(WindowsDesktop)' == 'true' and '$(PublishSingleFile)' == 'true'">
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+  </PropertyGroup>
   <ItemGroup Condition="'$(WindowsDesktop)' == 'true'">
     <PackageReference Include="QRCoder" Version="1.6.0" />
     <!-- JARVIS voice: microphone/playback and local speech-to-text (whisper.cpp, CPU) -->

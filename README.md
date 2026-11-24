@@ -42,6 +42,16 @@ Doppio clic sull'icona nella tray → QR code di pairing.
 temperature e sensori, [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) per l'equalizzatore,
 SteelSeries GG con Sonar per i canali Sonar.
 
+### Voce neurale locale per JARVIS
+Nelle impostazioni JARVIS seleziona **Piper locale** per usare la voce italiana maschile Riccardo, senza
+inviare il testo al cloud. Piper e la voce sono componenti separati: scarica
+[Piper per Windows x64](https://github.com/rhasspy/piper/releases/tag/2023.11.14-2) e il modello
+[Riccardo x_low e il suo file JSON](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/it/it_IT/riccardo/x_low)
+(verifica anche le rispettive licenze). Estrai Piper nella cartella dati dell'agent in modo che esista
+`%LOCALAPPDATA%\PcControlCenter\piper\piper\piper.exe` e colloca entrambi i file
+`it_IT-riccardo-x_low.onnx` e `it_IT-riccardo-x_low.onnx.json` in `%LOCALAPPDATA%\PcControlCenter\piper`.
+Se mancano i componenti, l'agent segnala l'errore invece di cambiare voce silenziosamente.
+
 ## Sviluppo
 ```bash
 scripts/test-all.sh                                   # test agent + core Android (nessun SDK richiesto)

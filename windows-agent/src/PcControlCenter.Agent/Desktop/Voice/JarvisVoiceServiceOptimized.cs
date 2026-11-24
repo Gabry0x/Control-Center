@@ -37,6 +37,7 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
     private CancellationTokenSource? _sessionCts;
     private JarvisResourceState _lastResourceState = JarvisResourceState.Standby;
     private string? _error;
+    private string? _sessionError;
     private bool _disposed;
     private volatile bool _isRunning;
     public bool IsRunning => _isRunning;
@@ -45,7 +46,7 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
 
     public string? Status => !settings.Options.VoiceEnabled
         ? "Voice is disabled in JARVIS settings"
-        : _error ?? _resources.State switch
+        : _error ?? _sessionError ?? _resources.State switch
         {
             JarvisResourceState.Standby => "Ready",
             JarvisResourceState.Listening => "Listening...",
@@ -171,7 +172,7 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
                 break;
             case VoiceCommand.Standby:
                 Stop();
-                _ = Task.Run(() => SayWithPersonalityAsync("Torno in standby.", _stoppingCts.Token, forceLegacy: true));
+                _ = Task.Run(() => SayWithPersonalityAsync("Torno in standby.", _stoppingCts.Token));
                 break;
         }
     }
@@ -188,6 +189,7 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
 
         try
         {
+            _sessionError = null;
             // Transition to listening state (loads Whisper)
             await _resources.TransitionToAsync(JarvisResourceState.Listening, ct);
             _diagnostics.UpdateSystemMetrics(GetProcessMemoryMB(), GetProcessCpuPercent());
@@ -207,7 +209,7 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
                 // Check if we should auto-standby
                 if (misses >= 2)
                 {
-                    await SayWithPersonalityAsync("Torno in standby.", ct, forceLegacy: true);
+                    await SayWithPersonalityAsync("Torno in standby.", ct);
                     break;
                 }
 
@@ -224,7 +226,7 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
                 {
                     misses++;
                     var followUp = _personality.GetFollowUpPrompt();
-                    await SayWithPersonalityAsync(followUp, ct, forceLegacy: true);
+                    await SayWithPersonalityAsync(followUp, ct);
                     continue;
                 }
 
@@ -244,7 +246,7 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
                     _diagnostics.RecordRequestOutcome(false, requestTimer!.Elapsed.TotalMilliseconds);
                     requestInProgress = false;
                     misses++;
-                    await SayWithPersonalityAsync("Non ho capito, puoi ripetere?", ct, forceLegacy: true);
+                    await SayWithPersonalityAsync("Non ho capito, puoi ripetere?", ct);
                     continue;
                 }
 
@@ -253,7 +255,7 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
                 if (cmd == VoiceCommand.Stop) { _diagnostics.RecordRequestOutcome(true, requestTimer!.Elapsed.TotalMilliseconds); requestInProgress = false; break; }
                 if (cmd == VoiceCommand.Standby)
                 {
-                    await SayWithPersonalityAsync("Torno in standby.", ct, forceLegacy: true);
+                    await SayWithPersonalityAsync("Torno in standby.", ct);
                     _diagnostics.RecordRequestOutcome(true, requestTimer!.Elapsed.TotalMilliseconds); requestInProgress = false; break;
                 }
 
@@ -280,7 +282,7 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
                     jarvis.SetState(JarvisState.Thinking);
                     var thinkingFiller = _personality.GetThinkingFiller();
                     using var fillerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    var fillerTask = SayWithPersonalityAsync(thinkingFiller, fillerCts.Token, forceLegacy: true);
+                    var fillerTask = SayWithPersonalityAsync(thinkingFiller, fillerCts.Token);
 
                     _diagnostics.UpdateSystemMetrics(GetProcessMemoryMB(), GetProcessCpuPercent());
                     var llmSw = Stopwatch.StartNew();
@@ -327,8 +329,12 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
         {
             if (requestInProgress && requestTimer is not null) _diagnostics.RecordRequestOutcome(false, requestTimer.Elapsed.TotalMilliseconds);
             log.LogWarning(e, "JARVIS voice session failed");
-            jarvis.SetState(JarvisState.Error, e.Message);
-            try { await SayWithPersonalityAsync("Ho avuto un problema con l'audio.", stoppingToken, forceLegacy: true); } catch { }
+            _sessionError = e is FileNotFoundException && e.Message.Contains("Native Library", StringComparison.OrdinalIgnoreCase)
+                ? "Whisper non disponibile: librerie native mancanti. Reinstalla l'agent completo."
+                : "JARVIS voice session failed: " + e.Message;
+            try { await _resources.GetLegacySpeaker().SpeakAsync("Non riesco ad avviare la sessione vocale. Controlla lo stato di JARVIS nell'app.", stoppingToken); }
+            catch (Exception speechError) { log.LogWarning(speechError, "JARVIS could not speak the session error"); }
+            jarvis.SetState(JarvisState.Error, _sessionError);
         }
         finally
         {
@@ -369,24 +375,15 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
         }
     }
 
-    private async Task SayWithPersonalityAsync(string text, CancellationToken ct, bool forceLegacy = false)
+    private async Task SayWithPersonalityAsync(string text, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
         jarvis.SetState(JarvisState.Speaking);
 
         try
         {
-            if (forceLegacy)
-            {
-                await _resources.GetLegacySpeaker().SpeakAsync(text, ct);
-            }
-            else
-            {
-                // Use streaming TTS with sentence splitting
-                var sentences = Sentences.Split(text);
-                var sentenceStream = ToAsyncSentences(sentences);
-                await _resources.SpeakStreamAsync(sentenceStream, ct);
-            }
+            var sentences = Sentences.Split(text);
+            await _resources.SpeakStreamAsync(ToAsyncSentences(sentences), ct);
         }
         finally
         {

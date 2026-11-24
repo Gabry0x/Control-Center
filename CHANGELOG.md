@@ -4,6 +4,14 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.2.3] - 2026-11-24
+### Added
+- Voce neurale locale Piper con modello italiano Riccardo installabile separatamente, selezionabile nelle impostazioni JARVIS.
+
+### Fixed
+- Le librerie native Whisper sono incluse nel pacchetto desktop, anche quando si usa il solo eseguibile.
+- Gli errori della sessione vocale rimangono visibili nello stato JARVIS; le risposte usano il provider vocale scelto.
+
 ## [2.2.2] - 2026-11-24
 ### Added
 - Sintesi vocale neurale Azure opzionale con credenziali protette DPAPI, streaming audio, velocità configurabile e fallback locale Windows.
