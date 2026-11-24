@@ -25,9 +25,11 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         var menu = new ContextMenuStrip();
         menu.Items.Add("Pair a phone (QR code)…", null, (_, _) => ShowPairing());
-        menu.Items.Add("Paired devices…", null, (_, _) => MessageBox.Show(
-            string.Join(Environment.NewLine, devices.List().Select(d => $"{d.Name}  (paired {d.PairedAt:g}, last seen {d.LastSeen:g})")).DefaultIfEmpty("No devices").First(),
-            "PC Control Center — devices"));
+        menu.Items.Add("Paired devices…", null, (_, _) =>
+        {
+            var lines = devices.List().Select(d => $"{d.Name}  (paired {d.PairedAt:g}, last seen {d.LastSeen:g})").ToList();
+            MessageBox.Show(lines.Count == 0 ? "No devices" : string.Join(Environment.NewLine, lines), "PC Control Center — devices");
+        });
         menu.Items.Add("Open data folder", null, (_, _) => Process.Start(new ProcessStartInfo { FileName = options.DataDirectory, UseShellExecute = true }));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit agent", null, (_, _) => lifetime.StopApplication());
