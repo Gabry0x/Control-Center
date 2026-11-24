@@ -52,6 +52,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import kotlin.math.roundToInt
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -87,6 +88,7 @@ import com.pcc.app.ui.components.SkeletonLine
 import com.pcc.app.ui.components.NeonProgress
 import com.pcc.app.ui.components.NeonSlider
 import com.pcc.app.ui.theme.Tokens
+import com.pcc.core.media.HeldValue
 import com.pcc.core.media.NowPlaying
 import com.pcc.core.model.ActionDefinition
 import com.pcc.core.model.Actions
@@ -120,18 +122,29 @@ fun SpotifyWidget(large: Boolean) {
     // With the Spotify account linked, volume and seek go through the Web API: that is Spotify's own slider,
     // the one shown in the desktop app. Polled every 3 s, only while the app is visible and something plays.
     val webLinked by c.spotify.connected.collectAsStateWithLifecycle()
+    // The volume the user set is kept until Spotify reports it (it applies it with a delay): no jumping back.
+    val heldVolume = remember { HeldValue<Int>() }
     var webVolume by remember { mutableStateOf<Int?>(null) }
     var webError by remember { mutableStateOf<String?>(null) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val active = feed is MediaFeed.Active
+    // Linked: the Web API owns the track position (Windows reports a stale one after a seek).
+    DisposableEffect(webLinked) {
+        c.events.externalProgress = webLinked
+        onDispose { c.events.externalProgress = false }
+    }
     LaunchedEffect(webLinked, active) {
         if (!webLinked || !active) { webVolume = null; return@LaunchedEffect }
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             while (true) {
                 runCatching { c.spotify.api.playback() }
-                    .onSuccess { p -> webVolume = p?.volumePercent?.takeIf { p.supportsVolume }; webError = null }
+                    .onSuccess { p ->
+                        webVolume = heldVolume.polled(p?.volumePercent?.takeIf { p.supportsVolume }, System.currentTimeMillis())
+                        if (p != null) c.events.applyExternalProgress(p.progressMs?.let { it / 1000.0 }, p.isPlaying)
+                        webError = null
+                    }
                     .onFailure { webError = it.message }
-                delay(if (webError == null) 3000 else 10_000)
+                delay(if (webError == null) 2000 else 10_000)
             }
         }
     }
@@ -159,7 +172,7 @@ fun SpotifyWidget(large: Boolean) {
                             else send(Actions.of("spotify.seek", "Seek", "positionSeconds" to s)) { it.copy(positionSeconds = s) }
                         },
                         onVolume = { v ->
-                            if (webLinked) { webVolume = v; web { c.spotify.api.setVolume(v) } }
+                            if (webLinked) { heldVolume.set(v, System.currentTimeMillis()); webVolume = v; web { c.spotify.api.setVolume(v) } }
                             else send(Actions.of("spotify.set_volume", "Volume Spotify", "level" to v)) { it.copy(volume = v) }
                         },
                     )

@@ -4,6 +4,14 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-11-24
+### Fixed
+- Spotify: pausa, shuffle, repeat, posizione e volume non tornano più indietro dopo un comando. Il valore impostato resta finché il PC o Spotify lo confermano (massimo 4 s).
+- Spotify collegato: la posizione nel brano arriva dalla Web API (Windows riportava quella vecchia dopo uno spostamento); volume aggiornato ogni 2 s.
+
+### Changed
+- Schermo intero: la barra di navigazione di Android è nascosta (riappare con uno swipe dal bordo).
+
 ## [1.3.0] - 2026-11-24
 ### Added
 - Collegamento a Spotify (Web API, login PKCE): il cursore del volume è quello dell'app Spotify e lo spostamento nel brano funziona sempre. Senza collegamento resta il volume del mixer di Windows, indicato come tale.

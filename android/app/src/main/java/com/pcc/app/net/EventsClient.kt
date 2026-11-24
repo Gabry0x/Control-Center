@@ -2,6 +2,7 @@ package com.pcc.app.net
 
 import com.pcc.core.agent.PairedPc
 import com.pcc.core.media.MetricHistory
+import com.pcc.core.media.MediaReconciler
 import com.pcc.core.media.NowPlaying
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -111,21 +112,36 @@ class EventsClient(private val scope: CoroutineScope) {
         socket?.close(1000, "bye"); socket = null
         _state.value = ConnectionState.DISCONNECTED
         _media.value = MediaFeed.Unknown
+        reconciler.sample(null, System.currentTimeMillis())
     }
 
     /** Applies a now-playing payload (from a "media" event or a spotify.now_playing result). Null data = Spotify closed. */
+    /** Merges agent samples, local commands and Web API progress so the UI never jumps back after a command. */
+    private val reconciler = MediaReconciler()
+
+    /** Spotify account linked: the Web API owns the position (Windows reports a stale one after a seek). */
+    var externalProgress: Boolean
+        get() = reconciler.externalProgress
+        set(v) { reconciler.externalProgress = v }
+
+    @Synchronized
     fun applyMedia(data: JsonElement?) {
-        val previous = (_media.value as? MediaFeed.Active)?.np
-        _media.value = NowPlaying.parse(data, previous, System.currentTimeMillis())?.let { MediaFeed.Active(it) } ?: MediaFeed.Idle
+        val now = System.currentTimeMillis()
+        val parsed = NowPlaying.parse(data, reconciler.current, now)
+        _media.value = reconciler.sample(parsed, now)?.let { MediaFeed.Active(it) } ?: MediaFeed.Idle
     }
 
-    /** Optimistic local change after a command, until the agent confirms with the next event. */
+    /** Optimistic local change after a command; the changed fields are held until the player confirms them. */
+    @Synchronized
     fun patchMedia(transform: (NowPlaying) -> NowPlaying) {
-        val current = _media.value as? MediaFeed.Active ?: return
-        val now = System.currentTimeMillis()
-        // Re-anchor the progress so the change of play state does not make the bar jump.
-        val anchored = current.np.copy(positionSeconds = current.np.positionAt(now), receivedAt = now)
-        _media.value = MediaFeed.Active(transform(anchored))
+        reconciler.command(System.currentTimeMillis(), transform)?.let { _media.value = MediaFeed.Active(it) }
+    }
+
+    /** Position / play state from the Spotify Web API. */
+    @Synchronized
+    fun applyExternalProgress(positionSeconds: Double?, playing: Boolean?) {
+        if (_media.value !is MediaFeed.Active) return
+        reconciler.external(positionSeconds, playing, System.currentTimeMillis())?.let { _media.value = MediaFeed.Active(it) }
     }
 }
 
