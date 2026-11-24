@@ -51,7 +51,7 @@ import com.pcc.app.data.AppSettings
 import com.pcc.app.data.WidgetSize
 import com.pcc.app.net.ConnectionState
 import com.pcc.app.ui.components.GlassCard
-import com.pcc.app.ui.components.StatusPill
+import com.pcc.app.ui.components.StatusDot
 
 import com.pcc.app.ui.theme.Tokens
 import kotlinx.coroutines.delay
@@ -69,7 +69,7 @@ internal fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.contentOrNu
 private fun widgetSpan(size: WidgetSize, columns: Int) = if (size == WidgetSize.SMALL) 1 else if (columns >= 4) columns / 2 else columns
 
 @Composable
-fun HomeScreen(onOpenAi: () -> Unit, onPair: () -> Unit, onSettings: () -> Unit) {
+fun HomeScreen(onOpenAi: () -> Unit, onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit) {
     val c = LocalContainer.current
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val state by c.events.state.collectAsStateWithLifecycle()
@@ -93,14 +93,14 @@ fun HomeScreen(onOpenAi: () -> Unit, onPair: () -> Unit, onSettings: () -> Unit)
                 }
             }
             items(settings.homeWidgets, key = { it }, span = { w -> GridItemSpan(widgetSpan(settings.sizeOf(w), maxLineSpan)) }) { w ->
-                Box(Modifier.animateItem()) { HomeWidget(w, settings.sizeOf(w), settings, onOpenAi) }
+                Box(Modifier.animateItem()) { HomeWidget(w, settings.sizeOf(w), settings, onOpenAi, onOpenSection, onOpenMacros) }
             }
             if (settings.homeWidgets.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                 GlassCard {
-                    Text("Your dashboard is empty", style = MaterialTheme.typography.titleMedium)
-                    Text("Add widgets to see your PC at a glance.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("La dashboard è vuota", style = MaterialTheme.typography.titleMedium)
+                    Text("Aggiungi i widget per vedere il PC a colpo d'occhio.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(10.dp))
-                    Button(onClick = { editing = true }) { Text("Add widgets") }
+                    Button(onClick = { editing = true }) { Text("Aggiungi widget") }
                 }
             }
         }
@@ -109,7 +109,7 @@ fun HomeScreen(onOpenAi: () -> Unit, onPair: () -> Unit, onSettings: () -> Unit)
 }
 
 @Composable
-private fun HomeWidget(id: String, size: WidgetSize, settings: AppSettings, onOpenAi: () -> Unit) {
+private fun HomeWidget(id: String, size: WidgetSize, settings: AppSettings, onOpenAi: () -> Unit, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit) {
     val large = size == WidgetSize.LARGE
     when (id) {
         "spotify" -> SpotifyWidget(large)
@@ -119,6 +119,8 @@ private fun HomeWidget(id: String, size: WidgetSize, settings: AppSettings, onOp
         "apps" -> ActiveAppsWidget(large)
         "quick" -> QuickControlsWidget(large)
         "equalizer" -> EqualizerWidget(large)
+        "sonar" -> SonarWidget(large)
+        "shortcuts" -> ShortcutsWidget(onOpenSection, onOpenMacros)
         "ai" -> AiWidget(onOpenAi)
         "storage" -> StorageWidget()
         "system" -> SystemWidget()
@@ -131,29 +133,33 @@ private fun HomeHeader(pcName: String?, state: ConnectionState?, onEdit: () -> U
     Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         LogoMark()
         Spacer(Modifier.width(12.dp))
+        // As in the reference design: app name as the title, "● Connesso · <PC>" underneath.
         Column(Modifier.weight(1f)) {
-            Text("PC Control Center", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(pcName ?: "No PC paired", style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (state != null) {
-                Spacer(Modifier.height(4.dp))
-                val (label, color) = when (state) {
-                    ConnectionState.CONNECTED -> "Online" to Tokens.ok
-                    ConnectionState.CONNECTING -> "Connecting…" to Tokens.warn
-                    ConnectionState.UNAUTHORIZED -> "Access revoked" to Tokens.danger
-                    ConnectionState.ERROR, ConnectionState.DISCONNECTED -> "Offline" to Tokens.danger
-                }
-                StatusPill(label, color)
+            Text("PC Control Center", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            val (label, color) = when (state) {
+                null -> "Nessun PC associato" to Tokens.muted
+                ConnectionState.CONNECTED -> "Connesso" to Tokens.ok
+                ConnectionState.CONNECTING -> "Connessione…" to Tokens.warn
+                ConnectionState.UNAUTHORIZED -> "Accesso revocato" to Tokens.danger
+                ConnectionState.ERROR, ConnectionState.DISCONNECTED -> "Offline" to Tokens.danger
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StatusDot(color)
+                Spacer(Modifier.width(6.dp))
+                Text(label + (pcName?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        IconButton(onClick = onEdit) { Icon(Icons.Rounded.Tune, "Customize dashboard") }
-        IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
+        IconButton(onClick = onEdit) { Icon(Icons.Rounded.Tune, "Personalizza la dashboard") }
+        IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Impostazioni") }
     }
 }
 
 @Composable
 private fun LogoMark() {
     Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Tokens.violet, Tokens.blue, Tokens.cyan))),
+        Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Tokens.violet, Tokens.cyan, Tokens.cyan))),
         contentAlignment = Alignment.Center,
     ) { Icon(Icons.Rounded.Computer, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
 }
@@ -161,11 +167,11 @@ private fun LogoMark() {
 @Composable
 private fun PairCard(onPair: () -> Unit) {
     GlassCard(tint = Tokens.violet) {
-        Text("Connect your PC", style = MaterialTheme.typography.titleLarge)
+        Text("Collega il tuo PC", style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(4.dp))
-        Text("Install the PC Control Center agent on Windows, then scan the QR code from its tray icon.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Installa l'agent PC Control Center su Windows, poi scansiona il QR code dalla sua icona nell'area di notifica.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(14.dp))
-        Button(onClick = onPair) { Text("Pair a PC") }
+        Button(onClick = onPair) { Text("Associa un PC") }
     }
 }
 
@@ -182,21 +188,21 @@ private fun ConnectionBanner(state: ConnectionState, error: String?, onRetry: ()
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(when (state) {
-                    ConnectionState.CONNECTING -> "Connecting to your PC…"
-                    ConnectionState.UNAUTHORIZED -> "This phone is no longer paired"
-                    else -> "PC unreachable"
+                    ConnectionState.CONNECTING -> "Connessione al PC…"
+                    ConnectionState.UNAUTHORIZED -> "Questo telefono non è più associato"
+                    else -> "PC non raggiungibile"
                 }, style = MaterialTheme.typography.titleSmall)
                 val detail = when (state) {
-                    ConnectionState.CONNECTING -> "Make sure the agent is running and both devices are on the same network."
-                    ConnectionState.UNAUTHORIZED -> "Pair again from the agent's tray icon."
-                    else -> "Retrying automatically." + (error?.let { " ($it)" } ?: "")
+                    ConnectionState.CONNECTING -> "Controlla che l'agent sia avviato e che i due dispositivi siano sulla stessa rete."
+                    ConnectionState.UNAUTHORIZED -> "Associalo di nuovo dall'icona dell'agent."
+                    else -> "Nuovo tentativo automatico." + (error?.let { " ($it)" } ?: "")
                 }
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
             when (state) {
-                ConnectionState.UNAUTHORIZED -> TextButton(onClick = onPair) { Text("Pair") }
+                ConnectionState.UNAUTHORIZED -> TextButton(onClick = onPair) { Text("Associa") }
                 ConnectionState.CONNECTING -> {}
-                else -> TextButton(onClick = onRetry) { Text("Retry") }
+                else -> TextButton(onClick = onRetry) { Text("Riprova") }
             }
         }
     }

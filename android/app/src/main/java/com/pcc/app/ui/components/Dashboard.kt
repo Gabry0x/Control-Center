@@ -26,6 +26,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,8 +72,11 @@ fun GlassCard(
             .border(1.dp, LocalPccColors.current.cardBorder, shape)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(contentPadding),
-        content = content,
-    )
+    ) {
+        // Cards are drawn with plain modifiers, not a Surface, so set the text/icon color explicitly
+        // (otherwise it falls back to black on the dark theme).
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) { content() }
+    }
 }
 
 /** Small colored icon in a rounded square, used as the leading mark of card headers and tiles. */

@@ -122,6 +122,11 @@ fun SettingsScreen(onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> U
                 FilterChip(s.ai.provider == p, { update { it.copy(ai = AiSettings(p)) } }, { Text(p.label) }, Modifier.padding(end = 4.dp))
             } }
             OutlinedTextField(model, { model = it }, label = { Text("Model") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            ModelPicker(s.ai.copy(baseUrl = baseUrl.trim().ifBlank { s.ai.baseUrl }), apiKey.trim().ifBlank { null }) { picked ->
+                model = picked
+                update { it.copy(ai = it.ai.copy(model = picked)) }
+                scope.launch { snackbar.showSnackbar("Model set to $picked") }
+            }
             OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text("Endpoint") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             if (s.ai.provider.needsKey) {
                 val hasKey = c.secrets.has(SecretStore.aiKey(s.ai.provider.name))

@@ -87,4 +87,4 @@ fun KeyValue(key: String, value: String) {
     }
 }
 
-val PALETTE = listOf("#7C5CFF", "#3B82F6", "#22D3EE", "#5B8DEF", "#7E57C2", "#AB47BC", "#EC407A", "#EF5350", "#FF7043", "#FFA726", "#FFCA28", "#9CCC65", "#26A69A", "#1DB954", "#29B6F6", "#5865F2", "#78909C", "#8D6E63", "#24292F")
+val PALETTE = listOf("#8555F2", "#A78BFA", "#22D3EE", "#67E8F9", "#5B8DEF", "#7E57C2", "#AB47BC", "#EC407A", "#EF5350", "#FF7043", "#FFA726", "#FFCA28", "#9CCC65", "#26A69A", "#1DB954", "#29B6F6", "#5865F2", "#78909C", "#8D6E63", "#24292F")

@@ -48,6 +48,8 @@ class AppContainer(context: Context) {
     val workspaceStore = FileWorkspaceStore(dir)
     val workspace = WorkspaceRepository(workspaceStore, scope)
     val diagnostics = DiagnosticsLog(dir)
+    /** Section the Sections tab should open next (set by Home shortcuts, consumed by the workspace screen). */
+    val sectionRequest = MutableStateFlow<String?>(null)
     val events = EventsClient(scope)
 
     private val _pending = MutableStateFlow<PendingConfirmation?>(null)

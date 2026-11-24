@@ -36,6 +36,8 @@ var platform = PlatformFactory.Create();
 #if WINDOWS_DESKTOP
 platform = platform with { NowPlaying = new PcControlCenter.Agent.Desktop.SmtcNowPlayingService() };
 #endif
+if (OperatingSystem.IsWindows())
+    platform = platform with { Sonar = new PcControlCenter.Plugins.Audio.SonarHttpApi(PcControlCenter.Plugins.Audio.SonarHttpApi.DefaultCorePropsPath) };
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory);
 
 builder.Services.AddSingleton(options);
@@ -59,6 +61,7 @@ builder.Services.AddSingleton(sp => new AgentRuntime(options, AgentRuntime.LoadO
 builder.Services.AddSingleton(platform.Hardware);
 builder.Services.AddSingleton(platform.SystemInfo);
 builder.Services.AddSingleton(platform.NowPlaying);
+builder.Services.AddSingleton(platform.Mixer);
 builder.Services.AddHostedService<AutoCommitService>();
 builder.Services.AddHostedService<DiscoveryResponder>();
 #if WINDOWS_DESKTOP

@@ -38,10 +38,10 @@ import com.pcc.app.data.WidgetSize
 import kotlinx.coroutines.launch
 
 internal val widgetLabels = mapOf(
-    "spotify" to "Spotify", "cpu" to "CPU", "gpu" to "GPU", "ram" to "RAM", "disk" to "Disk", "quick" to "Quick controls",
-    "apps" to "Active apps", "network" to "Network", "equalizer" to "Equalizer", "ai" to "AI assistant",
-    "cpu_temp" to "CPU temperature", "gpu_temp" to "GPU temperature", "storage" to "Storage (per drive)", "system" to "System info",
-    "processes" to "Top processes",
+    "spotify" to "Spotify", "cpu" to "CPU", "gpu" to "GPU", "ram" to "RAM", "disk" to "Disco", "quick" to "Controlli rapidi", "sonar" to "SteelSeries Sonar", "shortcuts" to "Scorciatoie",
+    "apps" to "Applicazioni attive", "network" to "Rete", "equalizer" to "Equalizzatore (Equalizer APO)", "ai" to "Assistente AI",
+    "cpu_temp" to "Temperatura CPU", "gpu_temp" to "Temperatura GPU", "storage" to "Archiviazione (per unità)", "system" to "Info sistema",
+    "processes" to "Processi più pesanti",
 )
 
 /** Dashboard customization. Every change is saved immediately (settings.json), so it survives restarts. */
@@ -59,10 +59,10 @@ internal fun WidgetEditor(onDone: () -> Unit) {
         LazyColumn(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Customize dashboard", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onDone) { Text("Done") }
+                    Text("Personalizza la dashboard", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onDone) { Text("Fatto") }
                 }
-                Text("Show, hide, reorder and resize the cards. Changes are saved automatically.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Mostra, nascondi, riordina e ridimensiona le card. Le modifiche vengono salvate subito.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(12.dp))
             }
             items(shown, key = { "on-$it" }) { w ->
@@ -75,7 +75,7 @@ internal fun WidgetEditor(onDone: () -> Unit) {
             }
             if (hidden.isNotEmpty()) item {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text("Hidden", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Nascosti", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             items(hidden, key = { "off-$it" }) { w ->
                 EditorRow(w, visible = false, size = settings.sizeOf(w),
@@ -83,12 +83,12 @@ internal fun WidgetEditor(onDone: () -> Unit) {
             }
             item {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                ToggleRow("Show graphs", "Sparklines under CPU, GPU, RAM and network", settings.showSparklines) { on -> update { it.copy(showSparklines = on) } }
-                ToggleRow("Show temperatures", "On the CPU and GPU cards", settings.showTemperatures) { on -> update { it.copy(showTemperatures = on) } }
+                ToggleRow("Mostra grafici", "Sotto CPU, GPU, RAM e rete", settings.showSparklines) { on -> update { it.copy(showSparklines = on) } }
+                ToggleRow("Mostra temperature", "Nelle card CPU e GPU", settings.showTemperatures) { on -> update { it.copy(showTemperatures = on) } }
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = {
                     update { it.copy(homeWidgets = AppSettings.DEFAULT_WIDGETS, widgetSizes = emptyMap(), showSparklines = true, showTemperatures = true) }
-                }) { Text("Reset to default layout") }
+                }) { Text("Ripristina il layout predefinito") }
                 Spacer(Modifier.height(16.dp))
             }
         }
@@ -114,8 +114,8 @@ private fun EditorRow(id: String, visible: Boolean, size: WidgetSize, onVisible:
             }
         }
         if (visible) {
-            IconButton(onClick = { onUp?.invoke() }, enabled = onUp != null, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.KeyboardArrowUp, "Move ${widgetLabels[id] ?: id} up") }
-            IconButton(onClick = { onDown?.invoke() }, enabled = onDown != null, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.KeyboardArrowDown, "Move ${widgetLabels[id] ?: id} down") }
+            IconButton(onClick = { onUp?.invoke() }, enabled = onUp != null, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.KeyboardArrowUp, "Sposta ${widgetLabels[id] ?: id} su") }
+            IconButton(onClick = { onDown?.invoke() }, enabled = onDown != null, modifier = Modifier.size(40.dp)) { Icon(Icons.Rounded.KeyboardArrowDown, "Sposta ${widgetLabels[id] ?: id} giù") }
         }
     }
 }

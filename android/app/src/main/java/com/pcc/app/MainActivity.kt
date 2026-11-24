@@ -25,7 +25,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -76,8 +78,8 @@ val LocalSnackbar = staticCompositionLocalOf<SnackbarHostState> { error("No snac
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 private val tabs = listOf(
-    Tab("home", "Home", Icons.Rounded.Home), Tab("workspace", "Sections", Icons.Rounded.Dashboard),
-    Tab("ai", "AI", Icons.Rounded.AutoAwesome), Tab("plugins", "Plugins", Icons.Rounded.Extension), Tab("settings", "Settings", Icons.Rounded.Settings),
+    Tab("home", "Home", Icons.Rounded.Home), Tab("workspace", "Sezioni", Icons.Rounded.Dashboard),
+    Tab("plugins", "Plugin", Icons.Rounded.Extension), Tab("settings", "Impostazioni", Icons.Rounded.Settings),
 )
 
 class MainActivity : ComponentActivity() {
@@ -115,6 +117,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandled: () -> Unit) {
     val nav = rememberNavController()
+    val container = LocalContainer.current
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     LaunchedEffect(pairingLink) {
@@ -127,7 +130,13 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     AppBackdrop()
     Scaffold(
         containerColor = Color.Transparent,
-        snackbarHost = { SnackbarHost(snackbar) },
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                Snackbar(data, containerColor = MaterialTheme.colorScheme.surfaceContainerHighest, contentColor = MaterialTheme.colorScheme.onSurface,
+                    actionColor = MaterialTheme.colorScheme.primary, shape = RoundedCornerShape(Tokens.radiusS))
+            }
+        },
         bottomBar = {
             if (tabs.any { it.route == route }) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f), tonalElevation = 0.dp) {
                 tabs.forEach { tab ->
@@ -150,7 +159,10 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             popEnterTransition = { fadeIn(tween(220)) },
             popExitTransition = { fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 40 } },
         ) {
-            composable("home") { HomeScreen(onOpenAi = { openTab("ai") }, onPair = { nav.navigate("pair") }, onSettings = { openTab("settings") }) }
+            composable("home") {
+                HomeScreen(onOpenAi = { nav.navigate("ai") }, onPair = { nav.navigate("pair") }, onSettings = { openTab("settings") },
+                    onOpenSection = { id -> container.sectionRequest.value = id; openTab("workspace") }, onOpenMacros = { nav.navigate("macros") })
+            }
             composable("workspace") { WorkspaceScreen(onEditButton = { s, b -> nav.navigate("editor/$s?button=${b ?: ""}") }, onMacros = { nav.navigate("macros") }) }
             composable("editor/{section}?button={button}", arguments = listOf(navArgument("button") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
                 ButtonEditorScreen(e.arguments?.getString("section")!!, e.arguments?.getString("button")?.ifBlank { null }) { nav.popBackStack() }

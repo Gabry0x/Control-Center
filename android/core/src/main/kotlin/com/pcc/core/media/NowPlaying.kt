@@ -22,6 +22,10 @@ data class NowPlaying(
     val shuffle: Boolean?,
     val repeat: String?,
     val cover: String?,
+    /** Spotify volume in the PC mixer (0–100); null when unknown. */
+    val volume: Int? = null,
+    /** The player accepts position changes (seek). */
+    val canSeek: Boolean = false,
     /** Client clock (ms) when this sample arrived; progress is extrapolated from here while playing. */
     val receivedAt: Long,
 ) {
@@ -57,7 +61,8 @@ data class NowPlaying(
             val np = NowPlaying(
                 title = s("title").orEmpty(), artist = s("artist").orEmpty(), album = s("album").orEmpty(),
                 status = s("status") ?: "unknown", positionSeconds = d("positionSeconds"), durationSeconds = d("durationSeconds"),
-                shuffle = (o["shuffle"] as? JsonPrimitive)?.booleanOrNull, repeat = s("repeat"), cover = null, receivedAt = nowMs,
+                shuffle = (o["shuffle"] as? JsonPrimitive)?.booleanOrNull, repeat = s("repeat"), cover = null,
+                volume = d("volume")?.toInt(), canSeek = (o["canSeek"] as? JsonPrimitive)?.booleanOrNull == true, receivedAt = nowMs,
             )
             val cover = thumb ?: previous?.takeIf { it.trackKey == np.trackKey }?.cover
             return np.copy(cover = cover)

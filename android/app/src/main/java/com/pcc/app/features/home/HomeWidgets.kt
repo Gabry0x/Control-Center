@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -86,7 +86,7 @@ import kotlinx.serialization.json.JsonObject
 // ---------------------------------------------------------------- hardware
 
 private data class Metric(val title: String, val icon: ImageVector, val color: Color, val value: Double?, val unit: String, val max: Double,
-                          val detail: String?, val reason: String?, val series: String?)
+                          val detail: String?, val reason: String?, val series: String?, val model: String? = null)
 
 /** Hardware card: value, ring and sparkline. Collects its own flows so a sample only recomposes the cards that show it. */
 @Composable
@@ -103,20 +103,22 @@ internal fun MetricWidget(id: String, large: Boolean, sparklines: Boolean, tempe
     fun reading(vararg path: String) = hw.at(*path)
     fun value(vararg path: String) = reading(*path).at("value").num()
     fun reason(vararg path: String) = reading(*path).at("unavailable").str()
-    fun temp(part: String) = value(part, "temperature")?.takeIf { temperatures }?.let { "%.0f°C".format(it) }
+    // CPU/GPU cards: temperature on the first line (or why it is missing), the model on the second.
+    fun temp(part: String) = if (!temperatures) null else value(part, "temperature")?.let { "%.0f°C".format(it) }
+        ?: if (large) "Temp. non disponibile: avvia LibreHardwareMonitor sul PC" else "Temp. n/d"
 
     val m = when (id) {
         "cpu" -> Metric("CPU", Icons.Rounded.Memory, colors.cpu, value("cpu", "usage"), "%", 100.0,
-            temp("cpu") ?: hw.at("cpu", "name").str(), reason("cpu", "usage"), "cpu")
+            temp("cpu"), reason("cpu", "usage"), "cpu", shortHardwareName(hw.at("cpu", "name").str()))
         "gpu" -> Metric("GPU", Icons.Rounded.DeveloperBoard, colors.gpu, value("gpu", "usage"), "%", 100.0,
-            temp("gpu") ?: hw.at("gpu", "name").str(), reason("gpu", "usage"), "gpu")
+            temp("gpu"), reason("gpu", "usage"), "gpu", shortHardwareName(hw.at("gpu", "name").str()))
         "ram" -> {
             val used = value("ram", "used"); val total = value("ram", "total")
             Metric("RAM", Icons.Rounded.Speed, colors.ram, value("ram", "usage"), "%", 100.0,
                 if (used != null && total != null) "%.1f / %.0f GB".format(used, total) else null, reason("ram", "usage"), "ram")
         }
-        "cpu_temp" -> Metric("CPU temp", Icons.Rounded.Thermostat, Tokens.orange, value("cpu", "temperature"), "°C", 100.0, hw.at("cpu", "name").str(), reason("cpu", "temperature"), "cpuTemp")
-        else -> Metric("GPU temp", Icons.Rounded.Thermostat, Tokens.pink, value("gpu", "temperature"), "°C", 100.0, hw.at("gpu", "name").str(), reason("gpu", "temperature"), "gpuTemp")
+        "cpu_temp" -> Metric("Temp. CPU", Icons.Rounded.Thermostat, Tokens.violetLight, value("cpu", "temperature"), "°C", 100.0, hw.at("cpu", "name").str(), reason("cpu", "temperature"), "cpuTemp")
+        else -> Metric("Temp. GPU", Icons.Rounded.Thermostat, Tokens.violetLight, value("gpu", "temperature"), "°C", 100.0, hw.at("gpu", "name").str(), reason("gpu", "temperature"), "gpuTemp")
     }
     val color = when {
         m.value == null || stale -> Tokens.muted
@@ -124,13 +126,22 @@ internal fun MetricWidget(id: String, large: Boolean, sparklines: Boolean, tempe
         m.unit == "°C" && m.value >= 85 -> Tokens.danger
         else -> m.color
     }
-    MetricCard(m.title, m.icon, color, m.value, m.unit, m.max, m.detail, if (stale) "Not updated" else m.reason, large,
-        if (sparklines && m.series != null) history[m.series] else null, sparkMax = 100f)
+    MetricCard(m.title, m.icon, color, m.value, m.unit, m.max, m.detail, if (stale) "Non aggiornato" else m.reason, large,
+        if (sparklines && m.series != null) history[m.series] else null, sparkMax = 100f, model = m.model)
 }
 
+/** "NVIDIA GeForce RTX 2060" → "GeForce RTX 2060", "AMD Ryzen 5 5600G with Radeon Graphics" → "Ryzen 5 5600G". */
+internal fun shortHardwareName(name: String?): String? = name
+    ?.replace(Regex("""\((TM|R|C)\)""", RegexOption.IGNORE_CASE), "")
+    ?.replace(Regex("""\s+with\s+Radeon\s+Graphics""", RegexOption.IGNORE_CASE), "")
+    ?.replace(Regex("""\s+\d+-Core\s+Processor""", RegexOption.IGNORE_CASE), "")
+    ?.replace(Regex("""^(NVIDIA|AMD|Intel)\s+""", RegexOption.IGNORE_CASE), "")
+    ?.replace(Regex("""\s+"""), " ")
+    ?.trim()?.ifBlank { null }
+
 @Composable
-private fun MetricCard(title: String, icon: ImageVector, color: Color, value: Double?, unit: String, max: Double, detail: String?, note: String?,
-                       large: Boolean, series: List<Float>?, sparkMax: Float?) {
+private fun MetricCard(title: String, icon: ImageVector, color: Color, value: Double?, unit: String, max: Double, detail: String?, note: String?, large: Boolean,
+                       series: List<Float>?, sparkMax: Float?, model: String? = null) {
     val shown = value?.let { if (unit == "%" || unit == "°C" || it >= 100) "%.0f".format(it) else "%.1f".format(it) } ?: "n/a"
     GlassCard(Modifier.semantics(mergeDescendants = true) {}) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -147,6 +158,7 @@ private fun MetricCard(title: String, icon: ImageVector, color: Color, value: Do
                     if (value != null) Text(unit, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 2.dp, bottom = 5.dp))
                 }
                 (note ?: detail)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis) }
+                model?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             RingGauge(value?.let { (it / max).toFloat() }, color, size = if (large) 72.dp else 52.dp, stroke = if (large) 8.dp else 6.dp)
         }
@@ -167,8 +179,8 @@ internal fun DiskWidget(large: Boolean) {
     val used = disks.sumOf { (it.at("totalGB").num() ?: 0.0) - (it.at("freeGB").num() ?: 0.0) }
     val pct = if (total > 0) used / total * 100 else null
     val color = LocalPccColors.current.disk
-    MetricCard("Disk", Icons.Rounded.SdStorage, if (pct != null && pct >= 90) Tokens.warn else color, pct, "%", 100.0,
-        if (total > 0) "%.0f / %.0f GB".format(used, total) else null, if (sys == null) "Waiting for the PC…" else if (disks.isEmpty()) "No drives reported" else null,
+    MetricCard("Disco", Icons.Rounded.SdStorage, if (pct != null && pct >= 90) Tokens.warn else color, pct, "%", 100.0,
+        if (total > 0) "%.0f / %.0f GB".format(used, total) else null, if (sys == null) "In attesa del PC…" else if (disks.isEmpty()) "Nessuna unità" else null,
         large = false, series = null, sparkMax = null)
 }
 
@@ -186,12 +198,12 @@ internal fun NetworkWidget(large: Boolean, sparklines: Boolean) {
     val down = nets.sumOf { it.at("downloadKBps").num() ?: 0.0 }
     val up = nets.sumOf { it.at("uploadKBps").num() ?: 0.0 }
     GlassCard(tint = color) {
-        CardHeader("Network", Icons.Rounded.Wifi, color) {
+        CardHeader("Rete", Icons.Rounded.Wifi, color) {
             nets.firstOrNull()?.at("name").str()?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp)) }
         }
         Spacer(Modifier.height(12.dp))
         if (sys == null) { SkeletonLine(Modifier.fillMaxWidth(0.6f)); return@GlassCard }
-        if (nets.isEmpty()) { Text("No active network adapters", color = MaterialTheme.colorScheme.onSurfaceVariant); return@GlassCard }
+        if (nets.isEmpty()) { Text("Nessuna scheda di rete attiva", color = MaterialTheme.colorScheme.onSurfaceVariant); return@GlassCard }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Rate(Icons.Rounded.ArrowDownward, "Download", rate(down), color, Modifier.weight(1f))
             Rate(Icons.Rounded.ArrowUpward, "Upload", rate(up), Tokens.violet, Modifier.weight(1f))
@@ -242,14 +254,14 @@ internal fun ActiveAppsWidget(large: Boolean) {
     val limit = if (large) 5 else 3
     val (rows, error, reload) = rememberActionData(remember(limit) { Actions.of("process.list", "Active apps", "sortBy" to "memory", "limit" to limit) })
     GlassCard {
-        CardHeader("Active apps", Icons.Rounded.Apps, Tokens.blue) {
-            IconButton(onClick = reload, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Refresh, "Refresh", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        CardHeader("Applicazioni attive", Icons.Rounded.Apps, Tokens.cyan) {
+            IconButton(onClick = reload, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Refresh, "Aggiorna", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Spacer(Modifier.height(8.dp))
         when {
             error != null -> Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             rows == null -> repeat(limit) { SkeletonLine(Modifier.fillMaxWidth(0.8f).padding(vertical = 8.dp)) }
-            rows.isEmpty() -> Text("No apps reported", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            rows.isEmpty() -> Text("Nessuna applicazione", color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> rows.forEach { p ->
                 val name = p.at("name").str() ?: "?"
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -265,7 +277,7 @@ internal fun ActiveAppsWidget(large: Boolean) {
     }
 }
 
-private val avatarColors = listOf(Tokens.violet, Tokens.blue, Tokens.cyan, Tokens.green, Tokens.orange, Tokens.pink)
+private val avatarColors = listOf(Tokens.violet, Tokens.cyan, Tokens.cyan, Tokens.cyanLight, Tokens.violetLight, Tokens.violetLight)
 
 @Composable
 private fun AppAvatar(name: String) {
@@ -280,10 +292,10 @@ private fun AppAvatar(name: String) {
 private data class Quick(val label: String, val icon: ImageVector, val color: Color, val action: ActionDefinition)
 
 private val quickActions = listOf(
-    Quick("Lock", Icons.Rounded.Lock, Tokens.blue, Actions.of("system.lock", "Lock PC")),
-    Quick("Sleep", Icons.Rounded.Bedtime, Tokens.violet, Actions.of("system.sleep", "Sleep")),
-    Quick("Restart", Icons.Rounded.RestartAlt, Tokens.orange, Actions.of("system.restart", "Restart PC")),
-    Quick("Shut down", Icons.Rounded.PowerSettingsNew, Tokens.danger, Actions.of("system.shutdown", "Shut down PC")),
+    Quick("Blocca", Icons.Rounded.Lock, Tokens.cyan, Actions.of("system.lock", "Lock PC")),
+    Quick("Sospendi", Icons.Rounded.Bedtime, Tokens.violet, Actions.of("system.sleep", "Sleep")),
+    Quick("Riavvia", Icons.Rounded.RestartAlt, Tokens.violetLight, Actions.of("system.restart", "Restart PC")),
+    Quick("Spegni", Icons.Rounded.PowerSettingsNew, Tokens.danger, Actions.of("system.shutdown", "Shut down PC")),
 )
 
 /** Power controls. Restart, sleep and shutdown are critical actions: the engine asks for confirmation first. */
@@ -293,7 +305,7 @@ internal fun QuickControlsWidget(large: Boolean) {
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
     GlassCard {
-        CardHeader("Quick controls", Icons.Rounded.PowerSettingsNew, Tokens.violet)
+        CardHeader("Controlli rapidi", Icons.Rounded.PowerSettingsNew, Tokens.violet)
         Spacer(Modifier.height(12.dp))
         val rows = if (large) listOf(quickActions) else quickActions.chunked(2)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -352,9 +364,9 @@ internal fun EqualizerWidget(large: Boolean) {
     LaunchedEffect(connection) { if (connection == ConnectionState.CONNECTED) load() }
 
     val state = eq
-    val activePreset = state?.active?.let { a -> state.presets.entries.firstOrNull { it.value == a }?.key ?: "Custom" }
+    val activePreset = state?.active?.let { a -> state.presets.entries.firstOrNull { it.value == a }?.key ?: "Personalizzato" }
     GlassCard {
-        CardHeader("Equalizer", Icons.Rounded.Equalizer, Tokens.cyan) {
+        CardHeader("Equalizzatore (APO)", Icons.Rounded.Equalizer, Tokens.cyan) {
             if (state?.available == true) Switch(checked = state.active != null, onCheckedChange = { on ->
                 if (on) applyEq(Actions.of("equalizer.apply_preset", "Equalizer on", "preset" to "Flat"), true)
                 else applyEq(Actions.of("equalizer.disable", "Equalizer off"), false)
@@ -363,13 +375,13 @@ internal fun EqualizerWidget(large: Boolean) {
         Spacer(Modifier.height(10.dp))
         when {
             state == null -> SkeletonLine(Modifier.fillMaxWidth(0.7f))
-            !state.available -> Text(state.reason ?: "Install Equalizer APO on the PC to use the equalizer.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            !state.available -> Text(state.reason ?: "Installa Equalizer APO sul PC per usare questo equalizzatore, oppure usa il widget Sonar.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> {
                 EqBands(state.active ?: List(10) { 0.0 }, enabled = state.active != null, height = if (large) 96 else 72)
                 Spacer(Modifier.height(10.dp))
                 Box {
                     OutlinedButton(onClick = { menu = true }) {
-                        Text("Preset: " + (activePreset ?: "Off"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Preset: " + (activePreset ?: "Spento"), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Icon(Icons.Rounded.ExpandMore, null)
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -405,33 +417,22 @@ private fun EqBands(gains: List<Double>, enabled: Boolean, height: Int) {
 
 // ---------------------------------------------------------------- AI
 
+/** Compact assistant entry, as in the reference design: sparkle, title, prompt, chevron. Opens the AI screen. */
 @Composable
 internal fun AiWidget(onOpenAi: () -> Unit) {
-    val shape = RoundedCornerShape(Tokens.radiusM)
-    Column(
-        Modifier.fillMaxWidth().clip(shape)
-            .background(Brush.linearGradient(listOf(Tokens.violet, Color(0xFF4F46E5), Tokens.blue)))
-            .then(Modifier.semantics(mergeDescendants = true) {})
-            .clickableButton(onOpenAi)
-            .padding(Tokens.pad),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White)
+    GlassCard(tint = Tokens.violet, onClick = onOpenAi, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Tokens.pad, vertical = 14.dp)) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Tokens.violet, Tokens.cyan))), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(22.dp))
             }
             Spacer(Modifier.width(12.dp))
-            Column {
-                Text("AI Assistant", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text("Ask a question or give your PC a command", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f))
+            Column(Modifier.weight(1f)) {
+                Text("AI Assistant", style = MaterialTheme.typography.titleSmall)
+                Text("Chiedimi qualcosa…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.14f)).padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Type a command…", color = Color.White.copy(alpha = 0.75f), modifier = Modifier.weight(1f))
-            Icon(Icons.AutoMirrored.Rounded.Send, "Open assistant", tint = Color.White)
+            Box(Modifier.size(32.dp).clip(CircleShape).background(Tokens.violet.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Apri l'assistente", tint = Tokens.violet)
+            }
         }
     }
 }
@@ -447,10 +448,10 @@ internal fun StorageWidget() {
     val c = LocalContainer.current
     val sys by c.events.system.collectAsStateWithLifecycle()
     GlassCard {
-        CardHeader("Storage", Icons.Rounded.Storage, Tokens.orange)
+        CardHeader("Archiviazione", Icons.Rounded.Storage, Tokens.violetLight)
         Spacer(Modifier.height(8.dp))
         val disks = (sys.at("disks") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
-        if (disks.isEmpty()) Text(if (sys == null) "Waiting for the PC…" else "No drives reported", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (disks.isEmpty()) Text(if (sys == null) "In attesa del PC…" else "Nessuna unità", color = MaterialTheme.colorScheme.onSurfaceVariant)
         disks.forEach { d ->
             val total = d.at("totalGB").num() ?: 0.0; val free = d.at("freeGB").num() ?: 0.0
             val frac = if (total > 0) ((total - free) / total).toFloat() else 0f
@@ -460,7 +461,7 @@ internal fun StorageWidget() {
                     Text("%.0f GB free of %.0f".format(free, total), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Spacer(Modifier.height(6.dp))
-                Bar(frac, if (frac >= 0.9f) Tokens.warn else Tokens.orange)
+                Bar(frac, if (frac >= 0.9f) Tokens.warn else Tokens.violetLight)
             }
         }
     }
@@ -481,12 +482,12 @@ internal fun SystemWidget() {
     val c = LocalContainer.current
     val sys by c.events.system.collectAsStateWithLifecycle()
     GlassCard {
-        CardHeader("System", Icons.Rounded.Computer, Tokens.blue)
+        CardHeader("Sistema", Icons.Rounded.Computer, Tokens.cyan)
         Spacer(Modifier.height(6.dp))
         KeyValue("Computer", sys.at("machineName").str() ?: "—")
         KeyValue("OS", sys.at("os").str() ?: "—")
         val up = sys.at("uptimeSeconds").num()?.toLong()
-        KeyValue("Uptime", up?.let { "%dd %02dh %02dm".format(it / 86400, it % 86400 / 3600, it % 3600 / 60) } ?: "—")
+        KeyValue("Acceso da", up?.let { "%dd %02dh %02dm".format(it / 86400, it % 86400 / 3600, it % 3600 / 60) } ?: "—")
         KeyValue("Threads", sys.at("logicalProcessors").num()?.toInt()?.toString() ?: "—")
     }
 }
@@ -495,8 +496,8 @@ internal fun SystemWidget() {
 internal fun ProcessesWidget() {
     val (rows, error, reload) = rememberActionData(remember { Actions.of("process.list", "Top processes", "sortBy" to "cpu", "limit" to 6) })
     GlassCard {
-        CardHeader("Top processes (CPU)", Icons.Rounded.Memory, Tokens.blue) {
-            IconButton(onClick = reload, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Refresh, "Refresh", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        CardHeader("Processi (CPU)", Icons.Rounded.Memory, Tokens.cyan) {
+            IconButton(onClick = reload, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Refresh, "Aggiorna", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Spacer(Modifier.height(6.dp))
         error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

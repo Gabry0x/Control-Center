@@ -1,5 +1,6 @@
 package com.pcc.app.data
 
+import com.pcc.core.ai.ProviderType
 import com.pcc.core.model.ActionJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -18,12 +19,28 @@ class SettingsMigrationTest {
         assertEquals(AppSettings.CURRENT_UI_VERSION, m.uiVersion)
     }
 
-    @Test fun `a customized layout and accent are kept, with Spotify added first`() {
-        val m = AppSettings.migrate(decode("""{"accent":"#EC407A","homeWidgets":["system","cpu"]}"""))
+    @Test fun `the untouched 1_1 layout moves to the new one with Sonar`() {
+        val v2 = decode("""{"uiVersion":2,"homeWidgets":["spotify","cpu","ram","gpu","disk","quick","network","apps","equalizer","ai"]}""")
+        val m = AppSettings.migrate(v2)
+        assertEquals(AppSettings.DEFAULT_WIDGETS, m.homeWidgets)
+        assertTrue("sonar" in m.homeWidgets)
+    }
+
+    @Test fun `a customized layout is kept, equalizer becomes Sonar and new widgets are appended`() {
+        val m = AppSettings.migrate(decode("""{"uiVersion":2,"accent":"#EC407A","homeWidgets":["system","equalizer","cpu"]}"""))
         assertEquals("#EC407A", m.accent)
-        assertEquals(listOf("spotify", "system", "cpu"), m.homeWidgets.take(3))
+        assertEquals(listOf("system", "sonar", "cpu"), m.homeWidgets.take(3))
         assertTrue(m.homeWidgets.containsAll(AppSettings.DEFAULT_WIDGETS))
+        assertTrue("equalizer" !in m.homeWidgets)
         assertEquals(m.homeWidgets.distinct(), m.homeWidgets)
+    }
+
+    @Test fun `the retired Gemini model is replaced, other models are kept`() {
+        val gemini = AppSettings.migrate(decode("""{"uiVersion":2,"ai":{"provider":"gemini","model":"gemini-2.5-flash"}}"""))
+        assertEquals("gemini-3.8-flash", gemini.ai.model)
+        val custom = AppSettings.migrate(decode("""{"uiVersion":2,"ai":{"provider":"gemini","model":"hydrogen-4"}}"""))
+        assertEquals("hydrogen-4", custom.ai.model)
+        assertEquals(ProviderType.GEMINI, custom.ai.provider)
     }
 
     @Test fun `current settings are not touched`() {

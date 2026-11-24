@@ -25,6 +25,17 @@ public class NowPlayingTrackerTests
     }
 
     [Fact]
+    public void Volume_change_is_sent_and_included()
+    {
+        var t = new NowPlayingTracker(TimeSpan.FromSeconds(5));
+        t.Update(Np() with { Volume = 80, CanSeek = true }, T0);
+        var (send, data) = t.Update(Np(position: 11) with { Volume = 40, CanSeek = true }, T0.AddSeconds(1));
+        Assert.True(send);
+        Assert.Equal(40, data!["volume"]!.GetValue<int>());
+        Assert.True(data["canSeek"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void Heartbeat_and_seek_resend_position()
     {
         var t = new NowPlayingTracker(TimeSpan.FromSeconds(5));

@@ -36,7 +36,7 @@ data class AssistantTurn(val text: String, val toolCalls: List<ToolCall>, val st
 enum class ProviderType(val label: String, val defaultBaseUrl: String, val defaultModel: String, val needsKey: Boolean) {
     @SerialName("openai") OPENAI("OpenAI", "https://api.openai.com", "gpt-5", true),
     @SerialName("anthropic") ANTHROPIC("Anthropic", "https://api.anthropic.com", "claude-opus-5-5", true),
-    @SerialName("gemini") GEMINI("Google Gemini", "https://generativelanguage.googleapis.com", "gemini-2.5-flash", true),
+    @SerialName("gemini") GEMINI("Google Gemini", "https://generativelanguage.googleapis.com", "gemini-3.8-flash", true),
     @SerialName("ollama") OLLAMA("Ollama (local)", "http://192.168.1.10:11434", "llama3.1", false),
 }
 

@@ -13,6 +13,8 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     IPowerService Power, IHardwareMonitor Hardware, IGitRunner Git, ISystemInfoProvider SystemInfo, IAudioMixer Mixer, IEqualizerBackend Equalizer)
 {
     public INowPlayingService NowPlaying { get; init; } = new UnsupportedNowPlaying();
+    /// <summary>SteelSeries Sonar local API; null = only the Windows-device fallback.</summary>
+    public ISonarApi? Sonar { get; init; }
 }
 
 public static class BuiltinPlugins
@@ -24,7 +26,7 @@ public static class BuiltinPlugins
         new WebPlugin(p.Shell),
         new FilesPlugin(p.Shell),
         new AudioPlugin(p.Audio, p.Mixer),
-        new SonarPlugin(p.Mixer),
+        new SonarPlugin(p.Mixer, p.Sonar),
         new EqualizerPlugin(p.Equalizer, new EqualizerPresetStore(Path.Combine(dataDirectory, "equalizer-presets.json"))),
         new SpotifyPlugin(p.MediaKeys, p.Mixer, p.NowPlaying),
         new SystemPlugin(p.Power),

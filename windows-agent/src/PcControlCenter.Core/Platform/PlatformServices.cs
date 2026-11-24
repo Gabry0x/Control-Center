@@ -120,9 +120,12 @@ public interface IEqualizerBackend
     void Disable();
 }
 
+/// <param name="CanSeek">The player accepts position changes from other apps (SMTC IsPlaybackPositionEnabled).</param>
+/// <param name="Volume">The app's own volume in the Windows mixer (0–100), filled by callers that have the mixer.</param>
 public sealed record NowPlaying(
     string SourceApp, string? Title, string? Artist, string? Album, string? ThumbnailBase64,
-    double? PositionSeconds, double? DurationSeconds, string PlaybackStatus, bool? Shuffle, string? Repeat);
+    double? PositionSeconds, double? DurationSeconds, string PlaybackStatus, bool? Shuffle, string? Repeat,
+    bool CanSeek = false, int? Volume = null);
 
 /// <summary>Windows System Media Transport Controls (the media sessions shown in the Windows volume flyout).</summary>
 public interface INowPlayingService

@@ -49,7 +49,8 @@ public sealed class SmtcNowPlayingService : INowPlayingService
             position = Math.Clamp(p.TotalSeconds, 0, duration.Value);
         }
         return new NowPlaying(session.SourceAppUserModelId, props.Title, props.Artist, props.AlbumTitle, thumb,
-            position, duration, status, playback.IsShuffleActive, playback.AutoRepeatMode?.ToString().ToLowerInvariant());
+            position, duration, status, playback.IsShuffleActive, playback.AutoRepeatMode?.ToString().ToLowerInvariant(),
+            CanSeek: duration is not null && playback.Controls.IsPlaybackPositionEnabled);
     }
 
     public async Task<bool> CommandAsync(string? appFilter, string command, string? value, CancellationToken ct)
@@ -65,6 +66,8 @@ public sealed class SmtcNowPlayingService : INowPlayingService
             "previous" => await s.TrySkipPreviousAsync(),
             "stop" => await s.TryStopAsync(),
             "shuffle" => await s.TryChangeShuffleActiveAsync(bool.TryParse(value, out var on) && on),
+            "seek" => double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds >= 0
+                && await s.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(seconds).Ticks),
             "repeat" => await s.TryChangeAutoRepeatModeAsync(value switch { "track" => MediaPlaybackAutoRepeatMode.Track, "list" => MediaPlaybackAutoRepeatMode.List, _ => MediaPlaybackAutoRepeatMode.None }),
             _ => false,
         };

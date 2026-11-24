@@ -21,7 +21,7 @@ public static class EventStream
 {
     public static void Map(WebApplication app)
     {
-        app.Map("/api/v1/events", async (HttpContext ctx, DeviceRegistry devices, IHardwareMonitor hardware, ISystemInfoProvider system, INowPlayingService media,
+        app.Map("/api/v1/events", async (HttpContext ctx, DeviceRegistry devices, IHardwareMonitor hardware, ISystemInfoProvider system, INowPlayingService media, IAudioMixer mixer,
             ActionEngine engine, IAuditLog audit, ILogger<WebSocketManager> log) =>
         {
             if (!ctx.WebSockets.IsWebSocketRequest) return Results.BadRequest(new { error = "WebSocket expected" });
@@ -62,7 +62,7 @@ public static class EventStream
                         await Task.Delay(hwInterval, cts.Token);
                     }
                 }, cts.Token);
-                var mediaProducer = media.IsSupported ? Task.Run(() => MediaLoop(media, engine, outbox.Writer, log, cts.Token), cts.Token) : Task.CompletedTask;
+                var mediaProducer = media.IsSupported ? Task.Run(() => MediaLoop(media, mixer, engine, outbox.Writer, log, cts.Token), cts.Token) : Task.CompletedTask;
                 var receiver = Task.Run(async () =>
                 {
                     var buffer = new byte[1024];
@@ -98,7 +98,7 @@ public static class EventStream
     /// sent only when it changes. Read directly from the media service, not through the action engine, so polling does
     /// not fill the audit log — but only while the Spotify module is enabled, like the spotify.now_playing action.
     /// </summary>
-    private static async Task MediaLoop(INowPlayingService media, ActionEngine engine, ChannelWriter<JsonObject> outbox, ILogger log, CancellationToken ct)
+    private static async Task MediaLoop(INowPlayingService media, IAudioMixer mixer, ActionEngine engine, ChannelWriter<JsonObject> outbox, ILogger log, CancellationToken ct)
     {
         var tracker = new NowPlayingTracker(TimeSpan.FromSeconds(5));
         while (!ct.IsCancellationRequested)
@@ -108,6 +108,7 @@ public static class EventStream
                 if (engine.GetDescriptors().Any(d => d.Type == "spotify.now_playing"))
                 {
                     var np = await media.GetAsync("Spotify", ct, includeThumbnail: false);
+                    if (np is not null) np = np with { Volume = SpotifyPlugin.SessionVolume(mixer) };
                     if (np is not null && tracker.ShouldReadCover(np)) np = await media.GetAsync("Spotify", ct, includeThumbnail: true) ?? np;
                     var (send, data) = tracker.Update(np, DateTimeOffset.UtcNow);
                     if (send) outbox.TryWrite(new JsonObject { ["event"] = "media", ["data"] = data });

@@ -3,6 +3,7 @@ package com.pcc.app.features.workspace
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +27,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -51,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -88,11 +92,13 @@ fun WorkspaceScreen(onEditButton: (String, String?) -> Unit, onMacros: () -> Uni
     var manageSections by remember { mutableStateOf(false) }
     val visible = ws.sections.filter { editMode || !it.hidden }
         .sortedBy { s -> ws.categories.indexOfFirst { it.id == s.categoryId }.let { if (it < 0) Int.MAX_VALUE else it } }
+    val requested by c.sectionRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(requested) { requested?.let { selectedId = it; c.sectionRequest.value = null } }
     val section = visible.firstOrNull { it.id == selectedId } ?: visible.firstOrNull()
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = Tokens.pad, top = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Workspace", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+            Text("Sezioni", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
             IconButton(onClick = { editMode = !editMode }) { Icon(if (editMode) Icons.Filled.Check else Icons.Filled.Edit, if (editMode) "Done" else "Edit") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
@@ -134,7 +140,6 @@ private fun ButtonGrid(section: Section, editMode: Boolean, onEditButton: (Strin
     var dragKey by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     val running = remember { mutableStateListOf<String>() }
-    var result by remember { mutableStateOf<Pair<String, ActionResult>?>(null) }
     var menuFor by remember { mutableStateOf<DashboardButton?>(null) }
 
     fun press(b: DashboardButton) {
@@ -143,10 +148,8 @@ private fun ButtonGrid(section: Section, editMode: Boolean, onEditButton: (Strin
         scope.launch {
             val r = c.engine.execute(b.action.copy(name = b.action.name ?: b.name))
             running -= b.id
-            when {
-                r.data != null || (r.steps?.isNotEmpty() == true) -> result = b.name to r
-                !r.isSuccess || b.feedback == Feedback.TOAST -> snackbar.showSnackbar("${b.name}: ${r.message}")
-            }
+            // Always a short success/error popup; raw action data (JSON) is never shown to the user.
+            snackbar.showSnackbar(r.summary(b.name))
         }
     }
 
@@ -198,7 +201,6 @@ private fun ButtonGrid(section: Section, editMode: Boolean, onEditButton: (Strin
     menuFor?.let { b ->
         ButtonMenu(section, b, onDismiss = { menuFor = null }, onEdit = { menuFor = null; onEditButton(section.id, b.id) })
     }
-    result?.let { (title, r) -> ResultDialog(title, r) { result = null } }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -213,15 +215,18 @@ fun DashboardTile(b: DashboardButton, running: Boolean, editMode: Boolean, modif
         modifier
             .scale(pulse.value)
             .height((88 * b.size.height + Tokens.gap.value * (b.size.height - 1)).dp)
-            .background(color.copy(alpha = 0.18f), RoundedCornerShape(Tokens.radiusM))
+            .clip(RoundedCornerShape(Tokens.radiusM))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .background(color.copy(alpha = 0.14f))
+            .border(1.dp, com.pcc.app.ui.theme.LocalPccColors.current.cardBorder, RoundedCornerShape(Tokens.radiusM))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(12.dp),
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(34.dp).background(color, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                    if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                    else Icon(IconRegistry.get(b.icon), null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = com.pcc.app.ui.theme.readableOn(color))
+                    else Icon(IconRegistry.get(b.icon), null, tint = com.pcc.app.ui.theme.readableOn(color), modifier = Modifier.size(20.dp))
                 }
                 if (editMode) { Spacer(Modifier.weight(1f)); Icon(Icons.Filled.Edit, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
@@ -258,14 +263,30 @@ private fun ButtonMenu(section: Section, b: DashboardButton, onDismiss: () -> Un
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
 }
 
+/** One-line outcome for a popup: "✓ Name: message" or "✗ Name: what failed" (first failing step of a sequence). */
+fun ActionResult.summary(name: String): String {
+    val detail = if (isSuccess) message.takeIf { it.isNotBlank() && !it.equals(name, ignoreCase = true) }
+        else (steps?.firstOrNull { !it.isSuccess }?.message ?: message).ifBlank { "operazione non riuscita" }
+    return (if (isSuccess) "✓ " else "✗ ") + name + (detail?.let { ": $it" } ?: "")
+}
+
+/** Outcome dialog (button test, macros): success or error with the step list — never raw JSON. */
 @Composable
 fun ResultDialog(title: String, r: ActionResult, onDismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
+    AlertDialog(onDismissRequest = onDismiss,
+        icon = { Icon(if (r.isSuccess) Icons.Filled.CheckCircle else Icons.Filled.Error, null, tint = if (r.isSuccess) Tokens.ok else Tokens.danger) },
+        title = { Text(if (r.isSuccess) "Completato" else "Errore") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(r.message, color = if (r.isSuccess) MaterialTheme.colorScheme.onSurface else Tokens.danger)
-                r.steps?.forEachIndexed { i, s -> Text("${i + 1}. ${if (s.isSuccess) "✓" else "✗"} ${s.message}", style = MaterialTheme.typography.bodyMedium) }
-                r.data?.let { Spacer(Modifier.height(8.dp)); Text(ActionJson.pretty.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), it).take(6000), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall) }
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                if (r.message.isNotBlank()) Text(r.message, color = if (r.isSuccess) MaterialTheme.colorScheme.onSurfaceVariant else Tokens.danger)
+                r.steps?.takeIf { it.isNotEmpty() }?.let { steps ->
+                    Spacer(Modifier.height(8.dp))
+                    steps.forEachIndexed { i, s ->
+                        Text("${i + 1}. ${if (s.isSuccess) "✓" else "✗"} ${s.message}", style = MaterialTheme.typography.bodyMedium,
+                            color = if (s.isSuccess) MaterialTheme.colorScheme.onSurface else Tokens.danger)
+                    }
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } })

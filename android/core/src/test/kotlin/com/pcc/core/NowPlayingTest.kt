@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 class NowPlayingTest {
     private fun payload(title: String = "Blinding Lights", status: String = "playing", position: Double = 84.0, cover: String? = null) = Json.parseToJsonElement(
         """{"app":"Spotify.exe","title":"$title","artist":"The Weeknd","album":"After Hours","status":"$status",
-           "positionSeconds":$position,"durationSeconds":200,"shuffle":true,"repeat":"none"${cover?.let { ",\"thumbnail\":\"data:image/jpeg;base64,$it\"" } ?: ""}}""")
+           "positionSeconds":$position,"durationSeconds":200,"shuffle":true,"repeat":"none","volume":65,"canSeek":true${cover?.let { ",\"thumbnail\":\"data:image/jpeg;base64,$it\"" } ?: ""}}""")
 
     @Test fun `parses the agent payload`() {
         val np = NowPlaying.parse(payload(cover = "QUJD"), null, 1_000)!!
@@ -21,6 +21,8 @@ class NowPlayingTest {
         assertEquals(true, np.shuffle)
         assertEquals("QUJD", np.cover)
         assertTrue(np.isPlaying)
+        assertEquals(65, np.volume)
+        assertTrue(np.canSeek)
     }
 
     @Test fun `null or missing data means no session`() {

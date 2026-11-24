@@ -1,0 +1,224 @@
+package com.pcc.app.features.home
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pcc.app.LocalContainer
+import com.pcc.app.LocalSnackbar
+import com.pcc.app.net.ConnectionState
+import com.pcc.app.ui.components.CardHeader
+import com.pcc.app.ui.components.GlassCard
+import com.pcc.app.ui.components.IconBadge
+import com.pcc.app.ui.components.SkeletonLine
+import com.pcc.app.ui.theme.Tokens
+import com.pcc.core.model.Actions
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlin.math.roundToInt
+
+private data class SonarChannel(val id: String, val label: String, val icon: ImageVector, val color: Color)
+
+private val sonarChannels = listOf(
+    SonarChannel("master", "Master", Icons.Rounded.Headphones, Tokens.violet),
+    SonarChannel("gaming", "Gioco", Icons.Rounded.SportsEsports, Tokens.cyan),
+    SonarChannel("chat", "Chat", Icons.Rounded.Forum, Tokens.cyanLight),
+    SonarChannel("media", "Media", Icons.Rounded.MusicNote, Tokens.violetLight),
+    SonarChannel("aux", "Aux", Icons.Rounded.PlaylistPlay, Tokens.violetLight),
+    SonarChannel("microphone", "Microfono", Icons.Rounded.Mic, Tokens.cyan),
+)
+
+private class ChannelState(val volume: Int?, val muted: Boolean, val unavailable: Boolean)
+private class SonarStatus(val source: String, val mode: String?, val channels: Map<String, ChannelState>, val presets: Map<String, String>)
+
+private fun parseSonar(data: Any?): SonarStatus? {
+    val o = data as? JsonObject ?: return null
+    val ch = o["channels"] as? JsonObject ?: return null
+    val channels = ch.mapValues { (_, v) ->
+        ChannelState(v.at("volume").num()?.roundToInt(), v.at("muted").str() == "true", v.at("unavailable") != null)
+    }
+    val presets = (o["presets"] as? JsonObject)?.mapValues { (_, v) -> v.str().orEmpty() }.orEmpty()
+    return SonarStatus(o.at("source").str() ?: "sonar", o.at("mode").str(), channels, presets)
+}
+
+/**
+ * SteelSeries Sonar mixer: volume and mute of master and each channel, plus the EQ preset of Game and Mic.
+ * Loaded when connected and after each change (no polling).
+ */
+@Composable
+internal fun SonarWidget(large: Boolean) {
+    val c = LocalContainer.current
+    val connection by c.events.state.collectAsStateWithLifecycle()
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<SonarStatus?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun load() = scope.launch {
+        val r = c.engine.execute(Actions.of("sonar.status", "Sonar"))
+        if (r.isSuccess) { status = parseSonar(r.data); error = null } else error = r.message.ifBlank { "Sonar non disponibile" }
+    }
+    fun exec(type: String, name: String, vararg params: Pair<String, Any?>, refresh: Boolean = true) = scope.launch {
+        val r = c.engine.execute(Actions.of(type, name, *params))
+        if (!r.isSuccess) snackbar.showSnackbar(r.message.ifBlank { "Operazione non riuscita" })
+        if (refresh) load()
+    }
+    LaunchedEffect(connection) { if (connection == ConnectionState.CONNECTED) load() }
+
+    GlassCard(tint = Tokens.violetLight) {
+        CardHeader("SteelSeries Sonar", Icons.Rounded.GraphicEq, Tokens.violetLight) {
+            status?.mode?.let { Text(if (it == "stream") "Streamer" else "Classica", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            IconButton(onClick = { load() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Refresh, "Aggiorna", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Spacer(Modifier.height(8.dp))
+        val s = status
+        when {
+            error != null && s == null -> Text(error ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            s == null -> repeat(3) { SkeletonLine(Modifier.fillMaxWidth(0.85f).padding(vertical = 10.dp)) }
+            else -> {
+                val shown = if (large) sonarChannels else sonarChannels.filter { it.id in setOf("master", "gaming", "chat") }
+                shown.forEach { ch ->
+                    val st = s.channels[ch.id]
+                    if (st == null || st.unavailable || st.volume == null) return@forEach
+                    ChannelRow(ch, st.volume, st.muted,
+                        onVolume = { v -> exec("sonar.set_volume", "Sonar ${ch.label}", "channel" to ch.id, "level" to v) },
+                        onMute = { exec("sonar.mute", "Sonar ${ch.label}", "channel" to ch.id, "mute" to !st.muted) })
+                }
+                if (s.source == "sonar") {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PresetPicker("gaming", "EQ gioco", s.presets["gaming"], Modifier.weight(1f)) { name -> exec("sonar.select_preset", "Preset $name", "channel" to "gaming", "preset" to name) }
+                        if (large) PresetPicker("microphone", "EQ mic", s.presets["microphone"], Modifier.weight(1f)) { name -> exec("sonar.select_preset", "Preset $name", "channel" to "microphone", "preset" to name) }
+                    }
+                } else Text("SteelSeries GG non risponde: volume e mute tramite i dispositivi Windows di Sonar.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelRow(ch: SonarChannel, volume: Int, muted: Boolean, onVolume: (Int) -> Unit, onMute: () -> Unit) {
+    var local by remember(volume) { mutableStateOf<Float?>(null) }
+    val value = local ?: (volume / 100f)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconBadge(ch.icon, if (muted) Tokens.muted else ch.color, size = 28.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(ch.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(72.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Slider(
+            value = value, onValueChange = { local = it }, onValueChangeFinished = { local?.let { onVolume((it * 100).roundToInt()) } },
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = if (muted) Tokens.muted else ch.color, inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.weight(1f).height(32.dp).semantics { contentDescription = "Volume ${ch.label}" },
+        )
+        Text("${(value * 100).roundToInt()}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(30.dp).padding(start = 4.dp))
+        IconButton(onClick = onMute, modifier = Modifier.size(36.dp)) {
+            val icon = if (ch.id == "microphone") (if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic) else (if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp)
+            Icon(icon, if (muted) "Riattiva ${ch.label}" else "Silenzia ${ch.label}", tint = if (muted) Tokens.danger else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/** Preset menu for one channel; the list is loaded from the PC when the menu opens. */
+@Composable
+private fun PresetPicker(channel: String, label: String, current: String?, modifier: Modifier, onSelect: (String) -> Unit) {
+    val c = LocalContainer.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var names by remember { mutableStateOf<List<String>?>(null) }
+    Box(modifier) {
+        OutlinedButton(onClick = {
+            open = true
+            if (names == null) scope.launch {
+                val r = c.engine.execute(Actions.of("sonar.list_presets", "Preset Sonar", "channel" to channel))
+                names = (r.data as? JsonArray)?.mapNotNull { it.at("name").str() }.orEmpty()
+            }
+        }, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(current ?: "—", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Rounded.ExpandMore, null)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            val list = names
+            if (list == null) DropdownMenuItem(text = { Text("Caricamento…") }, onClick = {}, enabled = false)
+            else if (list.isEmpty()) DropdownMenuItem(text = { Text("Nessun preset") }, onClick = {}, enabled = false)
+            else list.forEach { n -> DropdownMenuItem(text = { Text(n) }, onClick = { open = false; onSelect(n) }) }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- shortcuts (mockup row: Applicazioni, Audio, Sistema, Macro)
+
+private data class Shortcut(val label: String, val icon: ImageVector, val color: Color, val section: String?)
+
+private val shortcuts = listOf(
+    Shortcut("Applicazioni", Icons.Rounded.Apps, Tokens.cyan, "home"),
+    Shortcut("Audio", Icons.Rounded.Tune, Tokens.violet, "audio"),
+    Shortcut("Sistema", Icons.Rounded.Memory, Tokens.cyan, "system"),
+    Shortcut("Macro", Icons.Rounded.PlaylistPlay, Tokens.violetLight, null),
+)
+
+/** Four tiles that open a section of the workspace (or the macros). */
+@Composable
+internal fun ShortcutsWidget(onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        shortcuts.forEach { s ->
+            GlassCard(Modifier.weight(1f), onClick = { if (s.section != null) onOpenSection(s.section) else onOpenMacros() },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp, horizontal = 4.dp)) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconBadge(s.icon, s.color, size = 40.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(s.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}

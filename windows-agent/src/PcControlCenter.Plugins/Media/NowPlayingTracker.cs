@@ -52,7 +52,7 @@ public sealed class NowPlayingTracker(TimeSpan heartbeat, int maxCoverAttempts =
         var track = TrackKey(np);
         if (track != _track) { _track = track; _coverAttempts = 0; }
         var playing = np.PlaybackStatus == "playing";
-        var state = $"{track}\u001f{np.PlaybackStatus}\u001f{np.Shuffle}\u001f{np.Repeat}";
+        var state = $"{track}\u001f{np.PlaybackStatus}\u001f{np.Shuffle}\u001f{np.Repeat}\u001f{np.Volume}\u001f{np.CanSeek}";
         var hasCover = np.ThumbnailBase64 is not null;
 
         var send = state != _state || hasCover || now - _lastSent >= heartbeat || Seeked(np, now);

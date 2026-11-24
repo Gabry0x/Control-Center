@@ -9,7 +9,7 @@ L'elenco aggiornato è sempre disponibile a runtime da `GET /api/v1/actions/type
 | `com.pcc.web` | `web.open` |
 | `com.pcc.files` | `files.open_folder`, `files.open_file` (eseguibili e script rifiutati) |
 | `com.pcc.audio` | `audio.set_volume`, `audio.change_volume`, `audio.mute`, `audio.get_state`, `audio.set_output_device`, `audio.set_profile`, `audio.list_devices`, `audio.set_device_volume`, `audio.mute_device`, `audio.set_default_device`, `audio.list_apps`, `audio.set_app_volume`, `audio.mute_app` |
-| `com.pcc.sonar` | `sonar.status`, `sonar.set_volume`, `sonar.mute`, `sonar.balance` |
+| `com.pcc.sonar` | `sonar.status`, `sonar.set_volume`, `sonar.mute`, `sonar.balance`, `sonar.list_presets`, `sonar.select_preset` |
 | `com.pcc.equalizer` | `equalizer.status`, `equalizer.set_bands`, `equalizer.apply_preset`, `equalizer.save_preset`, `equalizer.delete_preset`, `equalizer.disable` |
 | `com.pcc.spotify` | `spotify.play_pause`, `spotify.next`, `spotify.previous`, `spotify.stop`, `spotify.now_playing`, `spotify.set_shuffle`, `spotify.set_repeat`, `spotify.set_volume` |
 | `com.pcc.system` | `system.shutdown`, `system.restart`, `system.sleep`, `system.logoff` (critiche), `system.lock`, `system.cancel_shutdown` |
@@ -29,9 +29,13 @@ provengono solo dal catalogo/alias configurati dall'utente, mai dalla richiesta.
 - Core Audio: volume master/endpoint/applicazione, mute, dispositivi predefiniti. Il cambio di dispositivo
   predefinito usa `IPolicyConfig`, interfaccia non documentata ma usata da Windows stesso: se fallisce l'azione
   restituisce un errore esplicito.
-- **Sonar**: SteelSeries non pubblica API per Sonar. Il modulo agisce sugli endpoint Windows creati da Sonar
-  ("SteelSeries Sonar - Gaming/Chat/Media/Aux/Microphone"). `sonar.balance` emula ChatMix impostando i volumi
-  di Gaming e Chat. Non supportati: ChatMix hardware, EQ e impostazioni interne di Sonar, stato periferiche.
+- **Sonar**: con SteelSeries GG avviato il modulo usa l'**API web locale di Sonar** (non documentata ufficialmente,
+  scelta su richiesta esplicita): indirizzo letto da `C:\ProgramData\SteelSeries\GG\coreProps.json` → `/subApps` di GG
+  → `webServerAddress` di Sonar; si contattano solo indirizzi loopback. Supporta volume e mute di master, Gaming,
+  Chat, Media, Aux e Microfono nel mixer di Sonar (modalità classic; streamer sul mix "monitoring"), elenco e
+  selezione dei preset EQ per canale (`sonar.list_presets`, `sonar.select_preset`). Un aggiornamento di GG può
+  cambiare l'API: in quel caso, o se GG è chiuso, si torna agli endpoint Windows creati da Sonar
+  ("SteelSeries Sonar - Gaming/Chat/…", volume e mute). `sonar.balance` emula ChatMix con i volumi Gaming/Chat.
 - **Equalizzatore**: scrive `pc-control-center-eq.txt` (`Preamp` + `GraphicEQ` a 10 bande) nella cartella di
   configurazione di [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) e aggiunge una riga
   `Include:` a `config.txt`. Equalizer APO applica le modifiche immediatamente. Il preamp negativo evita il clipping.

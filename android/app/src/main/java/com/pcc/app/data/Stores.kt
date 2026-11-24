@@ -57,28 +57,39 @@ data class AppSettings(
     fun sizeOf(widget: String): WidgetSize = widgetSizes[widget] ?: defaultSize(widget)
 
     companion object {
-        const val DEFAULT_ACCENT = "#7C5CFF"
-        const val CURRENT_UI_VERSION = 2
-        private const val OLD_DEFAULT_ACCENT = "#5B8DEF"
-        private val OLD_DEFAULT_WIDGETS = listOf("cpu", "ram", "gpu", "cpu_temp", "gpu_temp", "network", "storage", "system")
+        const val DEFAULT_ACCENT = "#8555F2"
+        const val CURRENT_UI_VERSION = 3
+        /** Default accents of earlier versions, replaced by the current one. */
+        private val OLD_DEFAULT_ACCENTS = setOf("#5B8DEF", "#7C5CFF")
+        /** Default layouts of earlier versions: an untouched one is replaced by the current default. */
+        private val V1_DEFAULT_WIDGETS = listOf("cpu", "ram", "gpu", "cpu_temp", "gpu_temp", "network", "storage", "system")
+        private val V2_DEFAULT_WIDGETS = listOf("spotify", "cpu", "ram", "gpu", "disk", "quick", "network", "apps", "equalizer", "ai")
+        /** Gemini ids retired by Google, mapped to their replacement. */
+        private val RETIRED_MODELS = mapOf("gemini-2.5-flash" to "gemini-3.8-flash")
 
-        val ALL_WIDGETS = listOf("spotify", "cpu", "gpu", "ram", "disk", "quick", "apps", "network", "equalizer", "ai",
+        val ALL_WIDGETS = listOf("cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "ai", "sonar", "quick", "network", "apps", "equalizer",
             "cpu_temp", "gpu_temp", "storage", "system", "processes")
-        val DEFAULT_WIDGETS = listOf("spotify", "cpu", "ram", "gpu", "disk", "quick", "network", "apps", "equalizer", "ai")
-        private val LARGE_BY_DEFAULT = setOf("spotify", "network", "apps", "quick", "equalizer", "ai", "storage", "system", "processes")
+        /** Header, hardware 2×2, Spotify, shortcuts, quick controls, active apps, network, audio (Sonar), assistant. */
+        val DEFAULT_WIDGETS = listOf("cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "quick", "apps", "network", "sonar", "ai")
+        private val LARGE_BY_DEFAULT = setOf("spotify", "shortcuts", "sonar", "network", "apps", "quick", "equalizer", "ai", "storage", "system", "processes")
         /** Widgets that have only one sensible size. */
-        val FIXED_SIZE = setOf("ai")
+        val FIXED_SIZE = setOf("ai", "shortcuts")
 
         fun defaultSize(widget: String) = if (widget in LARGE_BY_DEFAULT) WidgetSize.LARGE else WidgetSize.SMALL
 
-        /** One-time upgrade of settings written by older versions: new dashboard layout and palette. */
+        /** One-time upgrade of settings written by older versions: dashboard layout, palette, retired AI models. */
         fun migrate(s: AppSettings): AppSettings {
             if (s.uiVersion >= CURRENT_UI_VERSION) return s
+            val widgets = when (s.homeWidgets) {
+                V1_DEFAULT_WIDGETS, V2_DEFAULT_WIDGETS -> DEFAULT_WIDGETS
+                // A customized layout is kept: Sonar replaces the Equalizer APO card, new widgets are appended.
+                else -> (s.homeWidgets.map { if (it == "equalizer") "sonar" else it } + DEFAULT_WIDGETS).filter { it in ALL_WIDGETS }.distinct()
+            }
+            val ai = RETIRED_MODELS[s.ai.model]?.takeIf { s.ai.provider == com.pcc.core.ai.ProviderType.GEMINI }?.let { s.ai.copy(model = it) } ?: s.ai
             return s.copy(
-                accent = if (s.accent.equals(OLD_DEFAULT_ACCENT, ignoreCase = true)) DEFAULT_ACCENT else s.accent,
-                // Untouched old layout → new layout. A customized one is kept, with Spotify first and the new widgets after it.
-                homeWidgets = if (s.homeWidgets == OLD_DEFAULT_WIDGETS) DEFAULT_WIDGETS
-                    else (listOf("spotify") + s.homeWidgets + DEFAULT_WIDGETS).filter { it in ALL_WIDGETS }.distinct(),
+                accent = if (s.accent.uppercase() in OLD_DEFAULT_ACCENTS) DEFAULT_ACCENT else s.accent,
+                homeWidgets = widgets,
+                ai = ai,
                 uiVersion = CURRENT_UI_VERSION,
             )
         }

@@ -100,14 +100,14 @@ public sealed class TestHost
     public ActionEngine Engine { get; }
     public PluginManager Plugins { get; }
 
-    public TestHost(bool builtins = true)
+    public TestHost(bool builtins = true, PcControlCenter.Plugins.Audio.ISonarApi? sonar = null)
     {
         EqDir = Directory.CreateDirectory(Path.Combine(DataDir, "eqapo")).FullName;
         Engine = new ActionEngine(new DefaultSourcePolicy(Security), new ConfirmationService(), Audit);
         Plugins = new PluginManager(Engine, Store, platform: "windows");
         if (builtins)
             foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git,
-                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)), DataDir))
+                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar }, DataDir))
                 Plugins.AddBuiltIn(p);
         Plugins.Initialize();
     }

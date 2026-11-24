@@ -4,6 +4,23 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-11-24
+### Added
+- Widget SteelSeries Sonar: volume e mute di Master, Gioco, Chat, Media, Aux e Microfono, preset EQ di Gioco e Mic (API locale di SteelSeries GG; senza GG si usano i dispositivi Windows di Sonar).
+- Spotify: cursore del volume e barra di avanzamento trascinabile (quando Spotify accetta lo spostamento).
+- Impostazioni AI: "Load available models" elenca i modelli disponibili per la chiave del provider.
+- Home in italiano allineata al design: header "Connesso · PC", scorciatoie Applicazioni/Audio/Sistema/Macro, card AI compatta.
+- Card CPU e GPU con temperatura e modello.
+
+### Changed
+- Palette nero × viola × ciano centralizzata nel tema, con test automatici sul contrasto.
+- Barra di navigazione: Home, Sezioni, Plugin, Impostazioni.
+- Modello Gemini predefinito `gemini-3.8-flash` (il vecchio `gemini-2.5-flash` viene aggiornato).
+
+### Fixed
+- Testi neri e illeggibili in dark mode.
+- I pulsanti delle Sezioni mostravano il JSON dell'azione: ora un popup di successo o errore.
+
 ## [1.1.0] - 2026-11-24
 ### Added
 - Nuova Home: tema scuro con accenti viola/blu/ciano, card con anello e grafico in tempo reale per CPU, GPU, RAM e disco.

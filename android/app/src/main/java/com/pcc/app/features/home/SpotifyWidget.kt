@@ -44,6 +44,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import kotlin.math.roundToInt
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -105,12 +111,12 @@ fun SpotifyWidget(large: Boolean) {
             if (!r.isSuccess && r.message.isNotBlank()) snackbar.showSnackbar(r.message)
         }
     }
-    val openSpotify = { send(Actions.launch("spotify", "Open Spotify")) }
+    val openSpotify = { send(Actions.launch("spotify", "Apri Spotify")) }
 
-    GlassCard(tint = Tokens.spotify, contentPadding = PaddingValues(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
-        CardHeader("Spotify", Icons.Rounded.MusicNote, Tokens.spotify) {
+    GlassCard(tint = Tokens.violet, contentPadding = PaddingValues(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
+        CardHeader("Spotify", Icons.Rounded.MusicNote, Tokens.violet) {
             IconButton(onClick = openSpotify, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Open Spotify on the PC", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Apri Spotify sul PC", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -118,22 +124,24 @@ fun SpotifyWidget(large: Boolean) {
             when (kind) {
                 FeedKind.ACTIVE -> (feed as? MediaFeed.Active)?.np?.let { np ->
                     val controls = PlayerControls(
-                        onPrevious = { send(Actions.of("spotify.previous", "Previous track")) },
+                        onPrevious = { send(Actions.of("spotify.previous", "Brano precedente")) },
                         onToggle = { send(Actions.of("spotify.play_pause", "Play / Pause")) { it.copy(status = if (it.isPlaying) "paused" else "playing") } },
-                        onNext = { send(Actions.of("spotify.next", "Next track")) },
+                        onNext = { send(Actions.of("spotify.next", "Brano successivo")) },
                         onShuffle = { val on = !(np.shuffle ?: false); send(Actions.of("spotify.set_shuffle", "Shuffle", "enabled" to on)) { it.copy(shuffle = on) } },
                         onRepeat = { val mode = NowPlaying.nextRepeat(np.repeat); send(Actions.of("spotify.set_repeat", "Repeat", "mode" to mode)) { it.copy(repeat = mode) } },
+                        onSeek = { s -> send(Actions.of("spotify.seek", "Seek", "positionSeconds" to s)) { it.copy(positionSeconds = s) } },
+                        onVolume = { v -> send(Actions.of("spotify.set_volume", "Volume Spotify", "level" to v)) { it.copy(volume = v) } },
                     )
                     if (large) ExpandedPlayer(np, controls) else CompactPlayer(np, controls)
                 }
-                FeedKind.IDLE -> EmptyPlayer("Nothing playing", "Start Spotify on your PC to control it from here.", "Open Spotify", openSpotify)
+                FeedKind.IDLE -> EmptyPlayer("Nessuna riproduzione", "Avvia Spotify sul PC per controllarlo da qui.", "Apri Spotify", openSpotify)
                 FeedKind.UNKNOWN -> WaitingPlayer(connection == ConnectionState.CONNECTED) {
                     scope.launch {
                         val r = c.engine.execute(Actions.of("spotify.now_playing", "Now playing"))
                         when {
                             r.isSuccess -> c.events.applyMedia(r.data)
                             r.message.contains("not running", ignoreCase = true) -> c.events.applyMedia(null)
-                            else -> snackbar.showSnackbar(r.message.ifBlank { "Now playing is not available" })
+                            else -> snackbar.showSnackbar(r.message.ifBlank { "Stato della riproduzione non disponibile" })
                         }
                     }
                 }
@@ -145,7 +153,10 @@ fun SpotifyWidget(large: Boolean) {
 private enum class FeedKind { UNKNOWN, IDLE, ACTIVE }
 private fun MediaFeed.kind() = when (this) { MediaFeed.Unknown -> FeedKind.UNKNOWN; MediaFeed.Idle -> FeedKind.IDLE; is MediaFeed.Active -> FeedKind.ACTIVE }
 
-private class PlayerControls(val onPrevious: () -> Unit, val onToggle: () -> Unit, val onNext: () -> Unit, val onShuffle: () -> Unit, val onRepeat: () -> Unit)
+private class PlayerControls(
+    val onPrevious: () -> Unit, val onToggle: () -> Unit, val onNext: () -> Unit, val onShuffle: () -> Unit, val onRepeat: () -> Unit,
+    val onSeek: (Double) -> Unit, val onVolume: (Int) -> Unit,
+)
 
 @Composable
 private fun ExpandedPlayer(np: NowPlaying, controls: PlayerControls) {
@@ -154,27 +165,28 @@ private fun ExpandedPlayer(np: NowPlaying, controls: PlayerControls) {
             Cover(np.cover, 104.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(np.title.ifBlank { "Unknown title" }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(np.title.ifBlank { "Titolo sconosciuto" }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(np.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (np.album.isNotBlank()) Text(np.album, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (np.isPlaying) { PlayingBars(Tokens.spotify); Spacer(Modifier.width(8.dp)) }
-                    Text(statusLabel(np.status), style = MaterialTheme.typography.labelMedium, color = if (np.isPlaying) Tokens.spotify else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (np.isPlaying) { PlayingBars(Tokens.violet); Spacer(Modifier.width(8.dp)) }
+                    Text(statusLabel(np.status), style = MaterialTheme.typography.labelMedium, color = if (np.isPlaying) Tokens.violet else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
         Spacer(Modifier.height(16.dp))
-        Progress(np, showTimes = true)
+        Progress(np, showTimes = true, onSeek = controls.onSeek)
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             ToggleIcon(Icons.Rounded.Shuffle, "Shuffle", active = np.shuffle == true, enabled = np.shuffle != null, onClick = controls.onShuffle)
-            IconButton(onClick = controls.onPrevious) { Icon(Icons.Rounded.SkipPrevious, "Previous track", Modifier.size(30.dp)) }
+            IconButton(onClick = controls.onPrevious) { Icon(Icons.Rounded.SkipPrevious, "Brano precedente", Modifier.size(30.dp)) }
             PlayButton(np.isPlaying, 60.dp, controls.onToggle)
-            IconButton(onClick = controls.onNext) { Icon(Icons.Rounded.SkipNext, "Next track", Modifier.size(30.dp)) }
-            ToggleIcon(if (np.repeat == "track") Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Repeat: ${np.repeat ?: "unknown"}",
+            IconButton(onClick = controls.onNext) { Icon(Icons.Rounded.SkipNext, "Brano successivo", Modifier.size(30.dp)) }
+            ToggleIcon(if (np.repeat == "track") Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Ripeti: ${np.repeat ?: "sconosciuto"}",
                 active = np.repeat == "list" || np.repeat == "track", enabled = np.repeat != null, onClick = controls.onRepeat)
         }
+        np.volume?.let { Spacer(Modifier.height(4.dp)); VolumeRow(it, controls.onVolume) }
     }
 }
 
@@ -185,34 +197,35 @@ private fun CompactPlayer(np: NowPlaying, controls: PlayerControls) {
             Cover(np.cover, 48.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(np.title.ifBlank { "Unknown title" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(np.title.ifBlank { "Titolo sconosciuto" }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(np.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.height(10.dp))
-        Progress(np, showTimes = false)
+        Progress(np, showTimes = false, onSeek = controls.onSeek)
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = controls.onPrevious, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.SkipPrevious, "Previous track") }
+            IconButton(onClick = controls.onPrevious, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.SkipPrevious, "Brano precedente") }
             PlayButton(np.isPlaying, 44.dp, controls.onToggle)
-            IconButton(onClick = controls.onNext, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.SkipNext, "Next track") }
+            IconButton(onClick = controls.onNext, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.SkipNext, "Brano successivo") }
         }
+        np.volume?.let { VolumeRow(it, controls.onVolume) }
     }
 }
 
 @Composable
 private fun PlayButton(playing: Boolean, size: Dp, onClick: () -> Unit) {
     FilledIconButton(onClick = onClick, modifier = Modifier.size(size),
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color(0xFF0B0D17))) {
-        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play", Modifier.size(size * 0.5f))
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = com.pcc.app.ui.theme.Palette.Background)) {
+        Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pausa" else "Riproduci", Modifier.size(size * 0.5f))
     }
 }
 
 @Composable
 private fun ToggleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, enabled: Boolean, onClick: () -> Unit) {
     IconButton(onClick = onClick, enabled = enabled,
-        colors = IconButtonDefaults.iconButtonColors(containerColor = if (active) Tokens.spotify.copy(alpha = 0.14f) else Color.Transparent)) {
-        Icon(icon, label + if (active) " (on)" else " (off)", tint = if (active) Tokens.spotify else MaterialTheme.colorScheme.onSurfaceVariant)
+        colors = IconButtonDefaults.iconButtonColors(containerColor = if (active) Tokens.violet.copy(alpha = 0.14f) else Color.Transparent)) {
+        Icon(icon, label + if (active) " (attivo)" else " (disattivo)", tint = if (active) Tokens.violet else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -221,25 +234,54 @@ private fun ToggleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, la
  * a lambda so the tick causes a redraw, not a recomposition of the card.
  */
 @Composable
-private fun Progress(np: NowPlaying, showTimes: Boolean) {
+private fun Progress(np: NowPlaying, showTimes: Boolean, onSeek: (Double) -> Unit) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(np) {
         now = System.currentTimeMillis()
         while (np.isPlaying) { delay(1000); now = System.currentTimeMillis() }
     }
     val track = MaterialTheme.colorScheme.surfaceVariant
-    val fraction = np.progressAt(now)
-    Canvas(Modifier.fillMaxWidth().height(5.dp).semantics { contentDescription = "Progress ${(fraction * 100).toInt()}%" }) {
+    val duration = np.durationSeconds
+    // While the thumb is dragged the bar follows the finger; the seek is sent when it is released.
+    var dragging by remember(np.trackKey) { mutableStateOf<Float?>(null) }
+    val fraction = dragging ?: np.progressAt(now)
+    if (np.canSeek && duration != null && duration > 0) {
+        Slider(
+            value = fraction, onValueChange = { dragging = it },
+            onValueChangeFinished = { dragging?.let { onSeek(it * duration) }; dragging = null },
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Tokens.violet, inactiveTrackColor = track),
+            modifier = Modifier.fillMaxWidth().height(28.dp).semantics { contentDescription = "Posizione nel brano" },
+        )
+    } else Canvas(Modifier.fillMaxWidth().height(5.dp).semantics { contentDescription = "Avanzamento ${(fraction * 100).toInt()}%" }) {
         val r = CornerRadius(size.height / 2)
         drawRoundRect(track, cornerRadius = r)
-        if (fraction > 0f) drawRoundRect(Brush.horizontalGradient(listOf(Tokens.spotify, Color(0xFF5EF08E))), size = Size(size.width * fraction, size.height), cornerRadius = r)
+        if (fraction > 0f) drawRoundRect(Brush.horizontalGradient(listOf(Tokens.violet, Tokens.cyan)), size = Size(size.width * fraction, size.height), cornerRadius = r)
     }
     if (showTimes) {
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth()) {
-            Text(NowPlaying.formatTime(np.positionAt(now)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            val shown = dragging?.let { f -> duration?.let { it * f } } ?: np.positionAt(now)
+            Text(NowPlaying.formatTime(shown), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Text(NowPlaying.formatTime(np.durationSeconds), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+/** Spotify's own volume (Windows mixer). Sent when the finger is lifted, not on every step. */
+@Composable
+private fun VolumeRow(volume: Int, onChange: (Int) -> Unit) {
+    var local by remember(volume) { mutableStateOf<Float?>(null) }
+    val value = local ?: (volume / 100f)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(when { value <= 0f -> Icons.AutoMirrored.Rounded.VolumeOff; value < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown; else -> Icons.AutoMirrored.Rounded.VolumeUp },
+            null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+        Slider(
+            value = value, onValueChange = { local = it },
+            onValueChangeFinished = { local?.let { onChange((it * 100).roundToInt()) } },
+            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Tokens.violet, inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 8.dp).semantics { contentDescription = "Volume Spotify" },
+        )
+        Text("${(value * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(40.dp))
     }
 }
 
@@ -256,11 +298,11 @@ private fun Cover(base64: String?, size: Dp) {
     }
     val shape = RoundedCornerShape(if (size > 64.dp) 16.dp else 10.dp)
     Box(
-        Modifier.size(size).clip(shape).background(Brush.linearGradient(listOf(Tokens.spotify.copy(alpha = 0.55f), Tokens.violet.copy(alpha = 0.55f)))),
+        Modifier.size(size).clip(shape).background(Brush.linearGradient(listOf(Tokens.violet.copy(alpha = 0.55f), Tokens.violet.copy(alpha = 0.55f)))),
         contentAlignment = Alignment.Center,
     ) {
         val b = bitmap
-        if (b != null) Image(b, "Album cover", Modifier.size(size), contentScale = ContentScale.Crop)
+        if (b != null) Image(b, "Copertina", Modifier.size(size), contentScale = ContentScale.Crop)
         else Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(size * 0.4f))
     }
 }
@@ -302,7 +344,7 @@ private fun WaitingPlayer(connected: Boolean, onCheck: () -> Unit) {
     var waitedLong by remember(connected) { mutableStateOf(false) }
     LaunchedEffect(connected) { if (connected) { delay(4000); waitedLong = true } }
     Column { when {
-        !connected -> Text("Connect to your PC to see what's playing.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        !connected -> Text("Collegati al PC per vedere cosa sta suonando.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         !waitedLong -> Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
             Spacer(Modifier.width(12.dp))
@@ -311,14 +353,14 @@ private fun WaitingPlayer(connected: Boolean, onCheck: () -> Unit) {
             }
         }
         else -> {
-            Text("Live updates unavailable", style = MaterialTheme.typography.titleSmall)
-            Text("Update the PC agent or enable the Spotify module in Plugins.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Aggiornamenti in tempo reale non disponibili", style = MaterialTheme.typography.titleSmall)
+            Text("Aggiorna l'agent sul PC o abilita il modulo Spotify in Plugin.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onCheck) { Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Check now") }
+            OutlinedButton(onClick = onCheck) { Icon(Icons.Rounded.Refresh, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Controlla ora") }
         }
     } }
 }
 
 private fun statusLabel(status: String) = when (status) {
-    "playing" -> "Playing"; "paused" -> "Paused"; "stopped" -> "Stopped"; "changing" -> "Loading…"; else -> status.replaceFirstChar { it.uppercase() }
+    "playing" -> "In riproduzione"; "paused" -> "In pausa"; "stopped" -> "Fermo"; "changing" -> "Caricamento…"; else -> status.replaceFirstChar { it.uppercase() }
 }

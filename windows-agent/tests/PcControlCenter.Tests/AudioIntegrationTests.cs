@@ -12,9 +12,12 @@ public class AudioIntegrationTests
         var h = new TestHost();
         var status = await h.Run("sonar.status");
         Assert.True(status.IsSuccess, status.Message);
-        Assert.Equal("SteelSeries Sonar - Gaming", status.Data!["gaming"]!["device"]!.ToString());
-        Assert.NotNull(status.Data!["media"]!["unavailable"]);
-        Assert.Equal("SteelSeries Sonar - Microphone", status.Data!["microphone"]!["device"]!.ToString());
+        Assert.Equal("windows", status.Data!["source"]!.ToString());
+        var channels = status.Data!["channels"]!;
+        Assert.Equal("SteelSeries Sonar - Gaming", channels["gaming"]!["device"]!.ToString());
+        Assert.NotNull(channels["media"]!["unavailable"]);
+        Assert.NotNull(channels["master"]!["unavailable"]);
+        Assert.Equal("SteelSeries Sonar - Microphone", channels["microphone"]!["device"]!.ToString());
 
         Assert.True((await h.Run("sonar.set_volume", O(("channel", "chat"), ("level", 40)))).IsSuccess);
         Assert.Equal(40, h.Mixer.Endpoints.Single(e => e.Id == "sc").Volume);

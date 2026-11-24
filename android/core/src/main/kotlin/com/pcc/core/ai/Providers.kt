@@ -28,7 +28,9 @@ private suspend fun HttpTransport.postJson(url: String, headers: Map<String, Str
     if (!res.isSuccess) {
         val err = parsed?.obj("error")
         val message = err?.s("message") ?: parsed?.s("error") ?: res.body.take(300)
-        throw AiProviderException("HTTP ${res.status}: $message")
+        // 404 almost always means a retired or misspelled model id.
+        val hint = if (res.status == 404) " — choose another model in Settings → AI (\"Load available models\")" else ""
+        throw AiProviderException("HTTP ${res.status}: $message$hint")
     }
     return parsed ?: throw AiProviderException("Invalid JSON response")
 }

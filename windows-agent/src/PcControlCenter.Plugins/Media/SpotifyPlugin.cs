@@ -59,9 +59,18 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
         {
             ["app"] = np.SourceApp, ["title"] = np.Title, ["artist"] = np.Artist, ["album"] = np.Album, ["status"] = np.PlaybackStatus,
             ["positionSeconds"] = np.PositionSeconds, ["durationSeconds"] = np.DurationSeconds, ["shuffle"] = np.Shuffle, ["repeat"] = np.Repeat,
+            ["canSeek"] = np.CanSeek, ["volume"] = np.Volume,
         };
         if (np.ThumbnailBase64 is not null) o["thumbnail"] = "data:image/jpeg;base64," + np.ThumbnailBase64;
         return o;
+    }
+
+    /// <summary>Spotify's own volume in the Windows mixer, or null when it has no audio session.</summary>
+    public static int? SessionVolume(IAudioMixer mixer)
+    {
+        if (!mixer.IsSupported) return null;
+        try { return mixer.GetSessions().FirstOrDefault(s => s.ProcessName.Equals("Spotify", StringComparison.OrdinalIgnoreCase))?.Volume; }
+        catch (Exception) { return null; }
     }
 
     private IEnumerable<IActionHandler> SmtcHandlers()
@@ -76,7 +85,23 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
             if (media is not { IsSupported: true }) return ActionResult.Fail("Now playing requires Windows 10 1809+ media controls");
             var np = await media.GetAsync("Spotify", ct);
             if (np is null) return ActionResult.Fail("Spotify is not running or has no active media session");
-            return ActionResult.Ok($"{np.Title} — {np.Artist}", ToJson(np));
+            return ActionResult.Ok($"{np.Title} — {np.Artist}", ToJson(np with { Volume = SessionVolume(mixer) }));
+        });
+
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "spotify.seek", Title = "Seek", Category = "media",
+            Description = "Moves Spotify playback to a position in the current track, in seconds.",
+            RequiredPermissions = new[] { P.MediaControl }, AiToolName = "spotify_seek",
+            Parameters = new[] { new ParameterSpec { Name = "positionSeconds", Kind = ParameterKind.Number, Required = true, Min = 0, Max = 86400 } },
+        }, async (ctx, ct) =>
+        {
+            if (media is not { IsSupported: true }) return ActionResult.Fail("Seeking requires Windows 10 1809+ media controls");
+            var seconds = ctx.Parameters["positionSeconds"] is JsonValue v && v.GetValueKind() == System.Text.Json.JsonValueKind.Number ? ParameterValidator.ToDouble(v) : -1;
+            if (seconds < 0) return ActionResult.Invalid(new[] { "positionSeconds must be a number of seconds" });
+            return await media.CommandAsync("Spotify", "seek", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture), ct)
+                ? ActionResult.Ok($"Moved to {TimeSpan.FromSeconds(seconds):m\\:ss}")
+                : ActionResult.Fail("Spotify did not accept the new position (it may not allow seeking from other apps)");
         });
 
         yield return new DelegateActionHandler(new ActionTypeDescriptor
