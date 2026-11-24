@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -55,7 +55,19 @@ jobs:
         run: ./gradlew :core:test --no-daemon
       - name: Build debug APK and lint
         working-directory: android
-        run: ./gradlew :app:assembleDebug :app:lintDebug --no-daemon
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug :app:lintDebug --no-daemon 2>&1 | tee build.log
+      - name: Report Kotlin compiler errors as annotations
+        if: failure()
+        working-directory: android
+        run: |
+          # "e: file:///home/runner/.../File.kt:12:5 message" -> GitHub annotation on the file
+          grep -E '^e: ' build.log | head -60 | sed -E "s#^e: (file://)?$GITHUB_WORKSPACE/##" | while IFS= read -r line; do
+            file=$(echo "$line" | cut -d: -f1); ln=$(echo "$line" | cut -d: -f2); msg=$(echo "$line" | cut -d' ' -f2-)
+            echo "::error file=$file,line=$ln::$msg"
+          done
+          grep -E 'What went wrong' -A6 build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -99,4 +111,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Needs "Dependency graph" (and GitHub Advanced Security on private repos); informational only.
       - uses: actions/dependency-review-action@v4
+        continue-on-error: true

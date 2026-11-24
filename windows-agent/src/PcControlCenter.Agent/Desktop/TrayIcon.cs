@@ -27,8 +27,11 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
         menu.Items.Add("Pair a phone (QR code)…", null, (_, _) => ShowPairing());
         menu.Items.Add("Paired devices…", null, (_, _) =>
         {
-            var lines = devices.List().Select(d => $"{d.Name}  (paired {d.PairedAt:g}, last seen {d.LastSeen:g})").ToList();
-            MessageBox.Show(lines.Count == 0 ? "No devices" : string.Join(Environment.NewLine, lines), "PC Control Center — devices");
+            var list = devices.List();
+            var text = list.Count == 0
+                ? "No devices"
+                : string.Join(Environment.NewLine, list.Select(d => $"{d.Name}  (paired {d.PairedAt:g}, last seen {d.LastSeen:g})"));
+            MessageBox.Show(text, "PC Control Center — devices");
         });
         menu.Items.Add("Open data folder", null, (_, _) => Process.Start(new ProcessStartInfo { FileName = options.DataDirectory, UseShellExecute = true }));
         menu.Items.Add(new ToolStripSeparator());
