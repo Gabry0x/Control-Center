@@ -1,0 +1,572 @@
+{
+    "schemaVersion": 1,
+    "categories": [
+        {
+            "id": "main",
+            "name": "Main",
+            "order": 0
+        },
+        {
+            "id": "work",
+            "name": "Work",
+            "order": 1
+        }
+    ],
+    "sections": [
+        {
+            "id": "home",
+            "name": "Home",
+            "icon": "home",
+            "color": "#5B8DEF",
+            "categoryId": "main",
+            "hidden": false,
+            "columns": 4,
+            "buttons": [
+                {
+                    "id": "home_status",
+                    "name": "PC status",
+                    "action": {
+                        "id": "pc_status",
+                        "type": "hardware.status",
+                        "name": "PC status",
+                        "parameters": {}
+                    },
+                    "icon": "monitor_heart",
+                    "color": "#26A69A",
+                    "description": "CPU, GPU, RAM",
+                    "size": {
+                        "width": 2,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "home_lock",
+                    "name": "Lock",
+                    "action": {
+                        "id": "lock_pc",
+                        "type": "system.lock",
+                        "name": "Lock PC",
+                        "parameters": {}
+                    },
+                    "icon": "lock",
+                    "color": "#78909C",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "home_mute",
+                    "name": "Mute",
+                    "action": {
+                        "id": "mute",
+                        "type": "audio.mute",
+                        "name": "Mute",
+                        "parameters": {}
+                    },
+                    "icon": "volume_off",
+                    "color": "#8D6E63",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                }
+            ]
+        },
+        {
+            "id": "gaming",
+            "name": "Gaming",
+            "icon": "sports_esports",
+            "color": "#7E57C2",
+            "categoryId": "main",
+            "hidden": false,
+            "columns": 4,
+            "buttons": [
+                {
+                    "id": "gaming_steam",
+                    "name": "Steam",
+                    "action": {
+                        "id": "steam",
+                        "type": "application.launch",
+                        "name": "Steam",
+                        "parameters": {
+                            "application": "steam"
+                        }
+                    },
+                    "icon": "steam",
+                    "color": "#1B2838",
+                    "description": "Launch Steam",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "gaming_discord",
+                    "name": "Discord",
+                    "action": {
+                        "id": "discord",
+                        "type": "application.launch",
+                        "name": "Discord",
+                        "parameters": {
+                            "application": "discord"
+                        }
+                    },
+                    "icon": "discord",
+                    "color": "#5865F2",
+                    "description": "Launch Discord",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "gaming_spotify",
+                    "name": "Spotify",
+                    "action": {
+                        "id": "spotify",
+                        "type": "application.launch",
+                        "name": "Spotify",
+                        "parameters": {
+                            "application": "spotify"
+                        }
+                    },
+                    "icon": "spotify",
+                    "color": "#1DB954",
+                    "description": "Launch Spotify",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "gaming_valorant",
+                    "name": "Valorant",
+                    "action": {
+                        "id": "valorant",
+                        "type": "application.launch",
+                        "name": "Valorant",
+                        "parameters": {
+                            "application": "valorant"
+                        }
+                    },
+                    "icon": "valorant",
+                    "color": "#FF4655",
+                    "description": "Launch Valorant",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "gaming_setup",
+                    "name": "Gaming Setup",
+                    "action": {
+                        "id": "gaming_setup",
+                        "type": "action.sequence",
+                        "name": "Gaming Setup",
+                        "parameters": {
+                            "steps": [
+                                {
+                                    "id": "discord",
+                                    "type": "application.launch",
+                                    "name": "Discord",
+                                    "parameters": {
+                                        "application": "discord"
+                                    }
+                                },
+                                {
+                                    "id": "steam",
+                                    "type": "application.launch",
+                                    "name": "Steam",
+                                    "parameters": {
+                                        "application": "steam"
+                                    }
+                                },
+                                {
+                                    "id": "spotify",
+                                    "type": "application.launch",
+                                    "name": "Spotify",
+                                    "parameters": {
+                                        "application": "spotify"
+                                    }
+                                }
+                            ],
+                            "delayMs": 500
+                        }
+                    },
+                    "icon": "rocket_launch",
+                    "color": "#AB47BC",
+                    "description": "Discord + Steam + Spotify",
+                    "size": {
+                        "width": 2,
+                        "height": 1
+                    },
+                    "feedback": "pulse"
+                },
+                {
+                    "id": "gaming_shutdown",
+                    "name": "Shutdown",
+                    "action": {
+                        "id": "shutdown",
+                        "type": "system.shutdown",
+                        "name": "Shutdown",
+                        "parameters": {
+                            "delaySeconds": 10
+                        }
+                    },
+                    "icon": "power_settings_new",
+                    "color": "#E53935",
+                    "description": "Turns the PC off after confirmation",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "vibrate"
+                }
+            ]
+        },
+        {
+            "id": "audio",
+            "name": "Audio",
+            "icon": "graphic_eq",
+            "color": "#26A69A",
+            "categoryId": "main",
+            "hidden": false,
+            "columns": 4,
+            "buttons": [
+                {
+                    "id": "audio_30",
+                    "name": "Volume 30%",
+                    "action": {
+                        "id": "volume_30",
+                        "type": "audio.set_volume",
+                        "name": "Volume 30%",
+                        "parameters": {
+                            "level": 30
+                        }
+                    },
+                    "icon": "volume_down",
+                    "color": "#26A69A",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "audio_70",
+                    "name": "Volume 70%",
+                    "action": {
+                        "id": "volume_70",
+                        "type": "audio.set_volume",
+                        "name": "Volume 70%",
+                        "parameters": {
+                            "level": 70
+                        }
+                    },
+                    "icon": "volume_up",
+                    "color": "#26A69A",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "audio_gaming",
+                    "name": "Gaming profile",
+                    "action": {
+                        "id": "gaming_profile",
+                        "type": "audio.set_profile",
+                        "name": "Gaming profile",
+                        "parameters": {
+                            "profile": "gaming"
+                        }
+                    },
+                    "icon": "headphones",
+                    "color": "#00897B",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "audio_meeting",
+                    "name": "Meeting profile",
+                    "action": {
+                        "id": "meeting_profile",
+                        "type": "audio.set_profile",
+                        "name": "Meeting profile",
+                        "parameters": {
+                            "profile": "meeting"
+                        }
+                    },
+                    "icon": "groups",
+                    "color": "#00897B",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                }
+            ]
+        },
+        {
+            "id": "multimedia",
+            "name": "Multimedia",
+            "icon": "music_note",
+            "color": "#1DB954",
+            "categoryId": "main",
+            "hidden": false,
+            "columns": 4,
+            "buttons": [
+                {
+                    "id": "mm_prev",
+                    "name": "Previous",
+                    "action": {
+                        "id": "previous",
+                        "type": "spotify.previous",
+                        "name": "Previous",
+                        "parameters": {}
+                    },
+                    "icon": "skip_previous",
+                    "color": "#1DB954",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "mm_play",
+                    "name": "Play / Pause",
+                    "action": {
+                        "id": "play_pause",
+                        "type": "spotify.play_pause",
+                        "name": "Play / Pause",
+                        "parameters": {}
+                    },
+                    "icon": "play_arrow",
+                    "color": "#1DB954",
+                    "size": {
+                        "width": 2,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "mm_next",
+                    "name": "Next",
+                    "action": {
+                        "id": "next",
+                        "type": "spotify.next",
+                        "name": "Next",
+                        "parameters": {}
+                    },
+                    "icon": "skip_next",
+                    "color": "#1DB954",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                }
+            ]
+        },
+        {
+            "id": "productivity",
+            "name": "Productivity",
+            "icon": "work",
+            "color": "#FFA726",
+            "categoryId": "work",
+            "hidden": false,
+            "columns": 4,
+            "buttons": [
+                {
+                    "id": "prod_chrome",
+                    "name": "Chrome",
+                    "action": {
+                        "id": "chrome",
+                        "type": "application.launch",
+                        "name": "Chrome",
+                        "parameters": {
+                            "application": "chrome"
+                        }
+                    },
+                    "icon": "public",
+                    "color": "#4285F4",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "prod_github",
+                    "name": "GitHub",
+                    "action": {
+                        "id": "github",
+                        "type": "web.open",
+                        "name": "GitHub",
+                        "parameters": {
+                            "url": "https://github.com"
+                        }
+                    },
+                    "icon": "code",
+                    "color": "#24292F",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "prod_docs",
+                    "name": "Documents",
+                    "action": {
+                        "id": "documents",
+                        "type": "files.open_folder",
+                        "name": "Documents",
+                        "parameters": {
+                            "path": "%USERPROFILE%\\Documents"
+                        }
+                    },
+                    "icon": "folder",
+                    "color": "#FFA726",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                }
+            ]
+        },
+        {
+            "id": "system",
+            "name": "System",
+            "icon": "settings",
+            "color": "#78909C",
+            "categoryId": "main",
+            "hidden": false,
+            "columns": 4,
+            "buttons": [
+                {
+                    "id": "sys_processes",
+                    "name": "Top RAM",
+                    "action": {
+                        "id": "top_ram",
+                        "type": "process.list",
+                        "name": "Top RAM",
+                        "parameters": {
+                            "sortBy": "memory",
+                            "limit": 10
+                        }
+                    },
+                    "icon": "memory",
+                    "color": "#78909C",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "sys_restart",
+                    "name": "Restart",
+                    "action": {
+                        "id": "restart",
+                        "type": "system.restart",
+                        "name": "Restart",
+                        "parameters": {
+                            "delaySeconds": 10
+                        }
+                    },
+                    "icon": "restart_alt",
+                    "color": "#FB8C00",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                },
+                {
+                    "id": "sys_sleep",
+                    "name": "Sleep",
+                    "action": {
+                        "id": "sleep",
+                        "type": "system.sleep",
+                        "name": "Sleep",
+                        "parameters": {}
+                    },
+                    "icon": "bedtime",
+                    "color": "#5C6BC0",
+                    "size": {
+                        "width": 1,
+                        "height": 1
+                    },
+                    "feedback": "ripple"
+                }
+            ]
+        }
+    ],
+    "macros": [
+        {
+            "id": "gaming_mode",
+            "name": "Gaming mode",
+            "steps": [
+                {
+                    "id": "gaming_audio",
+                    "type": "audio.set_profile",
+                    "name": "Gaming audio",
+                    "parameters": {
+                        "profile": "gaming"
+                    }
+                },
+                {
+                    "id": "gaming_setup",
+                    "type": "action.sequence",
+                    "name": "Gaming Setup",
+                    "parameters": {
+                        "steps": [
+                            {
+                                "id": "discord",
+                                "type": "application.launch",
+                                "name": "Discord",
+                                "parameters": {
+                                    "application": "discord"
+                                }
+                            },
+                            {
+                                "id": "steam",
+                                "type": "application.launch",
+                                "name": "Steam",
+                                "parameters": {
+                                    "application": "steam"
+                                }
+                            },
+                            {
+                                "id": "spotify",
+                                "type": "application.launch",
+                                "name": "Spotify",
+                                "parameters": {
+                                    "application": "spotify"
+                                }
+                            }
+                        ],
+                        "delayMs": 500
+                    }
+                }
+            ],
+            "icon": "playlist_play"
+        }
+    ]
+}

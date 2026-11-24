@@ -1,0 +1,21 @@
+# Sicurezza
+
+- **Rete**: solo LAN (richieste da IP pubblici rifiutate), TLS con certificato self-signed pinnato, firewall
+  Windows solo profilo *Privato*. Modalità remota: `Agent:AllowRemoteNetworks=true`, da usare solo dietro VPN.
+- **Autenticazione**: codice di pairing monouso a 6 cifre (10 minuti, blocco dopo 5 errori, rate limit 10/min),
+  token casuale 256 bit per dispositivo, salvato sul PC solo come hash SHA-256; revoca per dispositivo.
+- **Replay**: tutto il traffico è TLS; i token di conferma sono monouso, scadono in 2 minuti e sono legati a
+  tipo e parametri esatti dell'azione.
+- **Comandi**: solo azioni tipizzate e validate (tipi, range, URL http/https, parametri sconosciuti rifiutati).
+  Nessuna shell: i processi sono avviati con vettori di argomenti; gli argomenti di avvio arrivano solo dalla
+  configurazione dell'utente. File eseguibili rifiutati da `files.open_file`.
+- **Conferme**: critiche (spegnimento, riavvio, sleep, logoff, push) sempre; sensibili (chiusura app, modifiche
+  repository/dashboard, eliminazioni) quando richieste dall'AI o da automazioni; eliminazioni dall'interfaccia
+  sempre con dialogo.
+- **Plugin**: permessi espliciti, nessuna escalation, nessun codice di terzi nel processo agent.
+- **AI**: allowlist derivata dai descriptor, modalità solo analisi, categorie consentite, doppio controllo
+  (telefono + PC), log di ogni azione con sorgente `ai`, revoca immediata da Impostazioni.
+- **Segreti**: API key e token nell'Android Keystore (AES-256-GCM); mai nell'APK, nel repository, nei log o
+  negli export (l'export si blocca se rileva stringhe simili a chiavi). Certificato agent protetto con DPAPI.
+  GitHub: token gestito da GitHub CLI / Git Credential Manager.
+- **Backup Android disabilitato** per i dati dell'app (i segreti sono legati al dispositivo); usare l'export.

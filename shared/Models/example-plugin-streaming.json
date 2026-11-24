@@ -1,0 +1,30 @@
+{
+  "format": "pcc-plugin/1",
+  "manifest": {
+    "id": "com.example.streaming",
+    "name": "Streaming kit",
+    "description": "Prepares the PC for a live stream: audio profile, OBS and the Twitch dashboard.",
+    "version": "1.0.0",
+    "author": "Example",
+    "icon": "videocam",
+    "permissions": ["plugin.invoke", "audio.control", "app.launch", "web.open"],
+    "dependencies": [{ "id": "com.pcc.audio", "version": "^1.0.0" }, { "id": "com.pcc.applications", "version": "^1.0.0" }],
+    "capabilities": ["streaming.go_live"],
+    "compatibility": { "agentApi": "^1.0.0", "platforms": ["windows"] }
+  },
+  "actions": [
+    {
+      "type": "streaming.go_live",
+      "title": "Go live",
+      "description": "Applies the meeting audio profile, starts OBS and opens the Twitch dashboard.",
+      "risk": "safe",
+      "aiToolName": "go_live",
+      "parameters": [{ "name": "channel", "kind": "string", "required": true, "description": "Twitch channel" }],
+      "steps": [
+        { "type": "audio.set_profile", "parameters": { "profile": "meeting" } },
+        { "type": "application.launch", "parameters": { "application": "obs" } },
+        { "type": "web.open", "parameters": { "url": "https://dashboard.twitch.tv/u/{{channel}}/home" } }
+      ]
+    }
+  ]
+}

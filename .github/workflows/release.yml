@@ -1,0 +1,89 @@
+name: Release
+
+# Runs only when a semantic-version tag (vMAJOR.MINOR.PATCH) is pushed — e.g. from the app's Git screen
+# ("Create tag" + "Push") or `git tag -a v1.2.0 -m "..." && git push origin v1.2.0`. Nothing is pushed by CI.
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version from tag
+        id: v
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          if ($v -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { Write-Error "Tag is not semver: $v"; exit 1 }
+          $parts = ($v -split '-')[0] -split '\.'
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "code=$([int]$parts[0] * 10000 + [int]$parts[1] * 100 + [int]$parts[2])" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Test agent
+        working-directory: windows-agent
+        run: dotnet test -c Release
+      - name: Publish agent
+        working-directory: windows-agent
+        run: dotnet publish src/PcControlCenter.Agent -c Release -r win-x64 --self-contained true -p:WindowsDesktop=true -p:PublishSingleFile=true -p:Version=${{ steps.v.outputs.version }} -o ../publish/agent
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc /DAppVersion=${{ steps.v.outputs.version }} /DSourceDir=$PWD\publish\agent /O$PWD\publish scripts\installer\agent.iss
+      - name: Zip agent
+        shell: pwsh
+        run: Compress-Archive -Path publish/agent/* -DestinationPath publish/PcControlCenter-Agent-${{ steps.v.outputs.version }}-win-x64.zip
+
+      - name: Decode signing key
+        id: keystore
+        shell: pwsh
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if ($env:KEYSTORE_BASE64) {
+            [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\release.jks", [Convert]::FromBase64String($env:KEYSTORE_BASE64))
+            "path=$env:RUNNER_TEMP\release.jks" >> $env:GITHUB_OUTPUT
+          }
+      - name: Build APK
+        working-directory: android
+        shell: pwsh
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if (-not $env:ANDROID_KEYSTORE_PATH) { Remove-Item Env:ANDROID_KEYSTORE_PATH -ErrorAction SilentlyContinue }
+          ./gradlew :core:test :app:assembleRelease -PversionName=${{ steps.v.outputs.version }} -PversionCode=${{ steps.v.outputs.code }} --no-daemon
+          Copy-Item app/build/outputs/apk/release/*.apk ../publish/PcControlCenter-${{ steps.v.outputs.version }}.apk
+
+      - name: Release notes from CHANGELOG
+        shell: pwsh
+        run: |
+          $v = "${{ steps.v.outputs.version }}"
+          $text = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($text, "(?s)## \[$([regex]::Escape($v))\].*?(?=\n## \[|\z)")
+          $(if ($m.Success) { $m.Value } else { "Release $v" }) | Set-Content publish/notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          body_path: publish/notes.md
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            publish/*.apk
+            publish/*.zip
+            publish/PcControlCenter-Agent-Setup-*.exe
