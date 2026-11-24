@@ -6,7 +6,8 @@ namespace PcControlCenter.Agent.Api;
 
 public sealed record JarvisAskRequest(string Text);
 public sealed record JarvisConfirmRequest(bool Approve);
-public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, string? Model, List<string>? FallbackModels, int? TimeoutSeconds, string? ApiKey, bool ClearApiKey = false);
+public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, string? Model, List<string>? FallbackModels, int? TimeoutSeconds, string? ApiKey, bool ClearApiKey = false,
+    bool? VoiceEnabled = null, bool? WakeWordEnabled = null, string? VoiceName = null, int? SpeechVolume = null, string? WhisperModel = null, int? SilenceMs = null, int? ListenTimeoutSeconds = null);
 
 /// <summary>
 /// /api/v1/jarvis — the phone talks to JARVIS (text), reads its state and history, approves risky actions and edits
@@ -18,10 +19,11 @@ public static class JarvisEndpoints
     {
         var j = secured.MapGroup("/jarvis");
 
-        j.MapGet("/state", (JarvisAssistant jarvis, JarvisConfirmations confirm, JarvisSettingsStore settings, JarvisMemory memory) => Results.Ok(new JsonObject
+        j.MapGet("/state", (JarvisAssistant jarvis, JarvisConfirmations confirm, JarvisSettingsStore settings, JarvisMemory memory, IJarvisVoice voice) => Results.Ok(new JsonObject
         {
             ["state"] = jarvis.State.ToString().ToLowerInvariant(),
             ["enabled"] = settings.Options.Enabled,
+            ["voice"] = new JsonObject { ["available"] = voice.Available, ["status"] = voice.Status },
             ["lines"] = new JsonArray(jarvis.Lines.Select(l => (JsonNode)new JsonObject { ["role"] = l.Role, ["text"] = l.Text, ["at"] = l.At.ToString("O") }).ToArray()),
             ["pendingConfirmations"] = new JsonArray(confirm.Pending.Select(p => (JsonNode)p.DeepClone()).ToArray()),
             ["memory"] = new JsonObject(memory.All().Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
@@ -35,7 +37,15 @@ public static class JarvisEndpoints
             return Results.Ok(new { answer, state = jarvis.State.ToString().ToLowerInvariant() });
         });
 
-        j.MapPost("/stop", (JarvisAssistant jarvis) => { jarvis.Stop(); return Results.Ok(new { stopped = true }); });
+        j.MapPost("/stop", (JarvisAssistant jarvis, IJarvisVoice voice) => { jarvis.Stop(); voice.Stop(); return Results.Ok(new { stopped = true }); });
+
+        // The microphone button in the app: listen on the PC now, without the wake word.
+        j.MapPost("/listen", (IJarvisVoice voice) =>
+        {
+            if (!voice.Available) return Results.Json(new { error = voice.Status }, statusCode: 409);
+            voice.Activate();
+            return Results.Ok(new { listening = true });
+        });
 
         j.MapPost("/clear", (JarvisAssistant jarvis) => { jarvis.ClearConversation(); return Results.Ok(new { cleared = true }); });
 
@@ -46,7 +56,7 @@ public static class JarvisEndpoints
 
         j.MapGet("/settings", (JarvisSettingsStore settings) => Results.Ok(settings.ToJson()));
 
-        j.MapPut("/settings", (JarvisSettingsRequest req, JarvisSettingsStore settings) =>
+        j.MapPut("/settings", (JarvisSettingsRequest req, JarvisSettingsStore settings, IJarvisVoice voice) =>
         {
             var o = settings.Options;
             var next = new JarvisOptions
@@ -56,10 +66,18 @@ public static class JarvisEndpoints
                 Model = req.Model?.Trim() is { Length: > 0 } m ? m : o.Model,
                 FallbackModels = req.FallbackModels?.Select(x => x.Trim()).Where(x => x.Length > 0).Take(5).ToList() ?? o.FallbackModels,
                 TimeoutSeconds = req.TimeoutSeconds is { } t ? Math.Clamp(t, 10, 300) : o.TimeoutSeconds,
+                VoiceEnabled = req.VoiceEnabled ?? o.VoiceEnabled,
+                WakeWordEnabled = req.WakeWordEnabled ?? o.WakeWordEnabled,
+                VoiceName = req.VoiceName?.Trim() ?? o.VoiceName,
+                SpeechVolume = req.SpeechVolume is { } v ? Math.Clamp(v, 0, 100) : o.SpeechVolume,
+                WhisperModel = req.WhisperModel is "base" or "small" or "tiny" ? req.WhisperModel : o.WhisperModel,
+                SilenceMs = req.SilenceMs is { } sm ? Math.Clamp(sm, 400, 4000) : o.SilenceMs,
+                ListenTimeoutSeconds = req.ListenTimeoutSeconds is { } lt ? Math.Clamp(lt, 3, 60) : o.ListenTimeoutSeconds,
             };
             if (!Uri.TryCreate(next.BaseUrl, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https"))
                 return Results.BadRequest(new { error = "baseUrl must be an http(s) URL, e.g. http://localhost:3001/v1" });
             settings.Save(next, req.ApiKey, req.ClearApiKey);
+            voice.Reload();
             return Results.Ok(settings.ToJson());
         });
 

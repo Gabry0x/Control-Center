@@ -76,6 +76,14 @@ builder.Services.AddSingleton(sp =>
         sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisMemory>(), sp.GetRequiredService<PcControlCenter.Agent.Services.JarvisConfirmations>(),
         () => options.AgentName);
 });
+#if WINDOWS_DESKTOP
+// Voice: wake word, microphone, Whisper and speech — runs in the background with the agent.
+builder.Services.AddSingleton<PcControlCenter.Agent.Desktop.Voice.JarvisVoiceService>();
+builder.Services.AddSingleton<PcControlCenter.Agent.Services.IJarvisVoice>(sp => sp.GetRequiredService<PcControlCenter.Agent.Desktop.Voice.JarvisVoiceService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<PcControlCenter.Agent.Desktop.Voice.JarvisVoiceService>());
+#else
+builder.Services.AddSingleton<PcControlCenter.Agent.Services.IJarvisVoice, PcControlCenter.Agent.Services.NoJarvisVoice>();
+#endif
 builder.Services.AddHostedService<AutoCommitService>();
 builder.Services.AddHostedService<DiscoveryResponder>();
 #if WINDOWS_DESKTOP

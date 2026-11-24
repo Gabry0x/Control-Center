@@ -49,6 +49,9 @@ class EventsClient(private val scope: CoroutineScope) {
     private val _media = MutableStateFlow<MediaFeed>(MediaFeed.Unknown)
     /** Spotify session pushed by the agent ("media" events). */
     val media: StateFlow<MediaFeed> = _media.asStateFlow()
+    private val _jarvis = MutableSharedFlow<Pair<String, JsonElement?>>(extraBufferCapacity = 64)
+    /** JARVIS events from the PC: (type, data) — state, line, action, confirm, confirm_resolved, cleared, error. */
+    val jarvisEvents: SharedFlow<Pair<String, JsonElement?>> = _jarvis.asSharedFlow()
     private val _actions = MutableSharedFlow<JsonObject>(extraBufferCapacity = 32)
     val actions: SharedFlow<JsonObject> = _actions.asSharedFlow()
     var lastError: String? = null; private set
@@ -89,6 +92,7 @@ class EventsClient(private val scope: CoroutineScope) {
                                 ))
                             }
                             "media" -> applyMedia(msg["data"])
+                            "jarvis" -> _jarvis.tryEmit(((msg["type"] as? JsonPrimitive)?.content ?: "") to msg["data"])
                             "action" -> _actions.tryEmit(msg)
                         }
                     }

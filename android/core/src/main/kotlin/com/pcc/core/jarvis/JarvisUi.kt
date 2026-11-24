@@ -1,0 +1,96 @@
+package com.pcc.core.jarvis
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+
+/** The six visual states of the JARVIS screen. */
+enum class JarvisPhase { STANDBY, LISTENING, THINKING, EXECUTING, SPEAKING, ERROR;
+    companion object { fun of(s: String?) = entries.firstOrNull { it.name.equals(s, ignoreCase = true) } ?: STANDBY }
+}
+
+data class JarvisLine(val role: String, val text: String, val at: String?)
+data class JarvisAction(val tool: String, val status: String, val message: String?)
+data class JarvisConfirmation(val id: String, val title: String, val message: String, val risk: String)
+
+/** Everything the JARVIS screen shows, rebuilt from the agent's state and its live "jarvis" events. */
+data class JarvisUi(
+    val phase: JarvisPhase = JarvisPhase.STANDBY,
+    val detail: String? = null,
+    val lines: List<JarvisLine> = emptyList(),
+    val action: JarvisAction? = null,
+    val confirmations: List<JarvisConfirmation> = emptyList(),
+    val enabled: Boolean = true,
+    val voiceAvailable: Boolean = false,
+    val voiceStatus: String? = null,
+    val error: String? = null,
+    val loaded: Boolean = false,
+) {
+    val lastUser: JarvisLine? get() = lines.lastOrNull { it.role == "user" }
+    val lastAssistant: JarvisLine? get() = lines.lastOrNull { it.role == "assistant" }
+}
+
+/** Pure reducer: (state, event) → state. Kept free of Android so it is unit-tested. */
+object JarvisReducer {
+    private const val MAX_LINES = 200
+
+    private fun JsonElement?.obj() = this as? JsonObject
+    private fun JsonObject?.s(k: String) = (this?.get(k) as? JsonPrimitive)?.contentOrNull
+    private fun JsonObject?.b(k: String) = (this?.get(k) as? JsonPrimitive)?.booleanOrNull
+
+    private fun line(o: JsonObject?) = o.s("text")?.let { JarvisLine(o.s("role") ?: "assistant", it, o.s("at")) }
+    private fun confirmation(o: JsonObject?) = o.s("id")?.let { JarvisConfirmation(it, o.s("title") ?: "Azione", o.s("message") ?: "", o.s("risk") ?: "sensitive") }
+
+    /** Full snapshot from GET /jarvis/state. */
+    fun fromState(json: JsonElement?): JarvisUi {
+        val o = json.obj()
+        val voice = o?.get("voice").obj()
+        return JarvisUi(
+            phase = JarvisPhase.of(o.s("state")),
+            lines = (o?.get("lines") as? JsonArray)?.mapNotNull { line(it.obj()) }.orEmpty().takeLast(MAX_LINES),
+            confirmations = (o?.get("pendingConfirmations") as? JsonArray)?.mapNotNull { confirmation(it.obj()) }.orEmpty(),
+            enabled = o.b("enabled") ?: true,
+            voiceAvailable = voice.b("available") ?: false,
+            voiceStatus = voice.s("status"),
+            loaded = true,
+        )
+    }
+
+    /** One live event: type = state | line | action | confirm | confirm_resolved | cleared | error. */
+    fun apply(ui: JarvisUi, type: String, data: JsonElement?): JarvisUi {
+        val o = data.obj()
+        return when (type) {
+            "state" -> {
+                val phase = JarvisPhase.of(o.s("state"))
+                ui.copy(
+                    phase = phase, detail = o.s("detail"),
+                    action = if (phase == JarvisPhase.STANDBY) null else ui.action,
+                    error = if (phase == JarvisPhase.ERROR) o.s("detail") ?: ui.error else if (phase == JarvisPhase.THINKING) null else ui.error,
+                )
+            }
+            "line" -> line(o)?.let { ui.copy(lines = (ui.lines + it).takeLast(MAX_LINES)) } ?: ui
+            "action" -> ui.copy(action = JarvisAction(o.s("tool") ?: "", o.s("status") ?: "running", o.s("message")))
+            "confirm" -> confirmation(o)?.let { c -> ui.copy(confirmations = ui.confirmations.filterNot { it.id == c.id } + c) } ?: ui
+            "confirm_resolved" -> ui.copy(confirmations = ui.confirmations.filterNot { it.id == o.s("id") })
+            "cleared" -> ui.copy(lines = emptyList(), action = null)
+            "error" -> ui.copy(error = o.s("message"))
+            else -> ui
+        }
+    }
+
+    /** Italian label for a tool, for the "action in progress" chip. */
+    fun describe(tool: String): String = when (tool) {
+        "search_web" -> "Cerco sul web"
+        "open_website" -> "Apro il sito"
+        "launch_application" -> "Apro l'applicazione"
+        "close_application" -> "Chiudo l'applicazione"
+        "manage_window", "list_windows" -> "Gestisco le finestre"
+        "set_system_volume" -> "Regolo il volume"
+        "get_hardware_status" -> "Controllo il PC"
+        "remember_preference", "forget_preference" -> "Aggiorno la memoria"
+        else -> if (tool.startsWith("spotify")) "Controllo Spotify" else "Eseguo $tool"
+    }
+}

@@ -220,7 +220,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             popExitTransition = { fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 40 } },
         ) {
             composable("home") {
-                HomeScreen(onOpenAi = { nav.navigate("ai") }, onPair = { nav.navigate("pair") }, onSettings = { openTab("settings") },
+                HomeScreen(onOpenAi = { nav.navigate("jarvis") }, onPair = { nav.navigate("pair") }, onSettings = { openTab("settings") },
                     onOpenSection = { id -> container.sectionRequest.value = id; openTab("workspace") }, onOpenMacros = { nav.navigate("macros") })
             }
             composable("workspace") { WorkspaceScreen(onEditButton = { s, b -> nav.navigate("editor/$s?button=${b ?: ""}") }, onMacros = { nav.navigate("macros") }) }
@@ -229,6 +229,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             }
             composable("macros") { MacrosScreen { nav.popBackStack() } }
             composable("ai") { AiScreen() }
+            composable("jarvis") { com.pcc.app.features.jarvis.JarvisScreen(onBack = { nav.popBackStack() }) }
             composable("plugins") { PluginsScreen() }
             composable("settings") { SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") }) }
             composable("pair?link={link}", arguments = listOf(navArgument("link") { type = NavType.StringType; nullable = true; defaultValue = null })) { e -> PairingScreen(e.arguments?.getString("link")) { nav.popBackStack() } }
@@ -239,6 +240,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     }
     }
     ConfirmationDialog()
+    com.pcc.app.features.jarvis.JarvisConfirmDialog()
 }
 
 /** Every confirmation requested by the Action Engine (user, macro or AI) is shown here. */

@@ -4,6 +4,16 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-11-24
+### Added
+- JARVIS voce (agent desktop): wake word locale "Jarvis, wake up" (motore italiano offline di Windows), ascolto con rilevamento del silenzio, trascrizione con Whisper locale (modello scaricato al primo uso), risposta parlata con le voci italiane di Windows frase per frase, "Jarvis, stop" e "torna in standby", interruzione immediata. Funziona con l'agent in background.
+- Schermata JARVIS nell'app: sfera animata nei 6 stati (standby, ascolto, elaborazione, esecuzione, parla, errore), conversazione, azione in corso, microfono (ascolta sul PC), stop, richieste scritte.
+- Impostazioni JARVIS dall'app (FreeLLMAPI: indirizzo, modello, riserve, chiave cifrata sul PC, prova connessione; voce: wake word, voce, volume, modello Whisper, tempi) e conferme delle azioni rischiose ovunque nell'app.
+- Card JARVIS nella Home con lo stato in tempo reale.
+
+### Requisiti
+- Microsoft Visual C++ Redistributable x64 (per Whisper) e accesso al microfono consentito alle app desktop.
+
 ## [2.0.0] - 2026-11-24
 ### Added
 - JARVIS (fase 1, agent): assistente che ragiona con un modello AI compatibile OpenAI (FreeLLMAPI su `http://localhost:3001/v1` di default, modelli `auto` → `auto:fast`) ed esegue davvero le operazioni sul PC tramite il motore azioni (fonte AI: permessi, audit, conferme).

@@ -79,6 +79,8 @@ class AppContainer(context: Context) {
     val engine = ActionEngine(remote, confirmer, log = diagnostics)
     /** Application icons fetched from the PC (Applicazioni attive, Spotify). */
     val appIcons = com.pcc.app.ui.components.AppIconCache(engine, scope)
+    /** JARVIS runs on the PC; this mirrors it and sends requests/confirmations. */
+    val jarvis = com.pcc.app.features.jarvis.JarvisController({ client }, events, scope)
     val localHandlers = LocalHandlers(workspace, { engine })
 
     val assistant = AiAssistant(engine, {

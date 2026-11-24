@@ -23,6 +23,10 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(WindowsDesktop)' == 'true'">
     <PackageReference Include="QRCoder" Version="1.6.0" />
+    <!-- JARVIS voice: microphone/playback and local speech-to-text (whisper.cpp, CPU) -->
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
   </ItemGroup>
   <ItemGroup Condition="'$(WindowsDesktop)' != 'true'">
     <Compile Remove="Desktop\**" />

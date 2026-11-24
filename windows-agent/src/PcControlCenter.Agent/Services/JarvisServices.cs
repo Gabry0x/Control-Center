@@ -16,6 +16,20 @@ public sealed class JarvisOptions
     public string Model { get; set; } = LlmSettings.Default.Model;
     public List<string> FallbackModels { get; set; } = LlmSettings.Default.FallbackModels.ToList();
     public int TimeoutSeconds { get; set; } = 60;
+
+    // ---- voice (desktop agent)
+    public bool VoiceEnabled { get; set; } = true;
+    /// <summary>Listen for "Jarvis, wake up" in the background (local recognizer, no audio leaves the PC).</summary>
+    public bool WakeWordEnabled { get; set; } = true;
+    /// <summary>Part of the Windows voice name, e.g. "Elsa" or "Cosimo"; empty = first Italian voice.</summary>
+    public string VoiceName { get; set; } = "";
+    public int SpeechVolume { get; set; } = 85;
+    /// <summary>Whisper model: "base" (fast, ~150 MB) or "small" (more accurate, ~470 MB).</summary>
+    public string WhisperModel { get; set; } = "base";
+    /// <summary>Pause that ends a request.</summary>
+    public int SilenceMs { get; set; } = 1000;
+    /// <summary>How long to wait for the user to start speaking (also between follow-up requests).</summary>
+    public int ListenTimeoutSeconds { get; set; } = 8;
 }
 
 /// <summary>jarvis.json + jarvis-key.bin (DPAPI, current user). The key never leaves the PC: the phone can only set it.</summary>
@@ -79,6 +93,8 @@ public sealed class JarvisSettingsStore(string dataDirectory)
             ["enabled"] = o.Enabled, ["baseUrl"] = o.BaseUrl, ["model"] = o.Model,
             ["fallbackModels"] = new JsonArray(o.FallbackModels.Select(m => (JsonNode)m).ToArray()),
             ["timeoutSeconds"] = o.TimeoutSeconds, ["hasApiKey"] = HasApiKey,
+            ["voiceEnabled"] = o.VoiceEnabled, ["wakeWordEnabled"] = o.WakeWordEnabled, ["voiceName"] = o.VoiceName, ["speechVolume"] = o.SpeechVolume,
+            ["whisperModel"] = o.WhisperModel, ["silenceMs"] = o.SilenceMs, ["listenTimeoutSeconds"] = o.ListenTimeoutSeconds,
         };
     }
 }
@@ -120,4 +136,27 @@ public sealed class JarvisConfirmations : IConfirmationBroker
 
     /// <summary>The user's answer from the phone. False when the request no longer exists (expired or already answered).</summary>
     public bool Answer(string id, bool approve) => _pending.TryGetValue(id, out var p) && p.Answer.TrySetResult(approve);
+}
+
+/// <summary>Voice side of JARVIS (microphone, wake word, Whisper, speech). Real only in the Windows desktop agent.</summary>
+public interface IJarvisVoice
+{
+    bool Available { get; }
+    /// <summary>Why voice is not working (microphone blocked, model downloading…), or null.</summary>
+    string? Status { get; }
+    /// <summary>Starts listening now, as if the wake word had been said (button in the app).</summary>
+    void Activate();
+    /// <summary>Stops speaking and listening, back to standby.</summary>
+    void Stop();
+    /// <summary>Settings changed: restart the recognizer with the new options.</summary>
+    void Reload();
+}
+
+public sealed class NoJarvisVoice : IJarvisVoice
+{
+    public bool Available => false;
+    public string? Status => "Voice needs the Windows desktop agent";
+    public void Activate() { }
+    public void Stop() { }
+    public void Reload() { }
 }

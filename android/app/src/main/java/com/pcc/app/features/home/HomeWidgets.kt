@@ -421,6 +421,7 @@ private fun EqBands(gains: List<Double>, enabled: Boolean, height: Int) {
 /** Compact assistant entry, as in the reference design: sparkle, title, prompt, chevron. Opens the AI screen. */
 @Composable
 internal fun AiWidget(onOpenAi: () -> Unit) {
+    val jarvis by LocalContainer.current.jarvis.ui.collectAsStateWithLifecycle()
     GlassCard(tint = Tokens.violet, onClick = onOpenAi, glow = Tokens.violet, neonBorder = true, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Tokens.pad, vertical = 14.dp)) {
         Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Tokens.violet, Tokens.cyan))), contentAlignment = Alignment.Center) {
@@ -428,8 +429,10 @@ internal fun AiWidget(onOpenAi: () -> Unit) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("AI Assistant", style = MaterialTheme.typography.titleSmall)
-                Text("Chiedimi qualcosa…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("JARVIS", style = MaterialTheme.typography.titleSmall)
+                // Live state from the PC; in standby a hint on how to start.
+                Text(if (jarvis.phase == com.pcc.core.jarvis.JarvisPhase.STANDBY) "Di' \"Jarvis, wake up\" o tocca per scrivere" else com.pcc.app.features.jarvis.phaseLabel(jarvis.phase),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(Modifier.size(32.dp).clip(CircleShape).background(Tokens.violet.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
                 Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Apri l'assistente", tint = Tokens.violet)

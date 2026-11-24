@@ -120,4 +120,20 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun audit(limit: Int = 100): List<AuditEntry> = call("GET", "/audit?limit=$limit", ListSerializer(AuditEntry.serializer()))
     suspend fun security(): SecurityOptions = call("GET", "/security", SecurityOptions.serializer())
     suspend fun updateSecurity(o: SecurityOptions): SecurityOptions = call("PUT", "/security", SecurityOptions.serializer(), json.encodeToString(SecurityOptions.serializer(), o))
+
+    // ---- JARVIS (assistant running on the PC) ------------------------------------------------
+    private suspend fun jarvis(method: String, path: String, body: JsonObject? = null, timeoutMs: Long = 30_000): JsonElement =
+        call(method, "/jarvis$path", JsonElement.serializer(), body?.toString() ?: if (method == "GET" || method == "DELETE") null else "{}", timeoutMs = timeoutMs)
+
+    suspend fun jarvisState(): JsonElement = jarvis("GET", "/state")
+    /** A typed request. Long timeout: the AI may chain several tools. */
+    suspend fun jarvisAsk(text: String): JsonElement = jarvis("POST", "/ask", buildJsonObject { put("text", text) }, timeoutMs = 240_000)
+    suspend fun jarvisListen(): JsonElement = jarvis("POST", "/listen")
+    suspend fun jarvisStop(): JsonElement = jarvis("POST", "/stop")
+    suspend fun jarvisClear(): JsonElement = jarvis("POST", "/clear")
+    suspend fun jarvisClearMemory(): JsonElement = jarvis("DELETE", "/memory")
+    suspend fun jarvisConfirm(id: String, approve: Boolean): JsonElement = jarvis("POST", "/confirm/$id", buildJsonObject { put("approve", approve) })
+    suspend fun jarvisSettings(): JsonElement = jarvis("GET", "/settings")
+    suspend fun jarvisUpdateSettings(changes: JsonObject): JsonElement = jarvis("PUT", "/settings", changes)
+    suspend fun jarvisTest(): JsonElement = jarvis("POST", "/test", timeoutMs = 20_000)
 }
