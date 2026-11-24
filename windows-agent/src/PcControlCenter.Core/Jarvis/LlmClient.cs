@@ -168,7 +168,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
 
     /// <summary>
     /// Streaming version - yields token deltas as they arrive from the server.
-    /// Uses persistent HTTP/2 connection for lower latency.
+    /// Prefers HTTP/2 when supported, while allowing HTTP/1.1 endpoints.
     /// </summary>
     public async IAsyncEnumerable<LlmStreamChunk> CompleteStreamAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
@@ -231,7 +231,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         {
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
             Version = HttpVersion.Version20,
-            VersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
+            VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
         };
         req.Headers.ConnectionClose = false; // Keep-alive for persistent connection
         if (!string.IsNullOrEmpty(s.ApiKey)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", s.ApiKey);

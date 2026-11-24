@@ -1,9 +1,32 @@
 using PcControlCenter.Core.Jarvis;
+#if WINDOWS_DESKTOP
+using PcControlCenter.Agent.Desktop.Voice;
+using Windows.Media.SpeechRecognition;
+#endif
 
 namespace PcControlCenter.Tests;
 
 public class VoiceLogicTests
 {
+#if WINDOWS_DESKTOP
+    [Theory]
+    [InlineData(SpeechRecognitionConfidence.Low, "Jarvis svegliati", VoiceCommand.Wake)]
+    [InlineData(SpeechRecognitionConfidence.Low, "Jarvis stop", VoiceCommand.None)]
+    [InlineData(SpeechRecognitionConfidence.High, "Jarvis stop", VoiceCommand.Stop)]
+    [InlineData(SpeechRecognitionConfidence.Rejected, "Jarvis svegliati", VoiceCommand.None)]
+    [InlineData(SpeechRecognitionConfidence.Low, "Apri Chrome", VoiceCommand.None)]
+    public void Wake_grammar_accepts_low_confidence_only_for_wake_phrases(SpeechRecognitionConfidence confidence, string text, VoiceCommand expected)
+    {
+        Assert.Equal(expected, WakeWordListener.ClassifyResult(SpeechRecognitionResultStatus.Success, confidence, text));
+    }
+
+    [Fact]
+    public void Failed_recognition_does_not_activate_wake_word()
+    {
+        Assert.Equal(VoiceCommand.None, WakeWordListener.ClassifyResult(SpeechRecognitionResultStatus.Unknown, SpeechRecognitionConfidence.High, "Jarvis svegliati"));
+    }
+#endif
+
     [Theory]
     [InlineData("Jarvis, wake up!", VoiceCommand.Wake)]
     [InlineData("Jarvis, sveglia!", VoiceCommand.Wake)]

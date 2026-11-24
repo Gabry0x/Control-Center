@@ -4,6 +4,11 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.2.6] - 2026-11-25
+### Fixed
+- Corretto lo streaming JARVIS verso endpoint AI HTTP/1.1, incluso FreeLLMAPI locale.
+- Le frasi di risveglio sono accettate anche con confidenza bassa; stop e standby mantengono la soglia precedente.
+
 ## [2.2.5] - 2026-11-25
 ### Added
 - Apertura automatica facoltativa della chat JARVIS sul tablet al riconoscimento della wake word sul PC, con notifica permanente e permesso overlay. L'apertura dipende dalle restrizioni Android e dalla connessione al PC.

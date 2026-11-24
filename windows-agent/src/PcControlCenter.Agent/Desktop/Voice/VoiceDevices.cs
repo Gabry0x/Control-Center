@@ -35,9 +35,8 @@ public sealed class WakeWordListener : IAsyncDisposable
             r.ContinuousRecognitionSession.AutoStopSilenceTimeout = TimeSpan.FromDays(1);
             r.ContinuousRecognitionSession.ResultGenerated += (_, e) =>
             {
-                // Medium/High confidence only: fewer false activations from TV, music or other people talking.
-                if (e.Result.Status != SpeechRecognitionResultStatus.Success || e.Result.Confidence is SpeechRecognitionConfidence.Low or SpeechRecognitionConfidence.Rejected) return;
-                if (VoiceCommands.Phrases.TryGetValue(VoiceCommands.Normalize(e.Result.Text), out var cmd)) Heard?.Invoke(cmd);
+                var cmd = ClassifyResult(e.Result.Status, e.Result.Confidence, e.Result.Text);
+                if (cmd != VoiceCommand.None) Heard?.Invoke(cmd);
             };
             r.ContinuousRecognitionSession.Completed += async (_, e) =>
             {
@@ -55,6 +54,15 @@ public sealed class WakeWordListener : IAsyncDisposable
             Error = "Microphone or speech access blocked: Windows Settings → Privacy → Microphone → allow desktop apps";
         }
         catch (Exception e) { Error = "Wake word unavailable: " + e.Message; }
+    }
+
+    internal static VoiceCommand ClassifyResult(SpeechRecognitionResultStatus status, SpeechRecognitionConfidence confidence, string text)
+    {
+        if (status != SpeechRecognitionResultStatus.Success || confidence == SpeechRecognitionConfidence.Rejected)
+            return VoiceCommand.None;
+        if (!VoiceCommands.Phrases.TryGetValue(VoiceCommands.Normalize(text), out var command))
+            return VoiceCommand.None;
+        return confidence == SpeechRecognitionConfidence.Low && command != VoiceCommand.Wake ? VoiceCommand.None : command;
     }
 
     public async Task StopAsync()
