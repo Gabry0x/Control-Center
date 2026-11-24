@@ -111,4 +111,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Needs "Dependency graph" (and GitHub Advanced Security on private repos); informational only.
       - uses: actions/dependency-review-action@v4
+        continue-on-error: true
