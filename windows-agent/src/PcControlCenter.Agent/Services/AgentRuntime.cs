@@ -6,6 +6,7 @@ namespace PcControlCenter.Agent.Services;
 public sealed class AgentRuntime(AgentOptions options, string agentId, string? certificateFingerprint)
 {
     public string AgentId => agentId;
+    public string? CertificateFingerprint => certificateFingerprint;
 
     public object Info() => new
     {

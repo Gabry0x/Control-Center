@@ -51,7 +51,21 @@ public static class PlatformFactory
 {
     public static PcControlCenter.Plugins.PlatformBundle Create() => OperatingSystem.IsWindows()
         ? new(new WindowsApplicationService(), new ShellOpener(), new Audio.WindowsAudioService(), new WindowsMediaKeyService(),
-            new WindowsPowerService(), new Hardware.WindowsHardwareMonitor(), new GitRunner())
+            new WindowsPowerService(), new Hardware.WindowsHardwareMonitor(), new GitRunner(),
+            new Info.SystemInfoProvider(), new Audio.WindowsAudioMixer(), new Audio.EqualizerApoBackend())
         : new(new CrossPlatformApplicationService(), new ShellOpener(), new UnsupportedAudioService(), new UnsupportedMediaKeys(),
-            new UnsupportedPower(), new BasicHardwareMonitor(), new GitRunner());
+            new UnsupportedPower(), new BasicHardwareMonitor(), new GitRunner(),
+            new Info.SystemInfoProvider(), new UnsupportedAudioMixer(), new Audio.EqualizerApoBackend());
+}
+
+public sealed class UnsupportedAudioMixer : IAudioMixer
+{
+    public bool IsSupported => false;
+    public IReadOnlyList<AudioEndpoint> GetEndpoints(AudioFlow flow) => Array.Empty<AudioEndpoint>();
+    public void SetEndpointVolume(string endpointId, int percent) => throw new PlatformNotSupportedException("Audio control requires Windows");
+    public void SetEndpointMute(string endpointId, bool mute) => throw new PlatformNotSupportedException("Audio control requires Windows");
+    public bool TrySetDefaultEndpoint(string endpointId) => false;
+    public IReadOnlyList<AudioSession> GetSessions() => Array.Empty<AudioSession>();
+    public int SetSessionVolume(string processName, int percent) => throw new PlatformNotSupportedException("Audio control requires Windows");
+    public int SetSessionMute(string processName, bool mute) => throw new PlatformNotSupportedException("Audio control requires Windows");
 }

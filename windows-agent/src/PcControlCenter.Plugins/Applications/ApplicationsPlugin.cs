@@ -54,6 +54,25 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
         {
+            Type = "application.restart", Title = "Restart application", Category = "applications", Risk = RiskLevel.Sensitive,
+            Description = "Closes an application and starts it again.",
+            RequiredPermissions = new[] { P.AppClose, P.AppLaunch }, AiToolName = "restart_application",
+            Parameters = new[] { Builtin.Str("application", "Application name or alias", maxLength: 120) },
+        }, ctx =>
+        {
+            var query = ctx.RequireString("application");
+            var app = _catalog.Resolve(query, ctx.PluginConfiguration);
+            if (app is null) return ActionResult.Fail($"Application '{query}' was not found");
+            var processName = app.ProcessName ?? query;
+            if (IsProtected(processName)) return ActionResult.Denied($"'{processName}' is a protected system process");
+            apps.Close(processName, force: false);
+            apps.Launch(app);
+            tracker.Record(app);
+            return ActionResult.Ok($"{app.Name} restarted");
+        });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
             Type = "application.close_launched", Title = "Close apps opened from the app", Category = "applications", Risk = RiskLevel.Sensitive,
             Description = "Closes every application that was started through PC Control Center during this agent session.",
             RequiredPermissions = new[] { P.AppClose }, AiToolName = "close_launched_applications",

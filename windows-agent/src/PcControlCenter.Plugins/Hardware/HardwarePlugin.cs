@@ -1,12 +1,13 @@
 namespace PcControlCenter.Plugins.Hardware;
 
-public sealed class HardwarePlugin(IHardwareMonitor monitor, IApplicationService apps, IAudioService audio) : BuiltinPlugin
+public sealed class HardwarePlugin(IHardwareMonitor monitor, IApplicationService apps, IAudioService audio, ISystemInfoProvider system) : BuiltinPlugin
 {
     protected override string Id => "com.pcc.hardware";
     protected override string Name => "Hardware monitor";
     protected override string Description => "CPU, GPU and RAM usage and temperatures, plus a combined PC context for the AI assistant.";
     protected override string Icon => "memory";
     protected override string[] RequestedPermissions => new[] { P.HardwareRead, P.ProcessRead };
+    protected override string[] Platforms => new[] { "windows", "linux", "macos" };
 
     protected override IEnumerable<IActionHandler> Build()
     {
@@ -20,6 +21,13 @@ public sealed class HardwarePlugin(IHardwareMonitor monitor, IApplicationService
             var snap = await monitor.GetSnapshotAsync(ct);
             return ActionResult.Ok(Summary(snap), ToJson(snap));
         });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "system.info", Title = "System information", Category = "hardware", ReadOnly = true,
+            Description = "Computer name, OS, uptime, CPU threads, disks (capacity/free) and network interfaces (IP, current download/upload speed).",
+            RequiredPermissions = new[] { P.HardwareRead }, AiToolName = "get_system_info",
+        }, _ => { var i = system.GetInfo(); return ActionResult.Ok($"{i.MachineName} — up {(int)i.Uptime.TotalHours} h {i.Uptime.Minutes} min", ToJson(i)); });
 
         yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
@@ -37,6 +45,7 @@ public sealed class HardwarePlugin(IHardwareMonitor monitor, IApplicationService
                 ["topByMemory"] = new JsonArray(procs.OrderByDescending(p => p.WorkingSetBytes).Take(8).Select(Proc).ToArray()),
                 ["topByCpu"] = new JsonArray(procs.OrderByDescending(p => p.CpuPercent).Take(8).Select(Proc).ToArray()),
                 ["processCount"] = procs.Count,
+                ["system"] = ToJson(system.GetInfo()),
                 ["audio"] = audio.IsSupported ? new JsonObject { ["volume"] = audio.GetMasterVolume(), ["mute"] = audio.GetMute() } : new JsonObject { ["unavailable"] = "audio not supported" },
             };
             return ActionResult.Ok(Summary(snap), data);
@@ -56,6 +65,24 @@ public sealed class HardwarePlugin(IHardwareMonitor monitor, IApplicationService
             ["ram"] = new JsonObject { ["used"] = R(s.RamUsed), ["total"] = R(s.RamTotal), ["usage"] = R(s.RamUsage) },
         };
     }
+
+    public static JsonObject ToJson(SystemInfo i) => new()
+    {
+        ["machineName"] = i.MachineName,
+        ["os"] = i.OsDescription,
+        ["uptimeSeconds"] = (long)i.Uptime.TotalSeconds,
+        ["logicalProcessors"] = i.LogicalProcessors,
+        ["disks"] = new JsonArray(i.Disks.Select(d => (JsonNode)new JsonObject
+        {
+            ["name"] = d.Name, ["label"] = d.Label, ["totalGB"] = d.TotalGb, ["freeGB"] = d.FreeGb,
+            ["usedPercent"] = d.TotalGb > 0 ? Math.Round(100 * (1 - d.FreeGb / d.TotalGb), 1) : null, ["ready"] = d.IsReady,
+        }).ToArray()),
+        ["network"] = new JsonArray(i.Networks.Select(n => (JsonNode)new JsonObject
+        {
+            ["name"] = n.Name, ["type"] = n.Type, ["addresses"] = new JsonArray(n.Addresses.Select(a => (JsonNode)a!).ToArray()),
+            ["downloadKBps"] = n.DownloadKBps, ["uploadKBps"] = n.UploadKBps,
+        }).ToArray()),
+    };
 
     private static string Summary(HardwareSnapshot s)
     {

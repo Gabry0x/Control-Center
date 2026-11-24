@@ -10,19 +10,22 @@ using PcControlCenter.Plugins.Web;
 namespace PcControlCenter.Plugins;
 
 public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell, IAudioService Audio, IMediaKeyService MediaKeys,
-    IPowerService Power, IHardwareMonitor Hardware, IGitRunner Git);
+    IPowerService Power, IHardwareMonitor Hardware, IGitRunner Git, ISystemInfoProvider SystemInfo, IAudioMixer Mixer, IEqualizerBackend Equalizer);
 
 public static class BuiltinPlugins
 {
-    public static IReadOnlyList<IPlugin> Create(PlatformBundle p, LaunchTracker? tracker = null) => new IPlugin[]
+    /// <param name="dataDirectory">Where plugins that keep their own data (equalizer presets) store it.</param>
+    public static IReadOnlyList<IPlugin> Create(PlatformBundle p, string dataDirectory, LaunchTracker? tracker = null) => new IPlugin[]
     {
         new ApplicationsPlugin(p.Apps, tracker ?? new LaunchTracker()),
         new WebPlugin(p.Shell),
         new FilesPlugin(p.Shell),
-        new AudioPlugin(p.Audio),
-        new SpotifyPlugin(p.MediaKeys),
+        new AudioPlugin(p.Audio, p.Mixer),
+        new SonarPlugin(p.Mixer),
+        new EqualizerPlugin(p.Equalizer, new EqualizerPresetStore(Path.Combine(dataDirectory, "equalizer-presets.json"))),
+        new SpotifyPlugin(p.MediaKeys, p.Mixer),
         new SystemPlugin(p.Power),
-        new HardwarePlugin(p.Hardware, p.Apps, p.Audio),
+        new HardwarePlugin(p.Hardware, p.Apps, p.Audio, p.SystemInfo),
         new GitPlugin(p.Git),
     };
 }

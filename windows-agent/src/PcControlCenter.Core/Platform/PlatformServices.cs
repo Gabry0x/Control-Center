@@ -77,3 +77,45 @@ public interface IGitRunner
 {
     Task<CommandOutput> RunAsync(string repositoryPath, IReadOnlyList<string> arguments, CancellationToken ct);
 }
+
+public sealed record DiskInfo(string Name, string Label, string Format, double TotalGb, double FreeGb, bool IsReady);
+public sealed record NetworkInfo(string Name, string Description, string Type, IReadOnlyList<string> Addresses, double DownloadKBps, double UploadKBps, long BytesReceived, long BytesSent);
+
+public sealed record SystemInfo(
+    string MachineName, string OsDescription, string OsVersion, TimeSpan Uptime, int LogicalProcessors,
+    IReadOnlyList<DiskInfo> Disks, IReadOnlyList<NetworkInfo> Networks);
+
+/// <summary>OS, uptime, storage and network statistics (cross-platform .NET APIs).</summary>
+public interface ISystemInfoProvider
+{
+    SystemInfo GetInfo();
+}
+
+public enum AudioFlow { Output, Input }
+
+public sealed record AudioEndpoint(string Id, string Name, AudioFlow Flow, bool IsDefault, int Volume, bool Muted);
+public sealed record AudioSession(int ProcessId, string ProcessName, string DisplayName, int Volume, bool Muted);
+
+/// <summary>Per-endpoint and per-application volume (Windows Core Audio).</summary>
+public interface IAudioMixer
+{
+    bool IsSupported { get; }
+    IReadOnlyList<AudioEndpoint> GetEndpoints(AudioFlow flow);
+    void SetEndpointVolume(string endpointId, int percent);
+    void SetEndpointMute(string endpointId, bool mute);
+    bool TrySetDefaultEndpoint(string endpointId);
+    IReadOnlyList<AudioSession> GetSessions();
+    /// <summary>Sets the volume of every audio session of the processes with this name. Returns the count changed.</summary>
+    int SetSessionVolume(string processName, int percent);
+    int SetSessionMute(string processName, bool mute);
+}
+
+public sealed record EqualizerStatus(bool Available, string Backend, string? ConfigDirectory, string? Reason, IReadOnlyList<double>? ActiveGains);
+
+/// <summary>System-wide equalizer backend (Equalizer APO config files). Must change real audio or report unavailable.</summary>
+public interface IEqualizerBackend
+{
+    EqualizerStatus GetStatus();
+    void Apply(IReadOnlyList<double> gainsDb);
+    void Disable();
+}

@@ -60,6 +60,28 @@ public sealed class FakeGit : IGitRunner
     }
 }
 
+public sealed class FakeMixer : IAudioMixer
+{
+    public List<AudioEndpoint> Endpoints { get; } = new()
+    {
+        new("spk", "Speakers (Realtek)", AudioFlow.Output, true, 50, false),
+        new("sg", "SteelSeries Sonar - Gaming", AudioFlow.Output, false, 100, false),
+        new("sc", "SteelSeries Sonar - Chat", AudioFlow.Output, false, 100, false),
+        new("mic", "Microphone (USB)", AudioFlow.Input, true, 70, false),
+        new("smic", "SteelSeries Sonar - Microphone", AudioFlow.Input, false, 80, false),
+    };
+    public Dictionary<string, int> AppVolumes { get; } = new(StringComparer.OrdinalIgnoreCase) { ["Spotify"] = 100, ["Discord"] = 100 };
+    public bool IsSupported => true;
+    public IReadOnlyList<AudioEndpoint> GetEndpoints(AudioFlow flow) => Endpoints.Where(e => e.Flow == flow).ToList();
+    private void Update(string id, Func<AudioEndpoint, AudioEndpoint> f) { var i = Endpoints.FindIndex(e => e.Id == id); Endpoints[i] = f(Endpoints[i]); }
+    public void SetEndpointVolume(string endpointId, int percent) => Update(endpointId, e => e with { Volume = percent });
+    public void SetEndpointMute(string endpointId, bool mute) => Update(endpointId, e => e with { Muted = mute });
+    public bool TrySetDefaultEndpoint(string endpointId) => true;
+    public IReadOnlyList<AudioSession> GetSessions() => AppVolumes.Select((kv, i) => new AudioSession(i + 10, kv.Key, kv.Key, kv.Value, false)).ToList();
+    public int SetSessionVolume(string processName, int percent) { if (!AppVolumes.ContainsKey(processName)) return 0; AppVolumes[processName] = percent; return 1; }
+    public int SetSessionMute(string processName, bool mute) => AppVolumes.ContainsKey(processName) ? 1 : 0;
+}
+
 /// <summary>Builds a full engine + plugin manager with all built-in plugins on fake platform services.</summary>
 public sealed class TestHost
 {
@@ -69,6 +91,9 @@ public sealed class TestHost
     public FakeKeys Keys { get; } = new();
     public FakePower Power { get; } = new();
     public FakeGit Git { get; } = new();
+    public FakeMixer Mixer { get; } = new();
+    public string DataDir { get; } = Directory.CreateTempSubdirectory("pcc-host-").FullName;
+    public string EqDir { get; }
     public SecurityOptions Security { get; } = new();
     public InMemoryAuditLog Audit { get; } = new();
     public InMemoryPluginStateStore Store { get; } = new();
@@ -77,10 +102,12 @@ public sealed class TestHost
 
     public TestHost(bool builtins = true)
     {
+        EqDir = Directory.CreateDirectory(Path.Combine(DataDir, "eqapo")).FullName;
         Engine = new ActionEngine(new DefaultSourcePolicy(Security), new ConfirmationService(), Audit);
         Plugins = new PluginManager(Engine, Store, platform: "windows");
         if (builtins)
-            foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git)))
+            foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git,
+                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)), DataDir))
                 Plugins.AddBuiltIn(p);
         Plugins.Initialize();
     }

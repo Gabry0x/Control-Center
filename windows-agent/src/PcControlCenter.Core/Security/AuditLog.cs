@@ -11,6 +11,8 @@ public sealed record AuditEntry(
 
 public interface IAuditLog
 {
+    /// <summary>Raised after every record (used to stream action events to connected clients).</summary>
+    event Action<AuditEntry>? Recorded;
     void Record(AuditEntry entry);
     IReadOnlyList<AuditEntry> Recent(int max = 100, ActionSource? source = null);
 }
@@ -20,10 +22,12 @@ public sealed class InMemoryAuditLog : IAuditLog
     private readonly ConcurrentQueue<AuditEntry> _entries = new();
     private readonly int _capacity;
     public InMemoryAuditLog(int capacity = 1000) => _capacity = capacity;
+    public event Action<AuditEntry>? Recorded;
 
     public void Record(AuditEntry entry)
     {
         _entries.Enqueue(entry);
+        Recorded?.Invoke(entry);
         while (_entries.Count > _capacity) _entries.TryDequeue(out _);
     }
 
@@ -43,6 +47,12 @@ public sealed class JsonlAuditLog : IAuditLog
     {
         _path = path;
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+    }
+
+    public event Action<AuditEntry>? Recorded
+    {
+        add => _recent.Recorded += value;
+        remove => _recent.Recorded -= value;
     }
 
     public void Record(AuditEntry entry)

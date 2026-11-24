@@ -1,6 +1,6 @@
 namespace PcControlCenter.Plugins.Audio;
 
-public sealed class AudioPlugin(IAudioService audio) : BuiltinPlugin
+public sealed class AudioPlugin(IAudioService audio, IAudioMixer mixer) : BuiltinPlugin
 {
     public static JsonObject DefaultProfiles() => new()
     {
@@ -89,6 +89,126 @@ public sealed class AudioPlugin(IAudioService audio) : BuiltinPlugin
             if (profile["mute"] is JsonValue m && m.TryGetValue<bool>(out var mute)) audio.SetMute(mute);
             return State($"Audio profile '{name}' applied");
         });
+        foreach (var h in MixerHandlers()) yield return h;
+    }
+
+    private IEnumerable<IActionHandler> MixerHandlers()
+    {
+        static JsonNode Ep(AudioEndpoint e) => new JsonObject { ["id"] = e.Id, ["name"] = e.Name, ["default"] = e.IsDefault, ["volume"] = e.Volume, ["muted"] = e.Muted };
+        var flowParam = new ParameterSpec { Name = "flow", Kind = ParameterKind.Enum, EnumValues = new[] { "output", "input" }, Default = "output" };
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "audio.list_devices", Title = "Audio devices", Category = "audio", ReadOnly = true,
+            Description = "Lists playback and recording devices with volume and mute state.",
+            RequiredPermissions = new[] { P.AudioRead }, AiToolName = "list_audio_devices",
+        }, _ =>
+        {
+            EnsureMixer();
+            return ActionResult.Ok("Audio devices", new JsonObject
+            {
+                ["output"] = new JsonArray(mixer.GetEndpoints(AudioFlow.Output).Select(Ep).ToArray()),
+                ["input"] = new JsonArray(mixer.GetEndpoints(AudioFlow.Input).Select(Ep).ToArray()),
+            });
+        });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "audio.set_device_volume", Title = "Device volume", Category = "audio",
+            Description = "Sets the volume of a specific playback or recording device (e.g. the microphone).",
+            RequiredPermissions = new[] { P.AudioControl }, AiToolName = "set_device_volume",
+            Parameters = new[] { Builtin.Str("device", "Device id or part of its name"), flowParam, new ParameterSpec { Name = "level", Kind = ParameterKind.Integer, Required = true, Min = 0, Max = 100 } },
+        }, ctx =>
+        {
+            var ep = FindEndpoint(ctx.RequireString("device"), ctx.GetString("flow"));
+            mixer.SetEndpointVolume(ep.Id, ctx.GetInt("level")!.Value);
+            return ActionResult.Ok($"{ep.Name}: {ctx.GetInt("level")}%");
+        });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "audio.mute_device", Title = "Mute device", Category = "audio",
+            Description = "Mutes/unmutes a device. Use flow=input for the microphone; without device the default one is used.",
+            RequiredPermissions = new[] { P.AudioControl }, AiToolName = "mute_device",
+            Parameters = new[]
+            {
+                Builtin.Str("device", "Device id or name (default device if empty)", required: false), flowParam,
+                new ParameterSpec { Name = "mode", Kind = ParameterKind.Enum, EnumValues = new[] { "toggle", "mute", "unmute" }, Default = "toggle" },
+            },
+        }, ctx =>
+        {
+            var ep = FindEndpoint(ctx.GetString("device"), ctx.GetString("flow"));
+            var mute = ctx.GetString("mode") switch { "mute" => true, "unmute" => false, _ => !ep.Muted };
+            mixer.SetEndpointMute(ep.Id, mute);
+            return ActionResult.Ok($"{ep.Name} {(mute ? "muted" : "unmuted")}");
+        });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "audio.set_default_device", Title = "Default device", Category = "audio",
+            Description = "Makes a playback or recording device the Windows default.",
+            RequiredPermissions = new[] { P.AudioControl }, AiToolName = "set_default_audio_device",
+            Parameters = new[] { Builtin.Str("device", "Device id or name"), flowParam },
+        }, ctx =>
+        {
+            var ep = FindEndpoint(ctx.RequireString("device"), ctx.GetString("flow"));
+            return mixer.TrySetDefaultEndpoint(ep.Id) ? ActionResult.Ok($"{ep.Name} is now the default device") : ActionResult.Fail("Changing the default device is not supported on this system");
+        });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "audio.list_apps", Title = "App volumes", Category = "audio", ReadOnly = true,
+            Description = "Lists applications currently playing audio with their volume.",
+            RequiredPermissions = new[] { P.AudioRead }, AiToolName = "list_app_volumes",
+        }, _ =>
+        {
+            EnsureMixer();
+            var sessions = mixer.GetSessions();
+            return ActionResult.Ok($"{sessions.Count} audio session(s)", new JsonArray(sessions.Select(s => (JsonNode)new JsonObject
+            {
+                ["process"] = s.ProcessName, ["name"] = s.DisplayName, ["volume"] = s.Volume, ["muted"] = s.Muted,
+            }).ToArray()));
+        });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "audio.set_app_volume", Title = "App volume", Category = "audio",
+            Description = "Sets the volume of one application (e.g. Discord, Spotify, a game) in the Windows mixer.",
+            RequiredPermissions = new[] { P.AudioControl }, AiToolName = "set_app_volume",
+            Parameters = new[] { Builtin.Str("application", "Process name, e.g. Discord"), new ParameterSpec { Name = "level", Kind = ParameterKind.Integer, Required = true, Min = 0, Max = 100 } },
+        }, ctx =>
+        {
+            EnsureMixer();
+            var n = mixer.SetSessionVolume(ctx.RequireString("application"), ctx.GetInt("level")!.Value);
+            return n > 0 ? ActionResult.Ok($"{ctx.GetString("application")}: {ctx.GetInt("level")}%") : ActionResult.Fail($"'{ctx.GetString("application")}' has no active audio session");
+        });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "audio.mute_app", Title = "Mute app", Category = "audio",
+            Description = "Mutes or unmutes one application in the Windows mixer.",
+            RequiredPermissions = new[] { P.AudioControl }, AiToolName = "mute_app",
+            Parameters = new[] { Builtin.Str("application", "Process name"), new ParameterSpec { Name = "mute", Kind = ParameterKind.Boolean, Default = true } },
+        }, ctx =>
+        {
+            EnsureMixer();
+            var n = mixer.SetSessionMute(ctx.RequireString("application"), ctx.GetBool("mute", true));
+            return n > 0 ? ActionResult.Ok("Done") : ActionResult.Fail($"'{ctx.GetString("application")}' has no active audio session");
+        });
+    }
+
+    private AudioEndpoint FindEndpoint(string? query, string? flow)
+    {
+        EnsureMixer();
+        var list = mixer.GetEndpoints(flow == "input" ? AudioFlow.Input : AudioFlow.Output);
+        if (string.IsNullOrWhiteSpace(query)) return list.FirstOrDefault(e => e.IsDefault) ?? throw new InvalidOperationException("No default device");
+        return list.FirstOrDefault(e => e.Id == query) ?? list.FirstOrDefault(e => e.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"No {flow ?? "output"} device matches '{query}'");
+    }
+
+    private void EnsureMixer()
+    {
+        if (!mixer.IsSupported) throw new PlatformNotSupportedException("Audio control is not available on this system");
     }
 
     private ActionResult? SwitchDevice(string query)

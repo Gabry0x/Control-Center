@@ -1,4 +1,6 @@
+using System.Net;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using PcControlCenter.Agent.Api;
 using PcControlCenter.Agent.Services;
 using PcControlCenter.Core.Actions;
@@ -31,7 +33,7 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 var securityStore = new SecuritySettingsStore(options.DataDirectory);
 var security = securityStore.Load();
 var platform = PlatformFactory.Create();
-var builtins = BuiltinPlugins.Create(platform);
+var builtins = BuiltinPlugins.Create(platform, options.DataDirectory);
 
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton(securityStore);
@@ -51,15 +53,48 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddSingleton(new AutoCommitter(builtins.OfType<GitPlugin>().Single()));
 builder.Services.AddSingleton(new DeviceRegistry(options.DataDirectory));
 builder.Services.AddSingleton(sp => new AgentRuntime(options, AgentRuntime.LoadOrCreateAgentId(options.DataDirectory), fingerprint));
+builder.Services.AddSingleton(platform.Hardware);
+builder.Services.AddSingleton(platform.SystemInfo);
 builder.Services.AddHostedService<AutoCommitService>();
+builder.Services.AddHostedService<DiscoveryResponder>();
+
+// Rate limiting per client address: general API and a much stricter budget for pairing attempts.
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+    {
+        var ip = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return ctx.Request.Path.StartsWithSegments("/api/v1/pair")
+            ? RateLimitPartition.GetFixedWindowLimiter("pair:" + ip, _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) })
+            : RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromSeconds(10) });
+    });
+});
 
 var app = builder.Build();
 app.Services.GetRequiredService<PluginManager>(); // load plugins at startup
+
+// LAN only by default: requests from public addresses are refused unless explicitly allowed.
+app.Use(async (ctx, next) =>
+{
+    var remote = ctx.Connection.RemoteIpAddress;
+    if (!options.AllowRemoteNetworks && remote is not null && !DiscoveryResponder.IsPrivate(remote))
+    {
+        ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await ctx.Response.WriteAsJsonAsync(new { error = "Only local network clients are allowed (Agent:AllowRemoteNetworks=false)" });
+        return;
+    }
+    await next();
+});
+app.UseRateLimiter();
+app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
 Endpoints.Map(app);
+EventStream.Map(app);
 
 var devices = app.Services.GetRequiredService<DeviceRegistry>();
 void ShowCode(string code) => app.Logger.LogWarning(
-    "PAIRING CODE: {Code}  (port {Port}, certificate {Fp})", code, options.Port, fingerprint?[..16] ?? "http");
+    "PAIRING CODE: {Code}  (port {Port}, certificate {Fp})  QR/URI: {Uri}", code, options.Port, fingerprint?[..16] ?? "http",
+    PairingUri.Build(PairingUri.LocalAddress(), options.Port, code, fingerprint));
 devices.PairingCodeChanged += ShowCode;
 ShowCode(devices.CurrentPairingCode());
 
