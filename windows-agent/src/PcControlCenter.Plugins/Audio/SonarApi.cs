@@ -95,7 +95,7 @@ public sealed class SonarHttpApi : ISonarApi, IDisposable
         Call(async b => JsonDocument.Parse(await _http.GetStringAsync(b + path, ct)), ct);
 
     private async Task<bool> Put(string path, CancellationToken ct) =>
-        await Call(async b => { using var r = await _http.PutAsync(b + path, null, ct); return r.IsSuccessStatusCode ? "ok" : null; }, ct) is not null;
+        await Call(async b => { using var r = await _http.PutAsync(b + path, null, ct); return r.IsSuccessStatusCode ? "ok" : "rejected"; }, ct) == "ok";
 
     public async Task<SonarState?> GetStateAsync(CancellationToken ct)
     {

@@ -28,7 +28,7 @@ public class SonarHttpApiTests
             if (request.Method == HttpMethod.Put) { Puts.Add(uri.AbsolutePath); return Ok("{}"); }
             return uri.AbsolutePath switch
             {
-                "/subApps" => Ok($$"""{"subApps":{"sonar":{"isRunning":true,"metadata":{"webServerAddress":"{{sonarAddress}}"}}}}"""),
+                "/subApps" => Ok("""{"subApps":{"sonar":{"isRunning":true,"metadata":{"webServerAddress":""" + "\"" + sonarAddress + "\"}}}}"),
                 "/mode" => Ok("\"classic\""),
                 "/volumeSettings/classic" => Ok(Volumes),
                 "/configs/selected" => Ok(Selected),
