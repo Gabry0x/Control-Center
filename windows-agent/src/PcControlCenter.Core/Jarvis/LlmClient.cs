@@ -7,6 +7,19 @@ using System.Text.Json.Nodes;
 namespace PcControlCenter.Core.Jarvis;
 
 /// <summary>
+/// Streaming LLM response with token-level deltas for real-time processing.
+/// </summary>
+public sealed record LlmStreamChunk(string? ContentDelta, IReadOnlyList<LlmToolCall>? ToolCalls, string? FinishReason, string Model, string? RoutedVia);
+
+/// <summary>
+/// Streaming version of ILlmClient for token-by-token response processing.
+/// </summary>
+public interface ILlmStreamingClient
+{
+    IAsyncEnumerable<LlmStreamChunk> CompleteStreamAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct);
+}
+
+/// <summary>
 /// Inference endpoint settings. Defaults target FreeLLMAPI (OpenAI-compatible router on localhost:3001):
 /// model "auto" lets the router pick and fail over between free providers; [FallbackModels] are tried when the
 /// primary model is unavailable or rate-limited. The API key is never stored here in clear (see JarvisSettingsStore).
@@ -147,5 +160,143 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             return o?["error"]?["message"]?.GetValue<string>() ?? (o?["error"] is JsonValue v ? v.ToString() : null) ?? o?["message"]?.GetValue<string>();
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException) { return body.Length > 200 ? body[..200] : body; }
+    }
+
+    /// <summary>
+    /// Streaming version - yields token deltas as they arrive from the server.
+    /// Uses persistent HTTP/2 connection for lower latency.
+    /// </summary>
+    public async IAsyncEnumerable<LlmStreamChunk> CompleteStreamAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var s = settings();
+        var models = new[] { s.Model }.Concat(s.FallbackModels).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct().ToList();
+        LlmException? last = null;
+
+        foreach (var model in models)
+        {
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var success = false;
+                await foreach (var chunk in SendStreamAsync(s, model, messages, tools, ct))
+                {
+                    success = true;
+                    yield return chunk;
+                }
+
+                if (success) yield break;
+                if (last is RateLimited r) await Task.Delay(r.RetryAfter, ct);
+            }
+        }
+        throw last ?? new LlmException("No model configured");
+    }
+
+    private sealed class RateLimited(string message, TimeSpan retryAfter) : LlmException(message, retryable: true) { public TimeSpan RetryAfter { get; } = retryAfter; }
+    private sealed class ModelUnavailable(string message) : LlmException(message);
+
+    private async IAsyncEnumerable<LlmStreamChunk> SendStreamAsync(LlmSettings s, string model, IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var body = new JsonObject
+        {
+            ["model"] = model,
+            ["messages"] = new JsonArray(messages.Select(m => (JsonNode)m.DeepClone()).ToArray()),
+            ["temperature"] = 0.3,
+            ["stream"] = true,
+            ["stream_options"] = new JsonObject { ["include_usage"] = true },
+        };
+        if (tools.Count > 0) { body["tools"] = tools.DeepClone(); body["tool_choice"] = "auto"; }
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, s.BaseUrl.TrimEnd('/') + "/chat/completions")
+        {
+            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
+            Version = HttpVersion.Version20,
+            VersionPolicy = HttpVersionPolicy.RequestVersionOrHigher,
+        };
+        req.Headers.ConnectionClose = false; // Keep-alive for persistent connection
+        if (!string.IsNullOrEmpty(s.ApiKey)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", s.ApiKey);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(s.Timeout);
+
+        HttpResponseMessage res;
+        try { res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LlmException($"The AI did not answer within {s.Timeout.TotalSeconds:0} s", retryable: true); }
+        catch (HttpRequestException e) { throw new LlmException($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Is FreeLLMAPI running?"); }
+
+        using (res)
+        {
+            if (!res.IsSuccessStatusCode)
+            {
+                var text = await res.Content.ReadAsStringAsync(ct);
+                var detail = ErrorMessage(text) ?? res.ReasonPhrase ?? "";
+                switch (res.StatusCode)
+                {
+                    case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
+                        throw new LlmException($"The AI endpoint refused the API key ({(int)res.StatusCode}): check the FreeLLMAPI key in Jarvis settings");
+                    case HttpStatusCode.TooManyRequests:
+                        var wait = res.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(1);
+                        throw new RateLimited($"Rate limited by {model}: {detail}", wait > TimeSpan.FromSeconds(5) ? TimeSpan.FromSeconds(5) : wait);
+                    case HttpStatusCode.NotFound or HttpStatusCode.BadRequest when detail.Contains("model", StringComparison.OrdinalIgnoreCase):
+                        throw new ModelUnavailable($"Model '{model}' is not available: {detail}");
+                    case >= HttpStatusCode.InternalServerError:
+                        throw new LlmException($"AI server error ({(int)res.StatusCode}) with {model}: {detail}", retryable: true);
+                    default:
+                        throw new LlmException($"AI request failed ({(int)res.StatusCode}): {detail}");
+                }
+            }
+
+            var routedVia = res.Headers.TryGetValues("X-Routed-Via", out var via) ? via.FirstOrDefault() : null;
+            await using var stream = await res.Content.ReadAsStreamAsync(ct);
+            using var reader = new System.IO.StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true);
+
+            string? accumulatedContent = null;
+            LlmToolCall? currentToolCall = null;
+            var toolCallBuffer = new StringBuilder();
+
+            while (!reader.EndOfStream)
+            {
+                var line = await reader.ReadLineAsync();
+                if (line is null) break;
+                if (!line.StartsWith("data: ")) continue;
+                var data = line[6..];
+                if (data == "[DONE]") yield break;
+
+                JsonObject root;
+                try { root = JsonNode.Parse(data)!.AsObject(); }
+                catch (JsonException) { continue; }
+
+                var chunkModel = root["model"]?.GetValue<string>() ?? model;
+                var choices = root["choices"] as JsonArray;
+                if (choices is null || choices.Count == 0) continue;
+
+                var choice = choices[0] as JsonObject;
+                if (choice is null) continue;
+
+                var delta = choice["delta"] as JsonObject;
+                var finishReason = choice["finish_reason"]?.GetValue<string>();
+
+                string? contentDelta = null;
+                if (delta?["content"] is JsonValue cv && cv.TryGetValue<string>(out var text))
+                    contentDelta = text;
+
+                IReadOnlyList<LlmToolCall>? toolCalls = null;
+                if (delta?["tool_calls"] is JsonArray tcArr && tcArr.Count > 0)
+                {
+                    var calls = new List<LlmToolCall>();
+                    foreach (var tc in tcArr.OfType<JsonObject>())
+                    {
+                        var fn = tc["function"] as JsonObject;
+                        var name = fn?["name"]?.GetValue<string>();
+                        if (string.IsNullOrEmpty(name)) continue;
+                        var args = fn!["arguments"] switch { JsonValue v when v.TryGetValue<string>(out var s) => s, JsonObject o => o.ToJsonString(), _ => "{}" };
+                        calls.Add(new LlmToolCall(tc["id"]?.GetValue<string>() ?? "call_" + Guid.NewGuid().ToString("N")[..8], name, args));
+                    }
+                    toolCalls = calls;
+                }
+
+                yield return new LlmStreamChunk(contentDelta, toolCalls, finishReason, chunkModel, routedVia);
+
+                if (finishReason is not null) yield break;
+            }
+        }
     }
 }

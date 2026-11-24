@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using PcControlCenter.Agent.Desktop.Voice.Benchmarks;
 using PcControlCenter.Agent.Services;
 using PcControlCenter.Core.Jarvis;
 
@@ -100,6 +101,77 @@ public static class JarvisEndpoints
             {
                 return Results.Ok(new { ok = false, error = $"{s.BaseUrl} unreachable: {e.Message}. Is FreeLLMAPI running?" });
             }
+        });
+
+        // Benchmark endpoints
+        j.MapPost("/benchmark/quick", async (JarvisBenchmark benchmark, CancellationToken ct) =>
+        {
+            var report = await benchmark.RunQuickBenchmarkAsync(ct);
+            return Results.Ok(report);
+        });
+
+        j.MapPost("/benchmark/full", async (JarvisBenchmark benchmark, CancellationToken ct) =>
+        {
+            var report = await benchmark.RunFullBenchmarkAsync(ct);
+            return Results.Ok(report);
+        });
+
+        j.MapGet("/benchmark/report", (JarvisBenchmark benchmark) =>
+        {
+            // Return last run report if available (stored in benchmark)
+            return Results.Ok(new { message = "Run POST /benchmark/quick or /benchmark/full first" });
+        });
+
+        // Diagnostics endpoints for real-time metrics UI
+        j.MapGet("/diagnostics", (JarvisDiagnostics diagnostics) =>
+        {
+            var snapshot = diagnostics.GetSnapshot();
+            return Results.Ok(new JsonObject
+            {
+                ["totalRequests"] = snapshot.TotalRequests,
+                ["successfulRequests"] = snapshot.SuccessfulRequests,
+                ["failedRequests"] = snapshot.FailedRequests,
+                ["successRate"] = snapshot.TotalRequests > 0 ? (double)snapshot.SuccessfulRequests / snapshot.TotalRequests : 0,
+                ["averageLatencyMs"] = Math.Round(snapshot.AverageLatencyMs, 1),
+                ["currentRamMB"] = snapshot.CurrentRamMB,
+                ["currentCpuPercent"] = Math.Round(snapshot.CurrentCpuPercent, 1),
+                ["stateBreakdown"] = new JsonObject(snapshot.StateBreakdown.Select(kv =>
+                    KeyValuePair.Create(kv.Key, (JsonNode)new JsonObject
+                    {
+                        ["count"] = kv.Value.Count,
+                        ["avgMs"] = Math.Round(kv.Value.AvgMs, 1),
+                        ["minMs"] = Math.Round(kv.Value.MinMs, 1),
+                        ["maxMs"] = Math.Round(kv.Value.MaxMs, 1)
+                    })).ToArray()),
+                ["recentMetrics"] = new JsonArray(snapshot.RecentMetrics.Select(m => (JsonNode)new JsonObject
+                {
+                    ["stage"] = m.Stage,
+                    ["durationMs"] = Math.Round(m.DurationMs, 1),
+                    ["success"] = m.Success,
+                    ["totalLatencyMs"] = Math.Round(m.TotalLatencyMs, 1),
+                    ["timestamp"] = m.Timestamp.ToString("O")
+                }).ToArray()),
+                ["timestamp"] = DateTimeOffset.UtcNow.ToString("O")
+            });
+        });
+
+        j.MapGet("/diagnostics/memory", (JarvisDiagnostics diagnostics) =>
+        {
+            var snapshot = diagnostics.GetSnapshot();
+            return Results.Ok(new { currentRamMB = snapshot.CurrentRamMB, timestamp = DateTimeOffset.UtcNow.ToString("O") });
+        });
+
+        j.MapGet("/diagnostics/latency", (JarvisDiagnostics diagnostics) =>
+        {
+            var snapshot = diagnostics.GetSnapshot();
+            return Results.Ok(new
+            {
+                averageLatencyMs = Math.Round(snapshot.AverageLatencyMs, 1),
+                stateBreakdown = snapshot.StateBreakdown.ToDictionary(
+                    kv => kv.Key,
+                    kv => new { avgMs = Math.Round(kv.Value.AvgMs, 1), minMs = Math.Round(kv.Value.MinMs, 1), maxMs = Math.Round(kv.Value.MaxMs, 1), count = kv.Value.Count }),
+                timestamp = DateTimeOffset.UtcNow.ToString("O")
+            });
         });
     }
 }

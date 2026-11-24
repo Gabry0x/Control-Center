@@ -2,8 +2,11 @@ using System.Net;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using PcControlCenter.Agent.Api;
+using PcControlCenter.Agent.Desktop.Voice;
+using PcControlCenter.Agent.Desktop.Voice.Benchmarks;
 using PcControlCenter.Agent.Services;
 using PcControlCenter.Core.Actions;
+using PcControlCenter.Core.Jarvis;
 using PcControlCenter.Core.Plugins;
 using PcControlCenter.Core.Security;
 using PcControlCenter.Platform.Windows;
@@ -76,11 +79,15 @@ builder.Services.AddSingleton(sp =>
         sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisMemory>(), sp.GetRequiredService<PcControlCenter.Agent.Services.JarvisConfirmations>(),
         () => options.AgentName);
 });
+// JARVIS Benchmark service
+builder.Services.AddSingleton<PcControlCenter.Agent.Desktop.Voice.Benchmarks.JarvisBenchmark>();
+// JARVIS Diagnostics for real-time metrics
+builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.JarvisDiagnostics>();
 #if WINDOWS_DESKTOP
-// Voice: wake word, microphone, Whisper and speech — runs in the background with the agent.
-builder.Services.AddSingleton<PcControlCenter.Agent.Desktop.Voice.JarvisVoiceService>();
-builder.Services.AddSingleton<PcControlCenter.Agent.Services.IJarvisVoice>(sp => sp.GetRequiredService<PcControlCenter.Agent.Desktop.Voice.JarvisVoiceService>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<PcControlCenter.Agent.Desktop.Voice.JarvisVoiceService>());
+// Voice: optimized JARVIS with lazy loading, streaming, deterministic routing, dynamic personality
+builder.Services.AddSingleton<PcControlCenter.Agent.Desktop.Voice.JarvisVoiceServiceOptimized>();
+builder.Services.AddSingleton<PcControlCenter.Agent.Services.IJarvisVoice>(sp => sp.GetRequiredService<PcControlCenter.Agent.Desktop.Voice.JarvisVoiceServiceOptimized>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<PcControlCenter.Agent.Desktop.Voice.JarvisVoiceServiceOptimized>());
 #else
 builder.Services.AddSingleton<PcControlCenter.Agent.Services.IJarvisVoice, PcControlCenter.Agent.Services.NoJarvisVoice>();
 #endif
