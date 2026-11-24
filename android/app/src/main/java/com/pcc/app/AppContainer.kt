@@ -65,8 +65,10 @@ class AppContainer(context: Context) {
 
     /** Engine → whichever PC is active now. */
     private val remote = object : RemoteExecutor {
-        override suspend fun execute(action: ActionDefinition, source: ActionSource, confirmationToken: String?): ActionResult =
-            (client ?: return ActionResult.fail("No PC paired. Pair one in Settings → PCs.")).execute(action, source, confirmationToken)
+        override suspend fun execute(action: ActionDefinition, source: ActionSource, confirmationToken: String?): ActionResult {
+            val agent = client ?: return ActionResult.fail("No PC paired. Pair one in Settings → PCs.")
+            return agent.execute(action, source, confirmationToken)
+        }
         override suspend fun descriptors(): List<ActionTypeDescriptor> = client?.descriptors() ?: emptyList()
     }
 
