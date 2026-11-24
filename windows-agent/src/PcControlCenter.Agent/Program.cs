@@ -2,8 +2,6 @@ using System.Net;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using PcControlCenter.Agent.Api;
-using PcControlCenter.Agent.Desktop.Voice;
-using PcControlCenter.Agent.Desktop.Voice.Benchmarks;
 using PcControlCenter.Agent.Services;
 using PcControlCenter.Core.Actions;
 using PcControlCenter.Core.Jarvis;
@@ -79,8 +77,10 @@ builder.Services.AddSingleton(sp =>
         sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisMemory>(), sp.GetRequiredService<PcControlCenter.Agent.Services.JarvisConfirmations>(),
         () => options.AgentName);
 });
+#if WINDOWS_DESKTOP
 // JARVIS Benchmark service
 builder.Services.AddSingleton<PcControlCenter.Agent.Desktop.Voice.Benchmarks.JarvisBenchmark>();
+#endif
 // JARVIS Diagnostics for real-time metrics
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.JarvisDiagnostics>();
 #if WINDOWS_DESKTOP

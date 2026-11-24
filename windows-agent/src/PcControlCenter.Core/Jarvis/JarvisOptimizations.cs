@@ -84,6 +84,7 @@ namespace PcControlCenter.Core.Jarvis;
                         matchedPhrase = "volume set";
                         return new DeterministicAction("set_system_volume", new JsonObject { ["level"] = level, ["relative"] = false }, $"Volume al {level} percento.");
                     }
+                }
             }
 
             // Mute
@@ -382,7 +383,7 @@ namespace PcControlCenter.Core.Jarvis;
                             var fn = tc["function"] as JsonObject;
                             var name = fn?["name"]?.GetValue<string>();
                             if (string.IsNullOrEmpty(name)) continue;
-                            var args = fn!["arguments"] switch { JsonValue v when v.TryGetValue<string>(out var s) => s, JsonObject o => o.ToJsonString(), _ => "{}" };
+                            var args = fn!["arguments"] switch { JsonValue v when v.TryGetValue<string>(out var arg) => arg, JsonObject o => o.ToJsonString(), _ => "{}" };
                             calls.Add(new LlmToolCall(tc["id"]?.GetValue<string>() ?? "call_" + Guid.NewGuid().ToString("N")[..8], name, args));
                         }
                         toolCalls = calls;
@@ -404,7 +405,7 @@ namespace PcControlCenter.Core.Jarvis;
     /// Personality context for JARVIS responses.
     /// </summary>
     public sealed record PersonalityContext(
-        PeriodOfDay TimeOfDay,
+        PersonalityContext.PeriodOfDay TimeOfDay,
         bool IsFirstWakeOfDay,
         int SessionInteractionCount,
         JarvisState PreviousState,
@@ -663,4 +664,3 @@ namespace PcControlCenter.Core.Jarvis;
             IReadOnlyDictionary<string, StageStats> StateBreakdown
         );
     }
-}

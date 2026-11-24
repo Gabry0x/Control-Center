@@ -156,7 +156,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         return new LlmReply(content, calls, clean, root["model"]?.GetValue<string>() ?? model, routedVia);
     }
 
-    private static string? ErrorMessage(string body)
+    internal static string? ErrorMessage(string body)
     {
         try
         {
@@ -181,28 +181,35 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 var emittedChunk = false;
-                try
+                LlmException? failure = null;
+                await using var enumerator = SendStreamAsync(s, model, messages, tools, ct).GetAsyncEnumerator();
+                while (true)
                 {
-                    await foreach (var chunk in SendStreamAsync(s, model, messages, tools, ct))
+                    bool hasNext;
+                    try
                     {
-                        emittedChunk = true;
-                        yield return chunk;
+                        hasNext = await enumerator.MoveNextAsync();
+                    }
+                    catch (ModelUnavailable e) when (!emittedChunk)
+                    {
+                        failure = e;
+                        break;
+                    }
+                    catch (LlmException e) when (e.Retryable && !emittedChunk)
+                    {
+                        failure = e;
+                        break;
                     }
 
-                    // A cleanly completed (even empty) stream is a successful response.
-                    yield break;
+                    if (!hasNext) yield break;
+                    emittedChunk = true;
+                    yield return enumerator.Current;
                 }
-                catch (ModelUnavailable e) when (!emittedChunk)
-                {
-                    last = e;
-                    break; // Match CompleteAsync: move directly to the next model.
-                }
-                catch (LlmException e) when (e.Retryable && !emittedChunk)
-                {
-                    last = e;
-                    if (attempt == 0)
-                        await Task.Delay(e is RateLimited r ? r.RetryAfter : TimeSpan.FromMilliseconds(600), ct);
-                }
+
+                last = failure;
+                if (failure is ModelUnavailable) break;
+                if (attempt == 0)
+                    await Task.Delay(failure is RateLimited r ? r.RetryAfter : TimeSpan.FromMilliseconds(600), ct);
             }
         }
         throw last ?? new LlmException("No model configured");
@@ -302,7 +309,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                         var fn = tc["function"] as JsonObject;
                         var name = fn?["name"]?.GetValue<string>();
                         if (string.IsNullOrEmpty(name)) continue;
-                        var args = fn!["arguments"] switch { JsonValue v when v.TryGetValue<string>(out var s) => s, JsonObject o => o.ToJsonString(), _ => "{}" };
+                        var args = fn!["arguments"] switch { JsonValue v when v.TryGetValue<string>(out var arg) => arg, JsonObject o => o.ToJsonString(), _ => "{}" };
                         calls.Add(new LlmToolCall(tc["id"]?.GetValue<string>() ?? "call_" + Guid.NewGuid().ToString("N")[..8], name, args));
                     }
                     toolCalls = calls;

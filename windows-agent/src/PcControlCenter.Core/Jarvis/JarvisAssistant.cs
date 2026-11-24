@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using PcControlCenter.Core.Actions;
@@ -128,125 +129,145 @@ public sealed class JarvisAssistant
         lock (_lock) _current = cts;
         try
         {
-            AddLine("user", text);
-            SetState(JarvisState.Thinking);
-
-            var tools = BuildTools(out var byName);
-            List<JsonObject> messages;
-            lock (_lock)
+            await using var enumerator = AskStreamCoreAsync(text, cts.Token).GetAsyncEnumerator();
+            while (true)
             {
-                _history.Add(new JsonObject { ["role"] = "user", ["content"] = text });
-                messages = new List<JsonObject> { new() { ["role"] = "system", ["content"] = SystemPrompt() } };
-                messages.AddRange(_history.Select(m => m.DeepClone().AsObject()));
-            }
-
-            var fullAnswer = new StringBuilder();
-
-            for (var step = 0; step < MaxSteps; step++)
-            {
-                cts.Token.ThrowIfCancellationRequested();
-
-                // Use streaming client if available
-                var streamingClient = _llm as ILlmStreamingClient;
-                if (streamingClient is not null)
+                string? error = null;
+                bool hasNext = false;
+                try
                 {
-                    await foreach (var chunk in streamingClient.CompleteStreamAsync(messages, tools, cts.Token))
-                    {
-                        cts.Token.ThrowIfCancellationRequested();
-
-                        if (!string.IsNullOrEmpty(chunk.ContentDelta))
-                        {
-                            fullAnswer.Append(chunk.ContentDelta);
-                            yield return chunk.ContentDelta;
-                        }
-
-                        if (chunk.ToolCalls?.Count > 0)
-                        {
-                            // Tool calls received - need to execute them
-                            messages.Add(chunk.ContentDelta is not null
-                                ? new JsonObject { ["role"] = "assistant", ["content"] = fullAnswer.ToString(), ["tool_calls"] = SerializeToolCalls(chunk.ToolCalls) }
-                                : new JsonObject { ["role"] = "assistant", ["tool_calls"] = SerializeToolCalls(chunk.ToolCalls) });
-
-                            foreach (var call in chunk.ToolCalls)
-                            {
-                                var result = await ExecuteToolAsync(call, byName, cts.Token);
-                                var toolMessage = new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.Id, ["content"] = result };
-                                messages.Add(toolMessage);
-                                Remember(toolMessage);
-                            }
-
-                            SetState(JarvisState.Thinking);
-                            fullAnswer.Clear();
-                            continue; // Next step with tool results
-                        }
-
-                        if (!string.IsNullOrEmpty(chunk.FinishReason))
-                        {
-                            if (chunk.FinishReason == "stop" || chunk.FinishReason == "tool_calls")
-                            {
-                                var answer = fullAnswer.ToString().Trim();
-                                if (answer.Length > 0)
-                                {
-                                    AddLine("assistant", answer);
-                                    Remember(new JsonObject { ["role"] = "assistant", ["content"] = answer });
-                                }
-                                SetState(JarvisState.Standby);
-                                yield break;
-                            }
-                        }
-                    }
+                    hasNext = await enumerator.MoveNextAsync();
                 }
-                else
+                catch (OperationCanceledException)
                 {
-                    // Fallback to non-streaming
-                    var reply = await _llm.CompleteAsync(messages, tools, cts.Token);
-                    messages.Add(reply.Message);
-                    Remember(reply.Message);
-                    if (reply.ToolCalls.Count == 0)
-                    {
-                        var answer = string.IsNullOrWhiteSpace(reply.Content) ? "Fatto." : reply.Content.Trim();
-                        AddLine("assistant", answer);
-                        SetState(JarvisState.Standby);
-                        yield return answer;
-                        yield break;
-                    }
-
-                    foreach (var call in reply.ToolCalls)
-                    {
-                        var result = await ExecuteToolAsync(call, byName, cts.Token);
-                        var toolMessage = new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.Id, ["content"] = result };
-                        messages.Add(toolMessage);
-                        Remember(toolMessage);
-                    }
-                    SetState(JarvisState.Thinking);
+                    error = "Va bene, mi fermo.";
+                    AddLine("assistant", error);
+                    SetState(JarvisState.Standby, "stopped");
                 }
-            }
+                catch (LlmException e)
+                {
+                    error = "Non riesco a raggiungere il motore AI: " + e.Message;
+                    AddLine("assistant", error);
+                    Emit("error", new JsonObject { ["message"] = e.Message });
+                    SetState(JarvisState.Error, e.Message);
+                }
 
-            var fallback = "Ho eseguito diversi passaggi ma non sono riuscito a completare la richiesta. Vuoi che riprovi in modo diverso?";
-            AddLine("assistant", fallback);
-            SetState(JarvisState.Standby);
-            yield return fallback;
-        }
-        catch (OperationCanceledException)
-        {
-            const string stopped = "Va bene, mi fermo.";
-            AddLine("assistant", stopped);
-            SetState(JarvisState.Standby, "stopped");
-            yield return stopped;
-        }
-        catch (LlmException e)
-        {
-            var msg = "Non riesco a raggiungere il motore AI: " + e.Message;
-            AddLine("assistant", msg);
-            Emit("error", new JsonObject { ["message"] = e.Message });
-            SetState(JarvisState.Error, e.Message);
-            yield return msg;
+                if (error is not null)
+                {
+                    yield return error;
+                    yield break;
+                }
+                if (!hasNext) yield break;
+                yield return enumerator.Current;
+            }
         }
         finally
         {
             lock (_lock) _current = null;
             _turn.Release();
         }
+    }
+
+    private async IAsyncEnumerable<string> AskStreamCoreAsync(string text, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        AddLine("user", text);
+        SetState(JarvisState.Thinking);
+
+        var tools = BuildTools(out var byName);
+        List<JsonObject> messages;
+        lock (_lock)
+        {
+            _history.Add(new JsonObject { ["role"] = "user", ["content"] = text });
+            messages = new List<JsonObject> { new() { ["role"] = "system", ["content"] = SystemPrompt() } };
+            messages.AddRange(_history.Select(m => m.DeepClone().AsObject()));
+        }
+
+        var fullAnswer = new StringBuilder();
+
+        for (var step = 0; step < MaxSteps; step++)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            // Use streaming client if available
+            var streamingClient = _llm as ILlmStreamingClient;
+            if (streamingClient is not null)
+            {
+                await foreach (var chunk in streamingClient.CompleteStreamAsync(messages, tools, ct))
+                {
+                    ct.ThrowIfCancellationRequested();
+
+                    if (!string.IsNullOrEmpty(chunk.ContentDelta))
+                    {
+                        fullAnswer.Append(chunk.ContentDelta);
+                        yield return chunk.ContentDelta;
+                    }
+
+                    if (chunk.ToolCalls?.Count > 0)
+                    {
+                        // Tool calls received - need to execute them
+                        messages.Add(chunk.ContentDelta is not null
+                            ? new JsonObject { ["role"] = "assistant", ["content"] = fullAnswer.ToString(), ["tool_calls"] = SerializeToolCalls(chunk.ToolCalls) }
+                            : new JsonObject { ["role"] = "assistant", ["tool_calls"] = SerializeToolCalls(chunk.ToolCalls) });
+
+                        foreach (var call in chunk.ToolCalls)
+                        {
+                            var result = await ExecuteToolAsync(call, byName, ct);
+                            var toolMessage = new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.Id, ["content"] = result };
+                            messages.Add(toolMessage);
+                            Remember(toolMessage);
+                        }
+
+                        SetState(JarvisState.Thinking);
+                        fullAnswer.Clear();
+                        continue; // Next step with tool results
+                    }
+
+                    if (!string.IsNullOrEmpty(chunk.FinishReason))
+                    {
+                        if (chunk.FinishReason == "stop" || chunk.FinishReason == "tool_calls")
+                        {
+                            var answer = fullAnswer.ToString().Trim();
+                            if (answer.Length > 0)
+                            {
+                                AddLine("assistant", answer);
+                                Remember(new JsonObject { ["role"] = "assistant", ["content"] = answer });
+                            }
+                            SetState(JarvisState.Standby);
+                            yield break;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                // Fallback to non-streaming
+                var reply = await _llm.CompleteAsync(messages, tools, ct);
+                messages.Add(reply.Message);
+                Remember(reply.Message);
+                if (reply.ToolCalls.Count == 0)
+                {
+                    var answer = string.IsNullOrWhiteSpace(reply.Content) ? "Fatto." : reply.Content.Trim();
+                    AddLine("assistant", answer);
+                    SetState(JarvisState.Standby);
+                    yield return answer;
+                    yield break;
+                }
+
+                foreach (var call in reply.ToolCalls)
+                {
+                    var result = await ExecuteToolAsync(call, byName, ct);
+                    var toolMessage = new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.Id, ["content"] = result };
+                    messages.Add(toolMessage);
+                    Remember(toolMessage);
+                }
+                SetState(JarvisState.Thinking);
+            }
+        }
+
+        var fallback = "Ho eseguito diversi passaggi ma non sono riuscito a completare la richiesta. Vuoi che riprovi in modo diverso?";
+        AddLine("assistant", fallback);
+        SetState(JarvisState.Standby);
+        yield return fallback;
     }
 
     private static JsonArray SerializeToolCalls(IReadOnlyList<LlmToolCall> calls)

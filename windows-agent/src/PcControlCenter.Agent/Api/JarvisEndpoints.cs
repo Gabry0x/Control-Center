@@ -1,5 +1,7 @@
 using System.Text.Json.Nodes;
+#if WINDOWS_DESKTOP
 using PcControlCenter.Agent.Desktop.Voice.Benchmarks;
+#endif
 using PcControlCenter.Agent.Services;
 using PcControlCenter.Core.Jarvis;
 
@@ -115,6 +117,7 @@ public static class JarvisEndpoints
             }
         });
 
+#if WINDOWS_DESKTOP
         // Benchmark endpoints
         j.MapPost("/benchmark/quick", async (JarvisBenchmark benchmark, CancellationToken ct) =>
         {
@@ -133,6 +136,7 @@ public static class JarvisEndpoints
             // Return last run report if available (stored in benchmark)
             return Results.Ok(new { message = "Run POST /benchmark/quick or /benchmark/full first" });
         });
+#endif
 
         // Diagnostics endpoints for real-time metrics UI
         j.MapGet("/diagnostics", (JarvisDiagnostics diagnostics) =>

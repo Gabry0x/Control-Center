@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using PcControlCenter.Agent.Services;
@@ -55,7 +56,7 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
             _ => "Unknown"
         };
 
-    public IReadOnlyDictionary<string, object> Diagnostics => _diagnostics.GetSnapshot() with { };
+    public JarvisDiagnostics.DiagnosticsSnapshot Diagnostics => _diagnostics.GetSnapshot();
     public JarvisDiagnostics DiagnosticsService => _diagnostics;
 
     public JarvisVoiceServiceOptimized(JarvisAssistant jarvis, JarvisSettingsStore settings, AgentOptions agent, ILogger<JarvisVoiceServiceOptimized> log)
@@ -383,7 +384,7 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
             {
                 // Use streaming TTS with sentence splitting
                 var sentences = Sentences.Split(text);
-                var sentenceStream = sentences.ToAsyncEnumerable();
+                var sentenceStream = ToAsyncSentences(sentences);
                 await _resources.SpeakStreamAsync(sentenceStream, ct);
             }
         }
@@ -391,6 +392,12 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
         {
             if (jarvis.State == JarvisState.Speaking) jarvis.SetState(JarvisState.Standby);
         }
+    }
+
+    private static async IAsyncEnumerable<string> ToAsyncSentences(IEnumerable<string> sentences)
+    {
+        foreach (var sentence in sentences) yield return sentence;
+        await Task.CompletedTask;
     }
 
     private PersonalityContext BuildPersonalityContext(ActivationSource source)

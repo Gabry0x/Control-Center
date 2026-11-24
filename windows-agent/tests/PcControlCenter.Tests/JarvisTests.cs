@@ -174,6 +174,59 @@ public class JarvisAssistantTests
         Assert.Equal(JarvisState.Error, jarvis.State);
     }
 
+    [Fact]
+    public async Task Streaming_failure_reports_error_and_releases_the_turn()
+    {
+        var host = new TestHost();
+        var jarvis = new JarvisAssistant(host.Engine, new FailingLlm(), new JarvisMemory(), new AutoConfirm(true));
+        var chunks = new List<string>();
+        await foreach (var chunk in jarvis.AskStreamAsync("ciao")) chunks.Add(chunk);
+
+        Assert.Contains("FreeLLMAPI", Assert.Single(chunks));
+        Assert.Equal(JarvisState.Error, jarvis.State);
+        Assert.Equal("assistant", jarvis.Lines.Last().Role);
+        Assert.Contains("FreeLLMAPI", await jarvis.AskAsync("riprova").WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task Streaming_fallback_yields_the_non_streaming_answer()
+    {
+        var (jarvis, llm, _, _, _) = Make();
+        llm.Say("Ciao!");
+        var chunks = new List<string>();
+        await foreach (var chunk in jarvis.AskStreamAsync("ciao")) chunks.Add(chunk);
+
+        Assert.Equal("Ciao!", Assert.Single(chunks));
+        Assert.Equal(JarvisState.Standby, jarvis.State);
+    }
+
+    [Fact]
+    public async Task Streaming_failure_after_a_chunk_is_reported_without_losing_the_chunk()
+    {
+        var host = new TestHost();
+        var jarvis = new JarvisAssistant(host.Engine, new FailingStreamLlm(), new JarvisMemory(), new AutoConfirm(true));
+        var chunks = new List<string>();
+        await foreach (var chunk in jarvis.AskStreamAsync("ciao")) chunks.Add(chunk);
+
+        Assert.Equal(2, chunks.Count);
+        Assert.Equal("Parziale", chunks[0]);
+        Assert.Contains("stream interrotto", chunks[1]);
+        Assert.Equal(JarvisState.Error, jarvis.State);
+    }
+
+    private sealed class FailingStreamLlm : ILlmClient, ILlmStreamingClient
+    {
+        public Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public async IAsyncEnumerable<LlmStreamChunk> CompleteStreamAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            yield return new LlmStreamChunk("Parziale", null, null, "test", null);
+            await Task.CompletedTask;
+            throw new LlmException("stream interrotto", retryable: true);
+        }
+    }
+
     private sealed class FailingLlm : ILlmClient
     {
         public Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct) =>
