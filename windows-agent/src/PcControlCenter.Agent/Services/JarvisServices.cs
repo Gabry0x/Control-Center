@@ -30,6 +30,14 @@ public sealed class JarvisOptions
     public int SilenceMs { get; set; } = 1000;
     /// <summary>How long to wait for the user to start speaking (also between follow-up requests).</summary>
     public int ListenTimeoutSeconds { get; set; } = 8;
+    public string TtsProvider { get; set; } = "windows";
+    public string AzureRegion { get; set; } = "";
+    public string AzureVoice { get; set; } = "it-IT-DiegoNeural";
+    public int SpeechRatePercent { get; set; } = 100;
+    public bool LowResourceMode { get; set; } = true;
+    public int IdleUnloadDelaySeconds { get; set; } = 180;
+    public int PersonalityIrony { get; set; } = 15;
+    public bool DynamicSpokenResponses { get; set; } = true;
 }
 
 /// <summary>jarvis.json + jarvis-key.bin (DPAPI, current user). The key never leaves the PC: the phone can only set it.</summary>
@@ -37,10 +45,13 @@ public sealed class JarvisSettingsStore(string dataDirectory)
 {
     private readonly string _path = Path.Combine(dataDirectory, "jarvis.json");
     private readonly string _keyPath = Path.Combine(dataDirectory, "jarvis-key.bin");
+    private readonly string _azureKeyPath = Path.Combine(dataDirectory, "jarvis-azure-speech-key.bin");
     private readonly object _lock = new();
     private JarvisOptions? _options;
     private string? _key;
     private bool _keyLoaded;
+    private string? _azureKey;
+    private bool _azureKeyLoaded;
 
     public JarvisOptions Options
     {
@@ -52,6 +63,19 @@ public sealed class JarvisSettingsStore(string dataDirectory)
     }
 
     public bool HasApiKey { get { lock (_lock) return ApiKey is not null; } }
+    public bool HasAzureSpeechKey { get { lock (_lock) return GetAzureSpeechKey() is not null; } }
+
+    public string? GetAzureSpeechKey()
+    {
+        lock (_lock)
+        {
+            if (_azureKeyLoaded) return _azureKey;
+            _azureKeyLoaded = true;
+            try { _azureKey = File.Exists(_azureKeyPath) ? Encoding.UTF8.GetString(SecretProtector.ReadProtected(_azureKeyPath)) : null; }
+            catch (CryptographicException) { _azureKey = null; }
+            return _azureKey;
+        }
+    }
 
     private string? ApiKey
     {
@@ -65,7 +89,7 @@ public sealed class JarvisSettingsStore(string dataDirectory)
         }
     }
 
-    public void Save(JarvisOptions options, string? newApiKey, bool clearApiKey)
+    public void Save(JarvisOptions options, string? newApiKey, bool clearApiKey, string? newAzureSpeechKey = null, bool clearAzureSpeechKey = false)
     {
         lock (_lock)
         {
@@ -74,6 +98,8 @@ public sealed class JarvisSettingsStore(string dataDirectory)
             _options = options;
             if (clearApiKey) { if (File.Exists(_keyPath)) File.Delete(_keyPath); _key = null; _keyLoaded = true; }
             else if (!string.IsNullOrWhiteSpace(newApiKey)) { SecretProtector.WriteProtected(_keyPath, Encoding.UTF8.GetBytes(newApiKey.Trim())); _key = newApiKey.Trim(); _keyLoaded = true; }
+            if (clearAzureSpeechKey) { if (File.Exists(_azureKeyPath)) File.Delete(_azureKeyPath); _azureKey = null; _azureKeyLoaded = true; }
+            else if (!string.IsNullOrWhiteSpace(newAzureSpeechKey)) { SecretProtector.WriteProtected(_azureKeyPath, Encoding.UTF8.GetBytes(newAzureSpeechKey.Trim())); _azureKey = newAzureSpeechKey.Trim(); _azureKeyLoaded = true; }
         }
     }
 
@@ -95,6 +121,10 @@ public sealed class JarvisSettingsStore(string dataDirectory)
             ["timeoutSeconds"] = o.TimeoutSeconds, ["hasApiKey"] = HasApiKey,
             ["voiceEnabled"] = o.VoiceEnabled, ["wakeWordEnabled"] = o.WakeWordEnabled, ["voiceName"] = o.VoiceName, ["speechVolume"] = o.SpeechVolume,
             ["whisperModel"] = o.WhisperModel, ["silenceMs"] = o.SilenceMs, ["listenTimeoutSeconds"] = o.ListenTimeoutSeconds,
+            ["ttsProvider"] = o.TtsProvider, ["azureRegion"] = o.AzureRegion, ["hasAzureSpeechKey"] = HasAzureSpeechKey,
+            ["azureVoice"] = o.AzureVoice, ["speechRatePercent"] = o.SpeechRatePercent, ["lowResourceMode"] = o.LowResourceMode,
+            ["idleUnloadDelaySeconds"] = o.IdleUnloadDelaySeconds, ["personalityIrony"] = o.PersonalityIrony,
+            ["dynamicSpokenResponses"] = o.DynamicSpokenResponses,
         };
     }
 }

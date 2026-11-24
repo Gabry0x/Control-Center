@@ -133,6 +133,7 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun jarvisClear(): JsonElement = jarvis("POST", "/clear")
     suspend fun jarvisClearMemory(): JsonElement = jarvis("DELETE", "/memory")
     suspend fun jarvisConfirm(id: String, approve: Boolean): JsonElement = jarvis("POST", "/confirm/$id", buildJsonObject { put("approve", approve) })
+    suspend fun jarvisDiagnostics(): JsonElement = jarvis("GET", "/diagnostics")
     suspend fun jarvisSettings(): JsonElement = jarvis("GET", "/settings")
     suspend fun jarvisUpdateSettings(changes: JsonObject): JsonElement = jarvis("PUT", "/settings", changes)
     suspend fun jarvisTest(): JsonElement = jarvis("POST", "/test", timeoutMs = 20_000)

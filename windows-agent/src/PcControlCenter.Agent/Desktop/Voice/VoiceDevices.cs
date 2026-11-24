@@ -183,23 +183,37 @@ public sealed class Speaker : IDisposable
 {
     private readonly SpeechSynthesizer _synth = new();
     private readonly object _lock = new();
+    private readonly SemaphoreSlim _synthesisLock = new(1, 1);
+    private readonly SemaphoreSlim _speakGate = new(1, 1);
     private WaveOutEvent? _output;
     private float _volume = 0.85f;
 
-    public void Configure(string voiceName, int volume)
+    public void Configure(string voiceName, int volume, int ratePercent = 100)
     {
+        _speakGate.Wait();
+        _synthesisLock.Wait();
+        try {
         var voices = SpeechSynthesizer.AllVoices;
         var voice = (string.IsNullOrWhiteSpace(voiceName) ? null : voices.FirstOrDefault(v => v.DisplayName.Contains(voiceName, StringComparison.OrdinalIgnoreCase)))
             ?? voices.FirstOrDefault(v => v.Language.StartsWith("it", StringComparison.OrdinalIgnoreCase))
             ?? SpeechSynthesizer.DefaultVoice;
         _synth.Voice = voice;
         _volume = Math.Clamp(volume, 0, 100) / 100f;
+        _synth.Options.SpeakingRate = Math.Clamp(ratePercent / 100d, 0.5d, 6.0d);
+        } finally { _synthesisLock.Release(); _speakGate.Release(); }
     }
 
     public static IReadOnlyList<string> ItalianVoices() =>
         SpeechSynthesizer.AllVoices.Where(v => v.Language.StartsWith("it", StringComparison.OrdinalIgnoreCase)).Select(v => v.DisplayName).ToList();
 
     public async Task SpeakAsync(string text, CancellationToken ct)
+    {
+        await _speakGate.WaitAsync(ct);
+        try { await SpeakCoreAsync(text, ct); }
+        finally { _speakGate.Release(); }
+    }
+
+    private async Task SpeakCoreAsync(string text, CancellationToken ct)
     {
         var sentences = Sentences.Split(text);
         if (sentences.Count == 0) return;
@@ -214,15 +228,25 @@ public sealed class Speaker : IDisposable
 
     private async Task<MemoryStream> SynthesizeAsync(string sentence)
     {
+        await _synthesisLock.WaitAsync();
+        try {
         using var stream = await _synth.SynthesizeTextToStreamAsync(sentence);
         var ms = new MemoryStream();
         await stream.AsStreamForRead().CopyToAsync(ms);
         ms.Position = 0;
         return ms;
+        } finally { _synthesisLock.Release(); }
     }
 
     /// <summary>Two short rising tones: "I'm listening".</summary>
-    public Task ChimeAsync(CancellationToken ct)
+    public async Task ChimeAsync(CancellationToken ct)
+    {
+        await _speakGate.WaitAsync(ct);
+        try { await ChimeCoreAsync(ct); }
+        finally { _speakGate.Release(); }
+    }
+
+    private Task ChimeCoreAsync(CancellationToken ct)
     {
         var format = new WaveFormat(16_000, 16, 1);
         var pcm = new MemoryStream();
@@ -261,5 +285,5 @@ public sealed class Speaker : IDisposable
     /// <summary>Stops the sentence being spoken right now.</summary>
     public void Stop() { lock (_lock) { try { _output?.Stop(); } catch (Exception) { } } }
 
-    public void Dispose() { Stop(); _synth.Dispose(); }
+    public void Dispose() { Stop(); _synth.Dispose(); _synthesisLock.Dispose(); _speakGate.Dispose(); }
 }

@@ -26,6 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pcc.app.LocalContainer
 import com.pcc.app.ui.components.KeyValue
@@ -41,10 +44,20 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     var tab by remember { mutableStateOf(0) }
     var agentLines by remember { mutableStateOf<List<String>>(emptyList()) }
     var info by remember { mutableStateOf<String?>(null) }
+    var jarvisMetrics by remember { mutableStateOf<JsonObject?>(null) }
+    var diagnosticsError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(tab) {
         if (tab == 1) agentLines = runCatching { c.agent()!!.audit(300).map { "${it.timestamp.take(19)} [${it.source}] ${it.actionType} → ${it.status}: ${it.message}" } }
             .getOrElse { listOf("Cannot read agent audit log: ${it.message}") }
         info = runCatching { c.agent()?.info()?.let { "${it.name} · agent ${it.version} · API ${it.apiVersion} · ${it.platform}" } }.getOrNull()
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val result = runCatching { c.agent()?.jarvisDiagnostics() as? JsonObject ?: error("PC non disponibile") }
+            jarvisMetrics = result.getOrNull()
+            diagnosticsError = if (result.isFailure) "Metriche JARVIS non disponibili" else null
+            delay(3000)
+        }
     }
     val lines = if (tab == 0) local else agentLines
     Column(Modifier.fillMaxSize().padding(Tokens.pad)) {
@@ -61,6 +74,16 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
             KeyValue("Last error", c.events.lastError ?: "—")
             KeyValue("Agent", info ?: "—")
             KeyValue("Action types", "${c.engine.descriptors().size} (${c.engine.remoteDescriptors.value.size} from PC)")
+        }
+        PccCard {
+            Text("Metriche JARVIS (aggiornamento ogni 3 s)", style = MaterialTheme.typography.titleMedium)
+            val m = jarvisMetrics
+            if (m != null) {
+                KeyValue("Richieste", "${m["totalRequests"]?.jsonPrimitive?.content ?: "0"} · riuscite ${m["successfulRequests"]?.jsonPrimitive?.content ?: "0"} · fallite ${m["failedRequests"]?.jsonPrimitive?.content ?: "0"}")
+                KeyValue("Successo", "${((m["successRate"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0) * 100).toInt()}%")
+                KeyValue("Latenza media", "${m["averageLatencyMs"]?.jsonPrimitive?.content ?: "—"} ms")
+                KeyValue("CPU / RAM PC", "${m["currentCpuPercent"]?.jsonPrimitive?.content ?: "—"}% / ${m["currentRamMB"]?.jsonPrimitive?.content ?: "—"} MB")
+            } else Text(diagnosticsError ?: "Caricamento metriche…", color = Tokens.muted)
         }
         Row(Modifier.padding(vertical = 8.dp)) {
             FilterChip(tab == 0, { tab = 0 }, { Text("This phone") }, Modifier.padding(end = 6.dp))

@@ -1,27 +1,19 @@
-using System.Buffers;
 using System.Collections.Concurrent;
-using System.Diagnostics;
+using System.Net;
 using System.Net.Http;
-using System.Speech.Synthesis;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using PcControlCenter.Core.Actions;
-using PcControlCenter.Core.Jarvis;
 
 namespace PcControlCenter.Core.Jarvis;
 
-/// <summary>
-/// Core optimizations for JARVIS: deterministic command routing, LLM streaming, streaming TTS, dynamic personality.
-/// </summary>
-public static class JarvisOptimizations
-{
     // ========================================================================
     // 1. DETERMINISTIC COMMAND ROUTER - bypasses LLM for known simple commands
     // ========================================================================
 
     /// <summary>
-    /// Result of deterministic routing: either a direct action to execute, or null to fall back to LLM.
+    /// Result of deterministic routing: an action to execute, or a spoken response.
     /// </summary>
     public sealed record DeterministicAction(string ToolName, JsonObject Parameters, string SpokenResponse);
 
@@ -265,19 +257,6 @@ public static class JarvisOptimizations
     // ========================================================================
 
     /// <summary>
-    /// Streaming LLM response with token-level deltas for real-time processing.
-    /// </summary>
-    public sealed record LlmStreamChunk(string? ContentDelta, IReadOnlyList<LlmToolCall>? ToolCalls, string? FinishReason, string Model, string? RoutedVia);
-
-    /// <summary>
-    /// Streaming version of ILlmClient for token-by-token response processing.
-    /// </summary>
-    public interface ILlmStreamingClient
-    {
-        IAsyncEnumerable<LlmStreamChunk> CompleteStreamAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct);
-    }
-
-    /// <summary>
     /// Streaming OpenAI-compatible client with persistent HTTP connection.
     /// </summary>
     public sealed class OpenAiStreamingClient(Func<LlmSettings> settings, HttpMessageHandler? handler = null) : ILlmStreamingClient
@@ -419,196 +398,6 @@ public static class JarvisOptimizations
     }
 
     // ========================================================================
-    // 3. STREAMING TTS - sentence-level synthesis with overlap
-    // ========================================================================
-
-    /// <summary>
-    /// Streaming TTS that synthesizes and plays sentences in parallel (pipeline).
-    /// </summary>
-    public interface IStreamingTts : IDisposable
-    {
-        Task SpeakStreamAsync(IAsyncEnumerable<string> sentences, CancellationToken ct);
-        void Stop();
-        void Configure(string voiceName, int volume);
-        static IReadOnlyList<string> GetAvailableVoices() => Speaker.GetAvailableVoices();
-    }
-
-    /// <summary>
-    /// Windows SpeechSynthesis streaming implementation with sentence pipeline.
-    /// </summary>
-    public sealed class StreamingWindowsTts : IStreamingTts
-    {
-        private readonly SpeechSynthesizer _synth = new();
-        private readonly object _lock = new();
-        private WaveOutEvent? _output;
-        private float _volume = 0.85f;
-        private volatile bool _stopping;
-
-        public void Configure(string voiceName, int volume)
-        {
-            var voices = SpeechSynthesizer.AllVoices;
-            var voice = (string.IsNullOrWhiteSpace(voiceName) ? null : voices.FirstOrDefault(v => v.DisplayName.Contains(voiceName, StringComparison.OrdinalIgnoreCase)))
-                ?? voices.FirstOrDefault(v => v.Language.StartsWith("it", StringComparison.OrdinalIgnoreCase))
-                ?? SpeechSynthesizer.DefaultVoice;
-            _synth.Voice = voice;
-            _volume = Math.Clamp(volume, 0, 100) / 100f;
-        }
-
-        public static IReadOnlyList<string> GetAvailableVoices() =>
-            SpeechSynthesizer.AllVoices.Where(v => v.Language.StartsWith("it", StringComparison.OrdinalIgnoreCase)).Select(v => v.DisplayName).ToList();
-
-        public async Task SpeakStreamAsync(IAsyncEnumerable<string> sentences, CancellationToken ct)
-        {
-            _stopping = false;
-            var synthesisQueue = new System.Collections.Concurrent.ConcurrentQueue<Task<MemoryStream>>();
-            var playbackTask = Task.CompletedTask;
-
-            await foreach (var sentence in sentences.WithCancellation(ct))
-            {
-                if (_stopping || ct.IsCancellationRequested) break;
-                if (string.IsNullOrWhiteSpace(sentence)) continue;
-
-                // Start synthesizing next sentence in background
-                var synthTask = SynthesizeAsync(sentence);
-                synthesisQueue.Enqueue(synthTask);
-
-                // Play the previous sentence while this one synthesizes
-                if (playbackTask.IsCompleted)
-                {
-                    if (synthesisQueue.TryDequeue(out var ready))
-                    {
-                        var audio = await ready;
-                        playbackTask = PlayAsync(new WaveFileReader(audio), ct);
-                    }
-                }
-            }
-
-            // Drain remaining synthesized sentences
-            while (synthesisQueue.TryDequeue(out var remaining))
-            {
-                if (_stopping || ct.IsCancellationRequested) break;
-                var audio = await remaining;
-                await PlayAsync(new WaveFileReader(audio), ct);
-            }
-        }
-
-        private async Task<MemoryStream> SynthesizeAsync(string sentence)
-        {
-            using var stream = await _synth.SynthesizeTextToStreamAsync(sentence);
-            var ms = new MemoryStream();
-            await stream.AsStreamForRead().CopyToAsync(ms);
-            ms.Position = 0;
-            return ms;
-        }
-
-        private async Task PlayAsync(WaveStream source, CancellationToken ct)
-        {
-            using (source)
-            using (var output = new WaveOutEvent())
-            {
-                var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                output.PlaybackStopped += (_, _) => finished.TrySetResult();
-                output.Init(source);
-                output.Volume = _volume;
-                lock (_lock) _output = output;
-                await using var stopReg = ct.Register(() => { try { output.Stop(); } catch (Exception) { } });
-                output.Play();
-                await finished.Task;
-                lock (_lock) _output = null;
-                ct.ThrowIfCancellationRequested();
-            }
-        }
-
-        public void Stop()
-        {
-            _stopping = true;
-            lock (_lock) { try { _output?.Stop(); } catch (Exception) { } }
-        }
-
-        public void Dispose() { Stop(); _synth.Dispose(); }
-    }
-
-    // ========================================================================
-    // 4. ALTERNATIVE TTS PROVIDERS - Edge TTS, Piper TTS (for natural Italian)
-    // ========================================================================
-
-    /// <summary>
-    /// Edge TTS (Microsoft's neural voices) via WebSocket - natural Italian voices.
-    /// Requires internet connection but much higher quality than Windows built-in.
-    /// </summary>
-    public sealed class EdgeTts : IStreamingTts
-    {
-        private const string EdgeTtsEndpoint = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1";
-        private readonly HttpClient _http = new();
-        private volatile bool _stopping;
-
-        public void Configure(string voiceName, int volume)
-        {
-            // Voice name mapping: "it-IT-ElsaNeural", "it-IT-DiegoNeural", etc.
-        }
-
-        public static IReadOnlyList<string> GetAvailableVoices() => new[]
-        {
-            "it-IT-ElsaNeural (Female, Natural)",
-            "it-IT-DiegoNeural (Male, Natural)",
-            "it-IT-IsabellaNeural (Female, Expressive)",
-            "it-IT-GiuseppeNeural (Male, Expressive)"
-        };
-
-        public async Task SpeakStreamAsync(IAsyncEnumerable<string> sentences, CancellationToken ct)
-        {
-            // Edge TTS implementation would use WebSocket to stream audio
-            // For now, fall back to Windows TTS
-            using var fallback = new StreamingWindowsTts();
-            await fallback.SpeakStreamAsync(sentences, ct);
-        }
-
-        public void Stop() => _stopping = true;
-        public void Dispose() { Stop(); _http.Dispose(); }
-    }
-
-    /// <summary>
-    /// Piper TTS (local, fast, high-quality) - runs entirely offline.
-    /// Models: it_IT-riccardo-fast, it_IT-riccardo-medium, it_IT-paolo-medium
-    /// </summary>
-    public sealed class PiperTts : IStreamingTts
-    {
-        private readonly string _dataDirectory;
-        private Process? _piperProcess;
-        private volatile bool _stopping;
-
-        public PiperTts(string dataDirectory) => _dataDirectory = dataDirectory;
-
-        public void Configure(string voiceName, int volume)
-        {
-            // Voice model selection
-        }
-
-        public static IReadOnlyList<string> GetAvailableVoices() => new[]
-        {
-            "it_IT-riccardo-fast (Male, Fast, ~50MB)",
-            "it_IT-riccardo-medium (Male, Balanced, ~120MB)",
-            "it_IT-paolo-medium (Male, Natural, ~120MB)"
-        };
-
-        public async Task SpeakStreamAsync(IAsyncEnumerable<string> sentences, CancellationToken ct)
-        {
-            // Piper implementation: spawn piper process, stream text to stdin, read audio from stdout
-            // For now, fall back to Windows TTS
-            using var fallback = new StreamingWindowsTts();
-            await fallback.SpeakStreamAsync(sentences, ct);
-        }
-
-        public void Stop()
-        {
-            _stopping = true;
-            try { _piperProcess?.Kill(); } catch { }
-        }
-
-        public void Dispose() { Stop(); _piperProcess?.Dispose(); }
-    }
-
-    // ========================================================================
     // 5. DYNAMIC PERSONALITY SYSTEM - context-aware responses
     // ========================================================================
 
@@ -616,7 +405,7 @@ public static class JarvisOptimizations
     /// Personality context for JARVIS responses.
     /// </summary>
     public sealed record PersonalityContext(
-        TimeOfDay TimeOfDay,
+        PeriodOfDay TimeOfDay,
         bool IsFirstWakeOfDay,
         int SessionInteractionCount,
         JarvisState PreviousState,
@@ -626,7 +415,7 @@ public static class JarvisOptimizations
         bool HasPendingNotifications
     )
     {
-        public enum TimeOfDay { Morning, Afternoon, Evening, Night }
+        public enum PeriodOfDay { Morning, Afternoon, Evening, Night }
     }
 
     /// <summary>
@@ -699,9 +488,9 @@ public static class JarvisOptimizations
 
             string baseGreeting = timeOfDay switch
             {
-                PersonalityContext.TimeOfDay.Morning => MorningGreets[Random.Shared.Next(MorningGreets.Length)],
-                PersonalityContext.TimeOfDay.Afternoon => AfternoonGreets[Random.Shared.Next(AfternoonGreets.Length)],
-                PersonalityContext.TimeOfDay.Evening => EveningGreets[Random.Shared.Next(EveningGreets.Length)],
+                PersonalityContext.PeriodOfDay.Morning => MorningGreets[Random.Shared.Next(MorningGreets.Length)],
+                PersonalityContext.PeriodOfDay.Afternoon => AfternoonGreets[Random.Shared.Next(AfternoonGreets.Length)],
+                PersonalityContext.PeriodOfDay.Evening => EveningGreets[Random.Shared.Next(EveningGreets.Length)],
                 _ => NightGreets[Random.Shared.Next(NightGreets.Length)]
             };
 
@@ -779,193 +568,16 @@ public static class JarvisOptimizations
             };
         }
 
-        private static PersonalityContext.TimeOfDay GetTimeOfDay()
+        private static PersonalityContext.PeriodOfDay GetTimeOfDay()
         {
             var hour = DateTime.Now.Hour;
             return hour switch
             {
-                >= 5 and < 12 => PersonalityContext.TimeOfDay.Morning,
-                >= 12 and < 18 => PersonalityContext.TimeOfDay.Afternoon,
-                >= 18 and < 23 => PersonalityContext.TimeOfDay.Evening,
-                _ => PersonalityContext.TimeOfDay.Night
+                >= 5 and < 12 => PersonalityContext.PeriodOfDay.Morning,
+                >= 12 and < 18 => PersonalityContext.PeriodOfDay.Afternoon,
+                >= 18 and < 23 => PersonalityContext.PeriodOfDay.Evening,
+                _ => PersonalityContext.PeriodOfDay.Night
             };
-        }
-    }
-
-    // ========================================================================
-    // 6. STATE-BASED RESOURCE MANAGEMENT - lazy loading, proper lifecycle
-    // ========================================================================
-
-    /// <summary>
-    /// JARVIS resource state - determines what models/services are loaded.
-    /// </summary>
-    public enum JarvisResourceState
-    {
-        /// <summary>Nothing loaded except wake word listener (minimal RAM ~10-20MB)</summary>
-        Standby,
-        /// <summary>Wake word active, Whisper model loading/loaded</summary>
-        Listening,
-        /// <summary>Whisper loaded, LLM client ready, TTS ready</summary>
-        Thinking,
-        /// <summary>Tools executing, all services active</summary>
-        Executing,
-        /// <summary>TTS speaking, LLM/Whisper can be released after</summary>
-        Speaking,
-        /// <summary>Error state, cleanup in progress</summary>
-        Error
-    }
-
-    /// <summary>
-    /// Manages lazy loading and unloading of heavy resources based on state.
-    /// </summary>
-    public sealed class ResourceManager : IDisposable
-    {
-        private readonly JarvisSettingsStore _settings;
-        private readonly string _dataDirectory;
-        private readonly ILogger _log;
-
-        private WhisperTranscriber? _whisper;
-        private Speaker? _speaker;
-        private StreamingWindowsTts? _streamingTts;
-        private readonly SemaphoreSlim _whisperLock = new(1, 1);
-        private readonly SemaphoreSlim _ttsLock = new(1, 1);
-
-        private JarvisResourceState _state = JarvisResourceState.Standby;
-        private string? _currentWhisperModel;
-
-        public ResourceManager(JarvisSettingsStore settings, string dataDirectory, ILogger log)
-        {
-            _settings = settings;
-            _dataDirectory = dataDirectory;
-            _log = log;
-        }
-
-        public JarvisResourceState State => _state;
-
-        public async Task TransitionToAsync(JarvisResourceState newState, CancellationToken ct)
-        {
-            if (_state == newState) return;
-
-            _log.LogInformation("JARVIS resource state: {Old} -> {New}", _state, newState);
-
-            // Handle transitions
-            switch (newState)
-            {
-                case JarvisResourceState.Standby:
-                    await ReleaseHeavyResourcesAsync();
-                    break;
-
-                case JarvisResourceState.Listening:
-                    await EnsureWhisperLoadedAsync(ct);
-                    break;
-
-                case JarvisResourceState.Thinking:
-                    await EnsureWhisperLoadedAsync(ct);
-                    await EnsureTtsReadyAsync();
-                    break;
-
-                case JarvisResourceState.Executing:
-                    await EnsureTtsReadyAsync();
-                    break;
-
-                case JarvisResourceState.Speaking:
-                    // Keep TTS, can release Whisper after speaking starts
-                    await EnsureTtsReadyAsync();
-                    break;
-
-                case JarvisResourceState.Error:
-                    await ReleaseHeavyResourcesAsync();
-                    break;
-            }
-
-            _state = newState;
-        }
-
-        public async Task<WhisperTranscriber> GetWhisperAsync(CancellationToken ct)
-        {
-            await EnsureWhisperLoadedAsync(ct);
-            return _whisper!;
-        }
-
-        public async Task<StreamingWindowsTts> GetStreamingTtsAsync()
-        {
-            await EnsureTtsReadyAsync();
-            return _streamingTts!;
-        }
-
-        public Speaker GetLegacySpeaker()
-        {
-            lock (_ttsLock)
-            {
-                if (_speaker is null)
-                {
-                    _speaker = new Speaker();
-                    var o = _settings.Options;
-                    _speaker.Configure(o.VoiceName, o.SpeechVolume);
-                }
-                return _speaker;
-            }
-        }
-
-        private async Task EnsureWhisperLoadedAsync(CancellationToken ct)
-        {
-            await _whisperLock.WaitAsync(ct);
-            try
-            {
-                var model = _settings.Options.WhisperModel;
-                if (_whisper is not null && _currentWhisperModel == model) return;
-
-                _whisper?.Dispose();
-                _whisper = new WhisperTranscriber(_dataDirectory);
-                await _whisper.EnsureModelAsync(model, ct);
-                _currentWhisperModel = model;
-                _log.LogInformation("Whisper model '{Model}' loaded", model);
-            }
-            finally { _whisperLock.Release(); }
-        }
-
-        private Task EnsureTtsReadyAsync()
-        {
-            lock (_ttsLock)
-            {
-                if (_streamingTts is null)
-                {
-                    _streamingTts = new StreamingWindowsTts();
-                    var o = _settings.Options;
-                    _streamingTts.Configure(o.VoiceName, o.SpeechVolume);
-                }
-                return Task.CompletedTask;
-            }
-        }
-
-        private async Task ReleaseHeavyResourcesAsync()
-        {
-            // Release Whisper (heaviest - ~150-470MB)
-            await _whisperLock.WaitAsync();
-            try
-            {
-                if (_whisper is not null)
-                {
-                    _log.LogInformation("Releasing Whisper model");
-                    _whisper.Dispose();
-                    _whisper = null;
-                    _currentWhisperModel = null;
-                    GC.Collect();
-                    GC.WaitForPendingFinalizers();
-                }
-            }
-            finally { _whisperLock.Release(); }
-
-            // Keep TTS for quick response, but could release if needed
-        }
-
-        public void Dispose()
-        {
-            _whisper?.Dispose();
-            _speaker?.Dispose();
-            _streamingTts?.Dispose();
-            _whisperLock.Dispose();
-            _ttsLock.Dispose();
         }
     }
 
@@ -991,15 +603,17 @@ public static class JarvisOptimizations
         {
             _metrics.Enqueue(metric);
             while (_metrics.Count > 1000) _metrics.TryDequeue(out _);
+        }
 
+        public void RecordRequestOutcome(bool success, double latencyMs)
+        {
             lock (_lock)
             {
                 _totalRequests++;
-                if (metric.Success) _successfulRequests++; else _failedRequests++;
-                _avgLatencyMs = (_avgLatencyMs * (_totalRequests - 1) + metric.TotalLatencyMs) / _totalRequests;
+                if (success) _successfulRequests++; else _failedRequests++;
+                _avgLatencyMs = (_avgLatencyMs * (_totalRequests - 1) + latencyMs) / _totalRequests;
             }
         }
-
         public void UpdateSystemMetrics(long ramMB, double cpuPercent)
         {
             _currentRamMB = ramMB;

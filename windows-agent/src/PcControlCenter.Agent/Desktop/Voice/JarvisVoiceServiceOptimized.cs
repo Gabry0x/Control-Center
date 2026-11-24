@@ -18,12 +18,12 @@ namespace PcControlCenter.Agent.Desktop.Voice;
 /// - Dynamic personality (context-aware, varied responses)
 /// - Real-time diagnostics metrics
 /// </summary>
-public sealed class JarvisVoiceServiceOptimized(
-    JarvisAssistant jarvis,
-    JarvisSettingsStore settings,
-    AgentOptions agent,
-    ILogger<JarvisVoiceServiceOptimized> log) : BackgroundService, IJarvisVoice
+public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoice
 {
+    private readonly JarvisAssistant jarvis;
+    private readonly JarvisSettingsStore settings;
+    private readonly AgentOptions agent;
+    private readonly ILogger<JarvisVoiceServiceOptimized> log;
     private readonly Channel<ActivationSource> _activations = Channel.CreateBounded<ActivationSource>(
         new BoundedChannelOptions(4) { FullMode = BoundedChannelFullMode.DropWrite });
     private readonly WakeWordListener _wake = new();
@@ -37,6 +37,8 @@ public sealed class JarvisVoiceServiceOptimized(
     private JarvisResourceState _lastResourceState = JarvisResourceState.Standby;
     private string? _error;
     private bool _disposed;
+    private volatile bool _isRunning;
+    public bool IsRunning => _isRunning;
 
     public bool Available => settings.Options.VoiceEnabled && _error is null;
 
@@ -54,13 +56,18 @@ public sealed class JarvisVoiceServiceOptimized(
         };
 
     public IReadOnlyDictionary<string, object> Diagnostics => _diagnostics.GetSnapshot() with { };
+    public JarvisDiagnostics DiagnosticsService => _diagnostics;
 
     public JarvisVoiceServiceOptimized(JarvisAssistant jarvis, JarvisSettingsStore settings, AgentOptions agent, ILogger<JarvisVoiceServiceOptimized> log)
+        : this(jarvis, settings, agent, log, new JarvisDiagnostics()) { }
+
+    public JarvisVoiceServiceOptimized(JarvisAssistant jarvis, JarvisSettingsStore settings, AgentOptions agent,
+        ILogger<JarvisVoiceServiceOptimized> log, JarvisDiagnostics diagnostics)
         : this(jarvis, settings, agent, log,
               new ResourceManager(settings, agent.DataDirectory, log),
               new DeterministicRouter(new JarvisMemory(Path.Combine(agent.DataDirectory, "jarvis", "memory.json")), () => agent.AgentName),
               new DynamicPersonality(new JarvisMemory(Path.Combine(agent.DataDirectory, "jarvis", "memory.json")), () => agent.AgentName),
-              new JarvisDiagnostics())
+              diagnostics)
     {
     }
 
@@ -90,8 +97,7 @@ public sealed class JarvisVoiceServiceOptimized(
     public void Stop()
     {
         if (_disposed) return;
-        var tts = _resources.GetLegacySpeaker();
-        tts.Stop();
+        _resources.StopSpeech();
         jarvis.Stop();
         lock (_sessionLock) _sessionCts?.Cancel();
     }
@@ -108,6 +114,7 @@ public sealed class JarvisVoiceServiceOptimized(
         {
             await _wake.StartAsync();
         }
+        _isRunning = true;
 
         try
         {
@@ -120,6 +127,7 @@ public sealed class JarvisVoiceServiceOptimized(
         catch (OperationCanceledException) { }
         finally
         {
+            _isRunning = false;
             await _wake.DisposeAsync();
             _resources.Dispose();
             _disposed = true;
@@ -131,8 +139,7 @@ public sealed class JarvisVoiceServiceOptimized(
         var o = settings.Options;
         try
         {
-            var legacySpeaker = _resources.GetLegacySpeaker();
-            legacySpeaker.Configure(o.VoiceName, o.SpeechVolume);
+            _resources.ConfigureSpeech();
             _error = null;
         }
         catch (Exception e)
@@ -175,6 +182,8 @@ public sealed class JarvisVoiceServiceOptimized(
         var ct = session.Token;
         var o = settings.Options;
         var sw = Stopwatch.StartNew();
+        Stopwatch? requestTimer = null;
+        var requestInProgress = false;
 
         try
         {
@@ -186,9 +195,9 @@ public sealed class JarvisVoiceServiceOptimized(
             await _resources.GetLegacySpeaker().ChimeAsync(ct);
 
             var ctx = BuildPersonalityContext(source);
-            var greeting = _personality.GetWakeGreeting(ctx);
+            var greeting = o.DynamicSpokenResponses ? _personality.GetWakeGreeting(ctx) : "Pronto, dimmi.";
             await SayWithPersonalityAsync(greeting, ct);
-            _diagnostics.RecordMetric(new JarvisDiagnostics.PipelineMetric("wake", sw.Elapsed.TotalMilliseconds, true, sw.Elapsed.TotalMilliseconds, DateTimeOffset.UtcNow));
+            _diagnostics.RecordMetric(new JarvisDiagnostics.PipelineMetric("activation_greeting", sw.Elapsed.TotalMilliseconds, true, sw.Elapsed.TotalMilliseconds, DateTimeOffset.UtcNow));
             sw.Restart();
 
             var misses = 0;
@@ -219,17 +228,20 @@ public sealed class JarvisVoiceServiceOptimized(
                 }
 
                 misses = 0;
+                requestTimer = Stopwatch.StartNew();
+                requestInProgress = true;
 
                 // Transcription
                 jarvis.SetState(JarvisState.Thinking, "transcribing");
                 _diagnostics.UpdateSystemMetrics(GetProcessMemoryMB(), GetProcessCpuPercent());
                 var transcribeSw = Stopwatch.StartNew();
-                var whisper = await _resources.GetWhisperAsync(ct);
-                var text = await whisper.TranscribeAsync(wav, o.WhisperModel, ct);
+                var text = await _resources.TranscribeAsync(wav, o.WhisperModel, ct);
                 _diagnostics.RecordMetric(new JarvisDiagnostics.PipelineMetric("transcribe", transcribeSw.Elapsed.TotalMilliseconds, text.Length > 0, sw.Elapsed.TotalMilliseconds, DateTimeOffset.UtcNow));
 
                 if (text.Length == 0)
                 {
+                    _diagnostics.RecordRequestOutcome(false, requestTimer!.Elapsed.TotalMilliseconds);
+                    requestInProgress = false;
                     misses++;
                     await SayWithPersonalityAsync("Non ho capito, puoi ripetere?", ct, forceLegacy: true);
                     continue;
@@ -237,11 +249,11 @@ public sealed class JarvisVoiceServiceOptimized(
 
                 // Check for stop/standby commands
                 var cmd = VoiceCommands.Classify(text);
-                if (cmd == VoiceCommand.Stop) break;
+                if (cmd == VoiceCommand.Stop) { _diagnostics.RecordRequestOutcome(true, requestTimer!.Elapsed.TotalMilliseconds); requestInProgress = false; break; }
                 if (cmd == VoiceCommand.Standby)
                 {
                     await SayWithPersonalityAsync("Torno in standby.", ct, forceLegacy: true);
-                    break;
+                    _diagnostics.RecordRequestOutcome(true, requestTimer!.Elapsed.TotalMilliseconds); requestInProgress = false; break;
                 }
 
                 // Deterministic routing check (before LLM)
@@ -266,7 +278,8 @@ public sealed class JarvisVoiceServiceOptimized(
                     // Fall back to LLM with streaming
                     jarvis.SetState(JarvisState.Thinking);
                     var thinkingFiller = _personality.GetThinkingFiller();
-                    _ = SayWithPersonalityAsync(thinkingFiller, ct, forceLegacy: true); // Fire and forget filler
+                    using var fillerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    var fillerTask = SayWithPersonalityAsync(thinkingFiller, fillerCts.Token, forceLegacy: true);
 
                     _diagnostics.UpdateSystemMetrics(GetProcessMemoryMB(), GetProcessCpuPercent());
                     var llmSw = Stopwatch.StartNew();
@@ -278,6 +291,8 @@ public sealed class JarvisVoiceServiceOptimized(
                         streamingAnswer.Append(chunk);
                     }
                     answer = streamingAnswer.ToString();
+                    fillerCts.Cancel();
+                    try { await fillerTask; } catch (OperationCanceledException) { }
 
                     _diagnostics.RecordMetric(new JarvisDiagnostics.PipelineMetric("llm", llmSw.Elapsed.TotalMilliseconds, answer.Length > 0, sw.Elapsed.TotalMilliseconds, DateTimeOffset.UtcNow));
                 }
@@ -292,7 +307,12 @@ public sealed class JarvisVoiceServiceOptimized(
                     answer.Length > 0,
                     deterministicAction?.SpokenResponse);
 
-                await SayWithPersonalityAsync(string.IsNullOrWhiteSpace(answer) ? contextualResponse : answer, ct);
+                var spokenText = string.IsNullOrWhiteSpace(answer) ? contextualResponse : answer;
+                if (o.DynamicSpokenResponses && o.PersonalityIrony > 0 && Random.Shared.Next(100) < Math.Clamp(o.PersonalityIrony, 0, 50))
+                    spokenText += " Va detto: anche i circuiti ogni tanto fanno una bella figura.";
+                await SayWithPersonalityAsync(spokenText, ct);
+                _diagnostics.RecordRequestOutcome(true, requestTimer!.Elapsed.TotalMilliseconds);
+                requestInProgress = false;
 
                 _diagnostics.RecordMetric(new JarvisDiagnostics.PipelineMetric("tts", ttsSw.Elapsed.TotalMilliseconds, true, sw.Elapsed.TotalMilliseconds, DateTimeOffset.UtcNow));
 
@@ -304,6 +324,7 @@ public sealed class JarvisVoiceServiceOptimized(
         catch (OperationCanceledException) { }
         catch (Exception e)
         {
+            if (requestInProgress && requestTimer is not null) _diagnostics.RecordRequestOutcome(false, requestTimer.Elapsed.TotalMilliseconds);
             log.LogWarning(e, "JARVIS voice session failed");
             jarvis.SetState(JarvisState.Error, e.Message);
             try { await SayWithPersonalityAsync("Ho avuto un problema con l'audio.", stoppingToken, forceLegacy: true); } catch { }
@@ -363,7 +384,7 @@ public sealed class JarvisVoiceServiceOptimized(
                 // Use streaming TTS with sentence splitting
                 var sentences = Sentences.Split(text);
                 var sentenceStream = sentences.ToAsyncEnumerable();
-                await _resources.GetStreamingTtsAsync().SpeakStreamAsync(sentenceStream, ct);
+                await _resources.SpeakStreamAsync(sentenceStream, ct);
             }
         }
         finally
@@ -387,15 +408,15 @@ public sealed class JarvisVoiceServiceOptimized(
         );
     }
 
-    private static PersonalityContext.TimeOfDay GetTimeOfDay()
+    private static PersonalityContext.PeriodOfDay GetTimeOfDay()
     {
         var hour = DateTime.Now.Hour;
         return hour switch
         {
-            >= 5 and < 12 => PersonalityContext.TimeOfDay.Morning,
-            >= 12 and < 18 => PersonalityContext.TimeOfDay.Afternoon,
-            >= 18 and < 23 => PersonalityContext.TimeOfDay.Evening,
-            _ => PersonalityContext.TimeOfDay.Night
+            >= 5 and < 12 => PersonalityContext.PeriodOfDay.Morning,
+            >= 12 and < 18 => PersonalityContext.PeriodOfDay.Afternoon,
+            >= 18 and < 23 => PersonalityContext.PeriodOfDay.Evening,
+            _ => PersonalityContext.PeriodOfDay.Night
         };
     }
 

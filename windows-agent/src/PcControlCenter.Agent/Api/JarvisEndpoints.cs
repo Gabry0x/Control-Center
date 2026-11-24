@@ -8,7 +8,7 @@ namespace PcControlCenter.Agent.Api;
 public sealed record JarvisAskRequest(string Text);
 public sealed record JarvisConfirmRequest(bool Approve);
 public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, string? Model, List<string>? FallbackModels, int? TimeoutSeconds, string? ApiKey, bool ClearApiKey = false,
-    bool? VoiceEnabled = null, bool? WakeWordEnabled = null, string? VoiceName = null, int? SpeechVolume = null, string? WhisperModel = null, int? SilenceMs = null, int? ListenTimeoutSeconds = null);
+    bool? VoiceEnabled = null, bool? WakeWordEnabled = null, string? VoiceName = null, int? SpeechVolume = null, string? WhisperModel = null, int? SilenceMs = null, int? ListenTimeoutSeconds = null, string? TtsProvider = null, string? AzureRegion = null, string? AzureSpeechKey = null, bool ClearAzureSpeechKey = false, string? AzureVoice = null, int? SpeechRatePercent = null, bool? LowResourceMode = null, int? IdleUnloadDelaySeconds = null, int? PersonalityIrony = null, bool? DynamicSpokenResponses = null);
 
 /// <summary>
 /// /api/v1/jarvis — the phone talks to JARVIS (text), reads its state and history, approves risky actions and edits
@@ -74,10 +74,22 @@ public static class JarvisEndpoints
                 WhisperModel = req.WhisperModel is "base" or "small" or "tiny" ? req.WhisperModel : o.WhisperModel,
                 SilenceMs = req.SilenceMs is { } sm ? Math.Clamp(sm, 400, 4000) : o.SilenceMs,
                 ListenTimeoutSeconds = req.ListenTimeoutSeconds is { } lt ? Math.Clamp(lt, 3, 60) : o.ListenTimeoutSeconds,
+                TtsProvider = req.TtsProvider is "windows" or "azure" ? req.TtsProvider : o.TtsProvider,
+                AzureRegion = req.AzureRegion?.Trim() is { Length: > 0 } region ? region[..Math.Min(region.Length, 64)] : o.AzureRegion,
+                AzureVoice = req.AzureVoice?.Trim() is { Length: > 0 } azureVoice ? azureVoice[..Math.Min(azureVoice.Length, 128)] : o.AzureVoice,
+                SpeechRatePercent = req.SpeechRatePercent is { } rate ? Math.Clamp(rate, 50, 200) : o.SpeechRatePercent,
+                LowResourceMode = req.LowResourceMode ?? o.LowResourceMode,
+                IdleUnloadDelaySeconds = req.IdleUnloadDelaySeconds is { } unload ? Math.Clamp(unload, 0, 900) : o.IdleUnloadDelaySeconds,
+                PersonalityIrony = req.PersonalityIrony is { } irony ? Math.Clamp(irony, 0, 50) : o.PersonalityIrony,
+                DynamicSpokenResponses = req.DynamicSpokenResponses ?? o.DynamicSpokenResponses,
             };
             if (!Uri.TryCreate(next.BaseUrl, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https"))
                 return Results.BadRequest(new { error = "baseUrl must be an http(s) URL, e.g. http://localhost:3001/v1" });
-            settings.Save(next, req.ApiKey, req.ClearApiKey);
+            if (req.TtsProvider is not null and not ("windows" or "azure")) return Results.BadRequest(new { error = "ttsProvider must be windows or azure" });
+            if (req.AzureSpeechKey?.Length > 4096 || req.ApiKey?.Length > 4096) return Results.BadRequest(new { error = "API key is too long" });
+            if (next.TtsProvider == "azure" && string.IsNullOrWhiteSpace(req.AzureRegion) && string.IsNullOrWhiteSpace(o.AzureRegion))
+                return Results.BadRequest(new { error = "azureRegion is required for Azure speech" });
+            settings.Save(next, req.ApiKey, req.ClearApiKey, req.AzureSpeechKey, req.ClearAzureSpeechKey);
             voice.Reload();
             return Results.Ok(settings.ToJson());
         });

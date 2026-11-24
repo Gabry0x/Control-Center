@@ -1,5 +1,6 @@
 using System.Net;
 using PcControlCenter.Core.Jarvis;
+using PcControlCenter.Agent.Services;
 using PcControlCenter.Plugins.Web;
 using PcControlCenter.Plugins.WindowManagement;
 using static PcControlCenter.Tests.J;
@@ -47,6 +48,30 @@ internal sealed class FakeSearch : IWebSearch
     });
 }
 
+public class JarvisSettingsTests
+{
+    [Fact]
+    public void Defaults_are_safe_and_settings_json_never_contains_keys()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pcc-jarvis-settings-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new JarvisSettingsStore(dir);
+            var json = store.ToJson();
+            Assert.Equal("windows", json["ttsProvider"]!.GetValue<string>());
+            Assert.Equal("it-IT-DiegoNeural", json["azureVoice"]!.GetValue<string>());
+            Assert.Equal(100, json["speechRatePercent"]!.GetValue<int>());
+            Assert.True(json["lowResourceMode"]!.GetValue<bool>());
+            Assert.Equal(180, json["idleUnloadDelaySeconds"]!.GetValue<int>());
+            Assert.Equal(15, json["personalityIrony"]!.GetValue<int>());
+            Assert.True(json["dynamicSpokenResponses"]!.GetValue<bool>());
+            Assert.False(json["hasAzureSpeechKey"]!.GetValue<bool>());
+            Assert.DoesNotContain("azureSpeechKey", json.ToJsonString());
+            Assert.DoesNotContain("azure-key", json.ToJsonString());
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+}
 public class JarvisAssistantTests
 {
     private static (JarvisAssistant Jarvis, ScriptedLlm Llm, TestHost Host, AutoConfirm Confirm, List<JarvisEvent> Events) Make(bool approve = true)

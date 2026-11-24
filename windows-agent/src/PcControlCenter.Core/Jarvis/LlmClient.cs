@@ -39,6 +39,13 @@ public class LlmException(string message, bool retryable = false) : Exception(me
     public bool Retryable { get; } = retryable;
 }
 
+internal sealed class RateLimited(string message, TimeSpan retryAfter) : LlmException(message, retryable: true)
+{
+    public TimeSpan RetryAfter { get; } = retryAfter;
+}
+
+internal sealed class ModelUnavailable(string message) : LlmException(message);
+
 /// <summary>Chat completion with tools. Implementations must be safe to swap (another router, a local model…).</summary>
 public interface ILlmClient
 {
@@ -49,7 +56,7 @@ public interface ILlmClient
 /// OpenAI Chat Completions client (works with FreeLLMAPI, LM Studio, Ollama's /v1, OpenAI…). Handles rate limits
 /// (429, honouring Retry-After up to 5 s), server errors and unknown models by moving to the next model in the chain.
 /// </summary>
-public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessageHandler? handler = null) : ILlmClient
+public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessageHandler? handler = null) : ILlmClient, ILlmStreamingClient
 {
     private readonly HttpClient _http = new(handler ?? new HttpClientHandler()) { Timeout = Timeout.InfiniteTimeSpan };
 
@@ -173,15 +180,29 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         {
             for (var attempt = 0; attempt < 2; attempt++)
             {
-                var success = false;
-                await foreach (var chunk in SendStreamAsync(s, model, messages, tools, ct))
+                var emittedChunk = false;
+                try
                 {
-                    success = true;
-                    yield return chunk;
-                }
+                    await foreach (var chunk in SendStreamAsync(s, model, messages, tools, ct))
+                    {
+                        emittedChunk = true;
+                        yield return chunk;
+                    }
 
-                if (success) yield break;
-                if (last is RateLimited r) await Task.Delay(r.RetryAfter, ct);
+                    // A cleanly completed (even empty) stream is a successful response.
+                    yield break;
+                }
+                catch (ModelUnavailable e) when (!emittedChunk)
+                {
+                    last = e;
+                    break; // Match CompleteAsync: move directly to the next model.
+                }
+                catch (LlmException e) when (e.Retryable && !emittedChunk)
+                {
+                    last = e;
+                    if (attempt == 0)
+                        await Task.Delay(e is RateLimited r ? r.RetryAfter : TimeSpan.FromMilliseconds(600), ct);
+                }
             }
         }
         throw last ?? new LlmException("No model configured");
