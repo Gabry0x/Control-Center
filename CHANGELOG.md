@@ -14,6 +14,9 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 - JARVIS usa il percorso LLM in streaming quando supportato e mantiene Whisper in memoria per un intervallo inattivo configurabile.
 - Voce e diagnostica condividono un ciclo di vita coerente; stop, retry e metriche di richiesta/fase sono gestiti separatamente.
 
+### Fixed
+- Corretto un errore di compilazione nel file delle ottimizzazioni JARVIS che bloccava i test e la release.
+
 ## [2.1.0] - 2026-11-24
 ### Added
 - JARVIS voce (agent desktop): wake word locale "Jarvis, wake up" (motore italiano offline di Windows), ascolto con rilevamento del silenzio, trascrizione con Whisper locale (modello scaricato al primo uso), risposta parlata con le voci italiane di Windows frase per frase, "Jarvis, stop" e "torna in standby", interruzione immediata. Funziona con l'agent in background.

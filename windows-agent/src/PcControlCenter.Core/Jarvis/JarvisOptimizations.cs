@@ -84,7 +84,6 @@ namespace PcControlCenter.Core.Jarvis;
                         matchedPhrase = "volume set";
                         return new DeterministicAction("set_system_volume", new JsonObject { ["level"] = level, ["relative"] = false }, $"Volume al {level} percento.");
                     }
-                }
             }
 
             // Mute
