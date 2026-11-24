@@ -2,10 +2,12 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http;
+using System.Speech.Synthesis;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using PcControlCenter.Core.Actions;
+using PcControlCenter.Core.Jarvis;
 
 namespace PcControlCenter.Core.Jarvis;
 
@@ -310,9 +312,6 @@ public static class JarvisOptimizations
             }
             throw last ?? new LlmException("No model configured");
         }
-
-        private sealed class RateLimited(string message, TimeSpan retryAfter) : LlmException(message, retryable: true) { public TimeSpan RetryAfter { get; } = retryAfter; }
-        private sealed class ModelUnavailable(string message) : LlmException(message);
 
         private async IAsyncEnumerable<LlmStreamChunk> SendStreamAsync(LlmSettings s, string model, IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
         {

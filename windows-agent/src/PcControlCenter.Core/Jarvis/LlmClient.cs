@@ -74,9 +74,6 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         throw last ?? new LlmException("No model configured");
     }
 
-    private sealed class RateLimited(string message, TimeSpan retryAfter) : LlmException(message, retryable: true) { public TimeSpan RetryAfter { get; } = retryAfter; }
-    private sealed class ModelUnavailable(string message) : LlmException(message);
-
     private async Task<LlmReply> SendAsync(LlmSettings s, string model, IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
     {
         var body = new JsonObject
@@ -189,9 +186,6 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         }
         throw last ?? new LlmException("No model configured");
     }
-
-    private sealed class RateLimited(string message, TimeSpan retryAfter) : LlmException(message, retryable: true) { public TimeSpan RetryAfter { get; } = retryAfter; }
-    private sealed class ModelUnavailable(string message) : LlmException(message);
 
     private async IAsyncEnumerable<LlmStreamChunk> SendStreamAsync(LlmSettings s, string model, IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
