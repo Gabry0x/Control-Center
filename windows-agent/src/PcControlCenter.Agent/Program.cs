@@ -33,6 +33,9 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 var securityStore = new SecuritySettingsStore(options.DataDirectory);
 var security = securityStore.Load();
 var platform = PlatformFactory.Create();
+#if WINDOWS_DESKTOP
+platform = platform with { NowPlaying = new PcControlCenter.Agent.Desktop.SmtcNowPlayingService() };
+#endif
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory);
 
 builder.Services.AddSingleton(options);
@@ -57,6 +60,9 @@ builder.Services.AddSingleton(platform.Hardware);
 builder.Services.AddSingleton(platform.SystemInfo);
 builder.Services.AddHostedService<AutoCommitService>();
 builder.Services.AddHostedService<DiscoveryResponder>();
+#if WINDOWS_DESKTOP
+builder.Services.AddHostedService<PcControlCenter.Agent.Desktop.TrayIcon>();
+#endif
 
 // Rate limiting per client address: general API and a much stricter budget for pairing attempts.
 builder.Services.AddRateLimiter(o =>

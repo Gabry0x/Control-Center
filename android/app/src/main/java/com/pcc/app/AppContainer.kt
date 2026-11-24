@@ -1,0 +1,136 @@
+package com.pcc.app
+
+import android.content.Context
+import android.os.Build
+import com.pcc.app.data.DiagnosticsLog
+import com.pcc.app.data.FileConversationStore
+import com.pcc.app.data.FileWorkspaceStore
+import com.pcc.app.data.SecretStore
+import com.pcc.app.data.SettingsStore
+import com.pcc.app.net.AgentHttp
+import com.pcc.app.net.ConnectionState
+import com.pcc.app.net.EventsClient
+import com.pcc.app.net.OkHttpTransport
+import com.pcc.core.agent.AgentClient
+import com.pcc.core.agent.PairedPc
+import com.pcc.core.ai.AiAssistant
+import com.pcc.core.ai.createProvider
+import com.pcc.core.engine.ActionEngine
+import com.pcc.core.engine.ConfirmationRequest
+import com.pcc.core.engine.Confirmer
+import com.pcc.core.engine.LocalHandlers
+import com.pcc.core.engine.PluginHandlers
+import com.pcc.core.engine.RemoteExecutor
+import com.pcc.core.model.ActionDefinition
+import com.pcc.core.model.ActionResult
+import com.pcc.core.model.ActionSource
+import com.pcc.core.model.ActionTypeDescriptor
+import com.pcc.core.workspace.WorkspaceRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+
+data class PendingConfirmation(val request: ConfirmationRequest, val answer: CompletableDeferred<Boolean>)
+
+/** Manual dependency container: one instance per process, created by [PccApplication]. */
+class AppContainer(context: Context) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val dir: File = context.filesDir
+
+    val secrets = SecretStore(context)
+    val settings = SettingsStore(dir)
+    val workspaceStore = FileWorkspaceStore(dir)
+    val workspace = WorkspaceRepository(workspaceStore, scope)
+    val diagnostics = DiagnosticsLog(dir)
+    val events = EventsClient(scope)
+
+    private val _pending = MutableStateFlow<PendingConfirmation?>(null)
+    /** The confirmation dialog currently waiting for the user (shown by the root composable). */
+    val pending: StateFlow<PendingConfirmation?> = _pending.asStateFlow()
+
+    private val confirmer = Confirmer { request ->
+        val deferred = CompletableDeferred<Boolean>()
+        _pending.value = PendingConfirmation(request, deferred)
+        try { deferred.await() } finally { _pending.value = null }
+    }
+
+    private var client: AgentClient? = null
+    fun agent(): AgentClient? = client
+
+    /** Engine → whichever PC is active now. */
+    private val remote = object : RemoteExecutor {
+        override suspend fun execute(action: ActionDefinition, source: ActionSource, confirmationToken: String?): ActionResult =
+            (client ?: return ActionResult.fail("No PC paired. Pair one in Settings → PCs.")).execute(action, source, confirmationToken)
+        override suspend fun descriptors(): List<ActionTypeDescriptor> = client?.descriptors() ?: emptyList()
+    }
+
+    val engine = ActionEngine(remote, confirmer, log = diagnostics)
+    val localHandlers = LocalHandlers(workspace, { engine })
+
+    val assistant = AiAssistant(engine, {
+        val s = settings.current.ai
+        createProvider(s, secrets.get(SecretStore.aiKey(s.provider.name)), OkHttpTransport(AgentHttp.public))
+    }, FileConversationStore(dir))
+
+    init {
+        engine.registerAll(localHandlers.all())
+        engine.registerAll(PluginHandlers { client }.all())
+        localHandlers.aiRunner = com.pcc.core.engine.AiPromptRunner { prompt -> ActionResult.ok(assistant.send(prompt)) }
+    }
+
+    suspend fun start() {
+        settings.load()
+        engine.policy = settings.current.aiPolicy
+        workspace.load()
+        assistant.restore()
+        connect()
+    }
+
+    fun connect() {
+        val pc = settings.current.activePc ?: run { client = null; events.disconnect(); return }
+        val token = secrets.get(SecretStore.agentToken(pc.agentId)) ?: run { diagnostics.info("connection", "No token for ${pc.name}"); return }
+        client = AgentClient(OkHttpTransport(AgentHttp.client(pc.certificateSha256)), "https://${pc.host}:${pc.port}") { token }
+        events.connect(pc, token, settings.current.hardwareIntervalMs)
+        scope.launch {
+            engine.refreshRemote()
+                .onSuccess { diagnostics.info("connection", "Connected to ${pc.name}: ${it.size} action types") }
+                .onFailure { diagnostics.info("connection", "Cannot reach ${pc.name}: ${it.message}") }
+        }
+    }
+
+    val connectionState: StateFlow<ConnectionState> get() = events.state
+
+    /**
+     * Pairs with a PC. With a fingerprint from the QR code the certificate is verified immediately;
+     * otherwise it is trusted on first use and returned so the UI can show it.
+     */
+    suspend fun pair(host: String, port: Int, code: String, fingerprint: String?): PairedPc {
+        var seen: String? = null
+        val http = OkHttpTransport(AgentHttp.client(fingerprint) { seen = it })
+        val (token, info) = AgentClient(http, "https://$host:$port") { null }.pair(code.trim(), Build.MODEL ?: "Android")
+        val fp = fingerprint ?: info.certificateSha256 ?: seen
+        require(fp != null && (seen == null || fp.equals(seen, true))) { "The certificate reported by the PC does not match the TLS connection" }
+        val pc = PairedPc(info.agentId, info.name, host, port, fp.uppercase())
+        secrets.put(SecretStore.agentToken(pc.agentId), token)
+        settings.update { s -> s.copy(pcs = s.pcs.filterNot { it.agentId == pc.agentId } + pc, activePcId = pc.agentId) }
+        diagnostics.info("pairing", "Paired with ${pc.name} ($host:$port)")
+        connect()
+        return pc
+    }
+
+    suspend fun forget(pc: PairedPc) {
+        secrets.put(SecretStore.agentToken(pc.agentId), null)
+        settings.update { s -> s.copy(pcs = s.pcs.filterNot { it.agentId == pc.agentId }, activePcId = if (s.activePcId == pc.agentId) null else s.activePcId) }
+        connect()
+    }
+
+    suspend fun setActive(pc: PairedPc) { settings.update { it.copy(activePcId = pc.agentId) }; connect() }
+
+    fun run(action: ActionDefinition, onResult: (ActionResult) -> Unit = {}) = scope.launch { onResult(engine.execute(action)) }
+}

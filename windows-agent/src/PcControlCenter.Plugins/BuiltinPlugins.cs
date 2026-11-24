@@ -10,7 +10,10 @@ using PcControlCenter.Plugins.Web;
 namespace PcControlCenter.Plugins;
 
 public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell, IAudioService Audio, IMediaKeyService MediaKeys,
-    IPowerService Power, IHardwareMonitor Hardware, IGitRunner Git, ISystemInfoProvider SystemInfo, IAudioMixer Mixer, IEqualizerBackend Equalizer);
+    IPowerService Power, IHardwareMonitor Hardware, IGitRunner Git, ISystemInfoProvider SystemInfo, IAudioMixer Mixer, IEqualizerBackend Equalizer)
+{
+    public INowPlayingService NowPlaying { get; init; } = new UnsupportedNowPlaying();
+}
 
 public static class BuiltinPlugins
 {
@@ -23,7 +26,7 @@ public static class BuiltinPlugins
         new AudioPlugin(p.Audio, p.Mixer),
         new SonarPlugin(p.Mixer),
         new EqualizerPlugin(p.Equalizer, new EqualizerPresetStore(Path.Combine(dataDirectory, "equalizer-presets.json"))),
-        new SpotifyPlugin(p.MediaKeys, p.Mixer),
+        new SpotifyPlugin(p.MediaKeys, p.Mixer, p.NowPlaying),
         new SystemPlugin(p.Power),
         new HardwarePlugin(p.Hardware, p.Apps, p.Audio, p.SystemInfo),
         new GitPlugin(p.Git),

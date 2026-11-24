@@ -119,3 +119,23 @@ public interface IEqualizerBackend
     void Apply(IReadOnlyList<double> gainsDb);
     void Disable();
 }
+
+public sealed record NowPlaying(
+    string SourceApp, string? Title, string? Artist, string? Album, string? ThumbnailBase64,
+    double? PositionSeconds, double? DurationSeconds, string PlaybackStatus, bool? Shuffle, string? Repeat);
+
+/// <summary>Windows System Media Transport Controls (the media sessions shown in the Windows volume flyout).</summary>
+public interface INowPlayingService
+{
+    bool IsSupported { get; }
+    /// <summary>Media session of the app whose id contains <paramref name="appFilter"/> (e.g. "Spotify"), or the current one.</summary>
+    Task<NowPlaying?> GetAsync(string? appFilter, CancellationToken ct);
+    Task<bool> CommandAsync(string? appFilter, string command, string? value, CancellationToken ct);
+}
+
+public sealed class UnsupportedNowPlaying : INowPlayingService
+{
+    public bool IsSupported => false;
+    public Task<NowPlaying?> GetAsync(string? appFilter, CancellationToken ct) => Task.FromResult<NowPlaying?>(null);
+    public Task<bool> CommandAsync(string? appFilter, string command, string? value, CancellationToken ct) => Task.FromResult(false);
+}

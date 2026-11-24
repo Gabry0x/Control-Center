@@ -1,0 +1,163 @@
+package com.pcc.app
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.pcc.app.features.ai.AiScreen
+import com.pcc.app.features.builder.ButtonEditorScreen
+import com.pcc.app.features.builder.MacrosScreen
+import com.pcc.app.features.home.HomeScreen
+import com.pcc.app.features.plugins.PluginsScreen
+import com.pcc.app.features.settings.DiagnosticsScreen
+import com.pcc.app.features.settings.GitScreen
+import com.pcc.app.features.settings.PairingScreen
+import com.pcc.app.features.settings.SettingsScreen
+import com.pcc.app.features.workspace.WorkspaceScreen
+import com.pcc.app.ui.theme.PccTheme
+import com.pcc.app.ui.theme.Tokens
+import com.pcc.core.model.RiskLevel
+import kotlinx.coroutines.launch
+
+val LocalContainer = staticCompositionLocalOf<AppContainer> { error("No container") }
+val LocalSnackbar = staticCompositionLocalOf<SnackbarHostState> { error("No snackbar") }
+
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+private val tabs = listOf(
+    Tab("home", "Home", Icons.Filled.Home), Tab("workspace", "Workspace", Icons.Filled.Dashboard),
+    Tab("ai", "AI", Icons.Filled.AutoAwesome), Tab("plugins", "Plugins", Icons.Filled.Extension), Tab("settings", "Settings", Icons.Filled.Settings),
+)
+
+class MainActivity : ComponentActivity() {
+    private val pairingLink = mutableStateOf<Uri?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        handle(intent)
+        val container = (application as PccApplication).container
+        setContent {
+            val settings by container.settings.state.collectAsStateWithLifecycle()
+            PccTheme(settings.theme, settings.accent) {
+                val snackbar = remember { SnackbarHostState() }
+                CompositionLocalProvider(LocalContainer provides container, LocalSnackbar provides snackbar) {
+                    Root(snackbar, pairingLink.value) { pairingLink.value = null }
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
+
+    private fun handle(intent: Intent?) {
+        intent?.data?.takeIf { it.scheme == "pcc" && it.host == "pair" }?.let { pairingLink.value = it }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val c = (application as PccApplication).container
+        c.scope.launch { c.workspace.flush(); c.workspaceStore.backup(c.workspace.current) }
+    }
+}
+
+@Composable
+private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandled: () -> Unit) {
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    LaunchedEffect(pairingLink) {
+        if (pairingLink != null) { nav.navigate("pair?link=" + Uri.encode(pairingLink.toString())); onPairingHandled() }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            if (tabs.any { it.route == route }) NavigationBar {
+                tabs.forEach { tab ->
+                    NavigationBarItem(selected = route == tab.route, label = { Text(tab.label) }, icon = { Icon(tab.icon, tab.label) }, onClick = {
+                        nav.navigate(tab.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
+                    })
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
+            composable("home") { HomeScreen(onOpenAi = { nav.navigate("ai") }, onPair = { nav.navigate("pair") }) }
+            composable("workspace") { WorkspaceScreen(onEditButton = { s, b -> nav.navigate("editor/$s?button=${b ?: ""}") }, onMacros = { nav.navigate("macros") }) }
+            composable("editor/{section}?button={button}", arguments = listOf(navArgument("button") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
+                ButtonEditorScreen(e.arguments?.getString("section")!!, e.arguments?.getString("button")?.ifBlank { null }) { nav.popBackStack() }
+            }
+            composable("macros") { MacrosScreen { nav.popBackStack() } }
+            composable("ai") { AiScreen() }
+            composable("plugins") { PluginsScreen() }
+            composable("settings") { SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") }) }
+            composable("pair?link={link}", arguments = listOf(navArgument("link") { type = NavType.StringType; nullable = true; defaultValue = null })) { e -> PairingScreen(e.arguments?.getString("link")) { nav.popBackStack() } }
+            composable("diagnostics") { DiagnosticsScreen { nav.popBackStack() } }
+            composable("git") { GitScreen { nav.popBackStack() } }
+        }
+    }
+    ConfirmationDialog()
+}
+
+/** Every confirmation requested by the Action Engine (user, macro or AI) is shown here. */
+@Composable
+private fun ConfirmationDialog() {
+    val container = LocalContainer.current
+    val pending by container.pending.collectAsStateWithLifecycle()
+    val p = pending ?: return
+    val critical = p.request.risk == RiskLevel.CRITICAL
+    AlertDialog(
+        onDismissRequest = { p.answer.complete(false) },
+        icon = { Icon(Icons.Filled.Warning, null, tint = if (critical) Tokens.danger else Tokens.warn) },
+        title = { Text(p.request.title) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(p.request.message)
+                p.request.preview?.let { Text("\n" + it, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium) }
+            }
+        },
+        confirmButton = { TextButton(onClick = { p.answer.complete(true) }) { Text(if (critical) "Yes, continue" else "Confirm", color = if (critical) Tokens.danger else MaterialTheme.colorScheme.primary) } },
+        dismissButton = { TextButton(onClick = { p.answer.complete(false) }) { Text("Cancel") } },
+    )
+}

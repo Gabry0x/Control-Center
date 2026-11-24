@@ -1,10 +1,12 @@
 namespace PcControlCenter.Plugins.Media;
 
 /// <summary>
-/// Controls Spotify (and any player owning the system media session) with media keys.
-/// This needs no Spotify account/OAuth; it acts on the player that currently has media focus.
+/// Spotify control without a developer account: Windows SMTC (now playing, cover, progress, shuffle, repeat,
+/// play/pause/next/previous) targeted at the Spotify session, falling back to media keys when SMTC is not
+/// available. Volume uses Spotify's own session in the Windows mixer. Playlists require the Spotify Web API
+/// (not implemented; see documentation/MODULES.md).
 /// </summary>
-public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer) : BuiltinPlugin
+public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INowPlayingService? media = null) : BuiltinPlugin
 {
     protected override string Id => "com.pcc.spotify";
     protected override string Name => "Spotify & Media";
@@ -18,6 +20,7 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer) : Bu
         yield return Key("spotify.next", "Next track", "spotify_next_track", MediaKey.Next);
         yield return Key("spotify.previous", "Previous track", "spotify_previous_track", MediaKey.Previous);
         yield return Key("spotify.stop", "Stop", "spotify_stop", MediaKey.Stop);
+        foreach (var h in SmtcHandlers()) yield return h;
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
         {
             Type = "spotify.set_volume", Title = "Spotify volume", Category = "media",
@@ -33,10 +36,53 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer) : Bu
         });
     }
 
-    private IActionHandler Key(string type, string title, string tool, MediaKey key) => DelegateActionHandler.Sync(new ActionTypeDescriptor
+    private IActionHandler Key(string type, string title, string tool, MediaKey key) => new DelegateActionHandler(new ActionTypeDescriptor
     {
         Type = type, Title = title, Category = "media",
-        Description = $"{title} on Spotify (sends the media key to the active player).",
+        Description = $"{title} on Spotify.",
         RequiredPermissions = new[] { P.MediaControl }, AiToolName = tool,
-    }, _ => { keys.Send(key); return ActionResult.Ok(title); });
+    }, async (_, ct) =>
+    {
+        var command = key switch { MediaKey.PlayPause => "toggle", MediaKey.Next => "next", MediaKey.Previous => "previous", _ => "stop" };
+        if (media is { IsSupported: true } && await media.CommandAsync("Spotify", command, null, ct)) return ActionResult.Ok(title);
+        keys.Send(key); // fallback: the player with media focus receives the key
+        return ActionResult.Ok(title + " (media key)");
+    });
+
+    private IEnumerable<IActionHandler> SmtcHandlers()
+    {
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "spotify.now_playing", Title = "Now playing", Category = "media", ReadOnly = true,
+            Description = "Title, artist, album, cover, progress, shuffle and repeat of the Spotify session (Windows media controls).",
+            RequiredPermissions = new[] { P.MediaControl }, AiToolName = "spotify_now_playing",
+        }, async (_, ct) =>
+        {
+            if (media is not { IsSupported: true }) return ActionResult.Fail("Now playing requires Windows 10 1809+ media controls");
+            var np = await media.GetAsync("Spotify", ct);
+            if (np is null) return ActionResult.Fail("Spotify is not running or has no active media session");
+            return ActionResult.Ok($"{np.Title} — {np.Artist}", new JsonObject
+            {
+                ["app"] = np.SourceApp, ["title"] = np.Title, ["artist"] = np.Artist, ["album"] = np.Album, ["status"] = np.PlaybackStatus,
+                ["positionSeconds"] = np.PositionSeconds, ["durationSeconds"] = np.DurationSeconds, ["shuffle"] = np.Shuffle, ["repeat"] = np.Repeat,
+                ["thumbnail"] = np.ThumbnailBase64 is null ? null : "data:image/jpeg;base64," + np.ThumbnailBase64,
+            });
+        });
+
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "spotify.set_shuffle", Title = "Shuffle", Category = "media",
+            Description = "Turns Spotify shuffle on or off.", RequiredPermissions = new[] { P.MediaControl }, AiToolName = "spotify_set_shuffle",
+            Parameters = new[] { new ParameterSpec { Name = "enabled", Kind = ParameterKind.Boolean, Required = true } },
+        }, async (ctx, ct) => media is { IsSupported: true } && await media.CommandAsync("Spotify", "shuffle", ctx.GetBool("enabled").ToString(), ct)
+            ? ActionResult.Ok("Shuffle " + (ctx.GetBool("enabled") ? "on" : "off")) : ActionResult.Fail("Spotify session not available or shuffle not supported"));
+
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "spotify.set_repeat", Title = "Repeat", Category = "media",
+            Description = "Sets Spotify repeat mode.", RequiredPermissions = new[] { P.MediaControl }, AiToolName = "spotify_set_repeat",
+            Parameters = new[] { new ParameterSpec { Name = "mode", Kind = ParameterKind.Enum, Required = true, EnumValues = new[] { "none", "track", "list" } } },
+        }, async (ctx, ct) => media is { IsSupported: true } && await media.CommandAsync("Spotify", "repeat", ctx.GetString("mode"), ct)
+            ? ActionResult.Ok("Repeat " + ctx.GetString("mode")) : ActionResult.Fail("Spotify session not available or repeat not supported"));
+    }
 }

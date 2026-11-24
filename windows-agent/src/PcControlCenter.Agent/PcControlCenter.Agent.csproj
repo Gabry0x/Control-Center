@@ -11,6 +11,22 @@
     <ProjectReference Include="..\PcControlCenter.Platform.Windows\PcControlCenter.Platform.Windows.csproj" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
+  <!-- Windows desktop build (tray icon, SMTC media controls): dotnet publish -p:WindowsDesktop=true -r win-x64 -->
+  <PropertyGroup Condition="'$(WindowsDesktop)' == 'true'">
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <DefineConstants>$(DefineConstants);WINDOWS_DESKTOP</DefineConstants>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Desktop\app.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(WindowsDesktop)' == 'true'">
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(WindowsDesktop)' != 'true'">
+    <Compile Remove="Desktop\**" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PcControlCenter.Agent.Tests" />
   </ItemGroup>
