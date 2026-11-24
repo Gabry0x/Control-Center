@@ -6,17 +6,19 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +51,15 @@ import com.pcc.app.features.ai.AiScreen
 import com.pcc.app.features.builder.ButtonEditorScreen
 import com.pcc.app.features.builder.MacrosScreen
 import com.pcc.app.features.home.HomeScreen
+import com.pcc.app.ui.components.AppBackdrop
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import com.pcc.app.features.plugins.PluginsScreen
 import com.pcc.app.features.settings.DiagnosticsScreen
 import com.pcc.app.features.settings.GitScreen
@@ -65,8 +76,8 @@ val LocalSnackbar = staticCompositionLocalOf<SnackbarHostState> { error("No snac
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 private val tabs = listOf(
-    Tab("home", "Home", Icons.Filled.Home), Tab("workspace", "Workspace", Icons.Filled.Dashboard),
-    Tab("ai", "AI", Icons.Filled.AutoAwesome), Tab("plugins", "Plugins", Icons.Filled.Extension), Tab("settings", "Settings", Icons.Filled.Settings),
+    Tab("home", "Home", Icons.Rounded.Home), Tab("workspace", "Sections", Icons.Rounded.Dashboard),
+    Tab("ai", "AI", Icons.Rounded.AutoAwesome), Tab("plugins", "Plugins", Icons.Rounded.Extension), Tab("settings", "Settings", Icons.Rounded.Settings),
 )
 
 class MainActivity : ComponentActivity() {
@@ -110,20 +121,36 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
         if (pairingLink != null) { nav.navigate("pair?link=" + Uri.encode(pairingLink.toString())); onPairingHandled() }
     }
 
+    fun openTab(route: String) = nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
+
+    Box(Modifier.fillMaxSize()) {
+    AppBackdrop()
     Scaffold(
+        containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (tabs.any { it.route == route }) NavigationBar {
+            if (tabs.any { it.route == route }) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f), tonalElevation = 0.dp) {
                 tabs.forEach { tab ->
-                    NavigationBarItem(selected = route == tab.route, label = { Text(tab.label) }, icon = { Icon(tab.icon, tab.label) }, onClick = {
-                        nav.navigate(tab.route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
-                    })
+                    NavigationBarItem(
+                        selected = route == tab.route, label = { Text(tab.label) }, icon = { Icon(tab.icon, tab.label) },
+                        onClick = { openTab(tab.route) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        ),
+                    )
                 }
             }
         },
     ) { padding ->
-        NavHost(nav, startDestination = "home", modifier = Modifier.padding(padding)) {
-            composable("home") { HomeScreen(onOpenAi = { nav.navigate("ai") }, onPair = { nav.navigate("pair") }) }
+        NavHost(
+            nav, startDestination = "home", modifier = Modifier.padding(padding),
+            enterTransition = { fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 40 } },
+            exitTransition = { fadeOut(tween(140)) },
+            popEnterTransition = { fadeIn(tween(220)) },
+            popExitTransition = { fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 40 } },
+        ) {
+            composable("home") { HomeScreen(onOpenAi = { openTab("ai") }, onPair = { nav.navigate("pair") }, onSettings = { openTab("settings") }) }
             composable("workspace") { WorkspaceScreen(onEditButton = { s, b -> nav.navigate("editor/$s?button=${b ?: ""}") }, onMacros = { nav.navigate("macros") }) }
             composable("editor/{section}?button={button}", arguments = listOf(navArgument("button") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
                 ButtonEditorScreen(e.arguments?.getString("section")!!, e.arguments?.getString("button")?.ifBlank { null }) { nav.popBackStack() }
@@ -136,6 +163,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             composable("diagnostics") { DiagnosticsScreen { nav.popBackStack() } }
             composable("git") { GitScreen { nav.popBackStack() } }
         }
+    }
     }
     ConfirmationDialog()
 }

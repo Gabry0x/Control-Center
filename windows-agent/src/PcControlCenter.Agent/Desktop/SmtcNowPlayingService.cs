@@ -18,7 +18,7 @@ public sealed class SmtcNowPlayingService : INowPlayingService
         return _manager.GetSessions().FirstOrDefault(s => s.SourceAppUserModelId.Contains(filter, StringComparison.OrdinalIgnoreCase));
     }
 
-    public async Task<NowPlaying?> GetAsync(string? appFilter, CancellationToken ct)
+    public async Task<NowPlaying?> GetAsync(string? appFilter, CancellationToken ct, bool includeThumbnail = true)
     {
         var session = await SessionAsync(appFilter);
         if (session is null) return null;
@@ -26,17 +26,30 @@ public sealed class SmtcNowPlayingService : INowPlayingService
         var timeline = session.GetTimelineProperties();
         var playback = session.GetPlaybackInfo();
         string? thumb = null;
-        if (props.Thumbnail is not null)
+        if (includeThumbnail && props.Thumbnail is not null)
         {
             using var stream = (await props.Thumbnail.OpenReadAsync()).AsStreamForRead();
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms, ct);
             if (ms.Length is > 0 and < 2_000_000) thumb = Convert.ToBase64String(ms.ToArray());
         }
+        var status = playback.PlaybackStatus.ToString().ToLowerInvariant();
         double? duration = timeline.EndTime > TimeSpan.Zero ? timeline.EndTime.TotalSeconds : null;
+        double? position = null;
+        if (duration is not null)
+        {
+            // Players (Spotify included) only refresh the timeline on state changes, so Position is the value at
+            // LastUpdatedTime. While playing, advance it by the time elapsed since then.
+            var p = timeline.Position;
+            if (status == "playing" && timeline.LastUpdatedTime > DateTimeOffset.MinValue)
+            {
+                var elapsed = DateTimeOffset.Now - timeline.LastUpdatedTime;
+                if (elapsed > TimeSpan.Zero) p += elapsed;
+            }
+            position = Math.Clamp(p.TotalSeconds, 0, duration.Value);
+        }
         return new NowPlaying(session.SourceAppUserModelId, props.Title, props.Artist, props.AlbumTitle, thumb,
-            duration is null ? null : timeline.Position.TotalSeconds, duration, playback.PlaybackStatus.ToString().ToLowerInvariant(),
-            playback.IsShuffleActive, playback.AutoRepeatMode?.ToString().ToLowerInvariant());
+            position, duration, status, playback.IsShuffleActive, playback.AutoRepeatMode?.ToString().ToLowerInvariant());
     }
 
     public async Task<bool> CommandAsync(string? appFilter, string command, string? value, CancellationToken ct)

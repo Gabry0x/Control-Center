@@ -8,18 +8,21 @@ using PcControlCenter.Core.Actions;
 using PcControlCenter.Core.Platform;
 using PcControlCenter.Core.Security;
 using PcControlCenter.Plugins.Hardware;
+using PcControlCenter.Plugins.Media;
 
 namespace PcControlCenter.Agent.Api;
 
 /// <summary>
 /// WebSocket /api/v1/events: pushes "hardware" snapshots (interval chosen by the client, 1–60 s, separate
-/// slower cadence for system/disks) and "action" events from the audit log. Authenticated like REST.
+/// slower cadence for system/disks), "media" (Spotify now playing, on change) and "action" events from the audit log.
+/// Authenticated like REST.
 /// </summary>
 public static class EventStream
 {
     public static void Map(WebApplication app)
     {
-        app.Map("/api/v1/events", async (HttpContext ctx, DeviceRegistry devices, IHardwareMonitor hardware, ISystemInfoProvider system, IAuditLog audit, ILogger<WebSocketManager> log) =>
+        app.Map("/api/v1/events", async (HttpContext ctx, DeviceRegistry devices, IHardwareMonitor hardware, ISystemInfoProvider system, INowPlayingService media,
+            ActionEngine engine, IAuditLog audit, ILogger<WebSocketManager> log) =>
         {
             if (!ctx.WebSockets.IsWebSocketRequest) return Results.BadRequest(new { error = "WebSocket expected" });
             var header = ctx.Request.Headers.Authorization.ToString();
@@ -59,6 +62,7 @@ public static class EventStream
                         await Task.Delay(hwInterval, cts.Token);
                     }
                 }, cts.Token);
+                var mediaProducer = media.IsSupported ? Task.Run(() => MediaLoop(media, engine, outbox.Writer, log, cts.Token), cts.Token) : Task.CompletedTask;
                 var receiver = Task.Run(async () =>
                 {
                     var buffer = new byte[1024];
@@ -87,5 +91,31 @@ public static class EventStream
             }
             return Results.Empty;
         });
+    }
+
+    /// <summary>
+    /// "media" events: the Spotify session (title, artist, cover, progress, shuffle, repeat), sampled every second and
+    /// sent only when it changes. Read directly from the media service, not through the action engine, so polling does
+    /// not fill the audit log — but only while the Spotify module is enabled, like the spotify.now_playing action.
+    /// </summary>
+    private static async Task MediaLoop(INowPlayingService media, ActionEngine engine, ChannelWriter<JsonObject> outbox, ILogger log, CancellationToken ct)
+    {
+        var tracker = new NowPlayingTracker(TimeSpan.FromSeconds(5));
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                if (engine.GetDescriptors().Any(d => d.Type == "spotify.now_playing"))
+                {
+                    var np = await media.GetAsync("Spotify", ct, includeThumbnail: false);
+                    if (np is not null && tracker.ShouldReadCover(np)) np = await media.GetAsync("Spotify", ct, includeThumbnail: true) ?? np;
+                    var (send, data) = tracker.Update(np, DateTimeOffset.UtcNow);
+                    if (send) outbox.TryWrite(new JsonObject { ["event"] = "media", ["data"] = data });
+                }
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex) { log.LogDebug("Media session read failed: {Message}", ex.Message); }
+            try { await Task.Delay(1000, ct); } catch (OperationCanceledException) { return; }
+        }
     }
 }

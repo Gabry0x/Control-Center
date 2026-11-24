@@ -57,7 +57,7 @@ jobs:
         working-directory: android
         run: |
           set -o pipefail
-          ./gradlew :app:assembleDebug :app:lintDebug --no-daemon 2>&1 | tee build.log
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon 2>&1 | tee build.log
       - name: Report Kotlin compiler errors as annotations
         if: failure()
         working-directory: android
@@ -76,6 +76,7 @@ jobs:
             android/app/build/outputs/apk/debug/*.apk
             android/app/build/reports/lint-results-debug.html
             android/core/build/reports/tests/
+            android/app/build/reports/tests/
 
   # Every successful push to main updates the "latest" pre-release with the freshly built APK and agent,
   # so the newest build can always be downloaded. Versioned releases come from v* tags (release.yml).

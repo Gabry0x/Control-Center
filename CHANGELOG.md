@@ -4,6 +4,19 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-24
+### Added
+- Nuova Home: tema scuro con accenti viola/blu/ciano, card con anello e grafico in tempo reale per CPU, GPU, RAM e disco.
+- Widget Spotify (espanso e compatto): copertina, titolo, artista, avanzamento, play/pausa, precedente/successivo, shuffle, repeat.
+- Widget rete, app attive, controlli rapidi (blocca, sospendi, riavvia, spegni), equalizzatore, assistente AI.
+- Personalizzazione della Home: mostra/nascondi, riordina, dimensione per widget, nascondi grafici e temperature; salvata automaticamente.
+- Agent: evento `media` sul WebSocket con lo stato di Spotify, inviato solo quando cambia (copertina una volta per brano).
+
+### Fixed
+- Avanzamento di Spotify fermo: la posizione riportata da Windows ora viene aggiornata col tempo trascorso.
+- Salvataggi delle impostazioni in rapida successione non possono più sovrapporsi sul file.
+- Release: gli argomenti con la versione non vengono più spezzati da PowerShell.
+
 ## [0.1.0] - 2026-11-24
 ### Added
 - Action Engine condiviso (agent .NET e app Kotlin): descriptor, validazione, policy AI, permessi per plugin, conferme monouso, audit.

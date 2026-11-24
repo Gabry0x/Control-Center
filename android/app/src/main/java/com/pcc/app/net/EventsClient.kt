@@ -1,6 +1,12 @@
 package com.pcc.app.net
 
 import com.pcc.core.agent.PairedPc
+import com.pcc.core.media.MetricHistory
+import com.pcc.core.media.NowPlaying
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -36,6 +42,12 @@ class EventsClient(private val scope: CoroutineScope) {
     private val _lastUpdate = MutableStateFlow(0L)
     /** Time of the last hardware sample, so the UI can mark values as stale. */
     val lastUpdate: StateFlow<Long> = _lastUpdate.asStateFlow()
+    private val _history = MutableStateFlow(MetricHistory())
+    /** Recent samples for the dashboard sparklines (cpu, gpu, ram, cpuTemp, gpuTemp, netDown, netUp). */
+    val history: StateFlow<MetricHistory> = _history.asStateFlow()
+    private val _media = MutableStateFlow<MediaFeed>(MediaFeed.Unknown)
+    /** Spotify session pushed by the agent ("media" events). */
+    val media: StateFlow<MediaFeed> = _media.asStateFlow()
     private val _actions = MutableSharedFlow<JsonObject>(extraBufferCapacity = 32)
     val actions: SharedFlow<JsonObject> = _actions.asSharedFlow()
     var lastError: String? = null; private set
@@ -58,8 +70,24 @@ class EventsClient(private val scope: CoroutineScope) {
                     override fun onMessage(webSocket: WebSocket, text: String) {
                         val msg = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
                         when (msg["event"]?.jsonPrimitive?.content) {
-                            "hardware" -> { _hardware.value = msg["data"]?.jsonObject; _lastUpdate.value = System.currentTimeMillis() }
-                            "system" -> _system.value = msg["data"]?.jsonObject
+                            "hardware" -> {
+                                val hw = msg["data"] as? JsonObject
+                                _hardware.value = hw; _lastUpdate.value = System.currentTimeMillis()
+                                _history.value = _history.value.push(mapOf(
+                                    "cpu" to hw.metric("cpu", "usage"), "gpu" to hw.metric("gpu", "usage"), "ram" to hw.metric("ram", "usage"),
+                                    "cpuTemp" to hw.metric("cpu", "temperature"), "gpuTemp" to hw.metric("gpu", "temperature"),
+                                ))
+                            }
+                            "system" -> {
+                                val sys = msg["data"] as? JsonObject
+                                _system.value = sys
+                                val nets = (sys?.get("network") as? JsonArray)?.mapNotNull { it as? JsonObject }.orEmpty()
+                                if (nets.isNotEmpty()) _history.value = _history.value.push(mapOf(
+                                    "netDown" to nets.sumOf { it.num("downloadKBps") ?: 0.0 }.toFloat(),
+                                    "netUp" to nets.sumOf { it.num("uploadKBps") ?: 0.0 }.toFloat(),
+                                ))
+                            }
+                            "media" -> applyMedia(msg["data"])
                             "action" -> _actions.tryEmit(msg)
                         }
                     }
@@ -82,5 +110,38 @@ class EventsClient(private val scope: CoroutineScope) {
         loop?.cancel(); loop = null
         socket?.close(1000, "bye"); socket = null
         _state.value = ConnectionState.DISCONNECTED
+        _media.value = MediaFeed.Unknown
+    }
+
+    /** Applies a now-playing payload (from a "media" event or a spotify.now_playing result). Null data = Spotify closed. */
+    fun applyMedia(data: JsonElement?) {
+        val previous = (_media.value as? MediaFeed.Active)?.np
+        _media.value = NowPlaying.parse(data, previous, System.currentTimeMillis())?.let { MediaFeed.Active(it) } ?: MediaFeed.Idle
+    }
+
+    /** Optimistic local change after a command, until the agent confirms with the next event. */
+    fun patchMedia(transform: (NowPlaying) -> NowPlaying) {
+        val current = _media.value as? MediaFeed.Active ?: return
+        val now = System.currentTimeMillis()
+        // Re-anchor the progress so the change of play state does not make the bar jump.
+        val anchored = current.np.copy(positionSeconds = current.np.positionAt(now), receivedAt = now)
+        _media.value = MediaFeed.Active(transform(anchored))
     }
 }
+
+/** What the dashboard knows about the Spotify session. */
+sealed interface MediaFeed {
+    /** No "media" event yet (connecting, or an older agent). */
+    data object Unknown : MediaFeed
+    /** The agent reports no Spotify session. */
+    data object Idle : MediaFeed
+    data class Active(val np: NowPlaying) : MediaFeed
+}
+
+private fun JsonObject?.metric(vararg path: String): Float? {
+    var e: JsonElement? = this
+    for (k in path) e = (e as? JsonObject)?.get(k)
+    return (e as? JsonObject).num("value")?.toFloat()
+}
+
+private fun JsonObject?.num(key: String): Double? = (this?.get(key) as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull

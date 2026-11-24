@@ -32,14 +32,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pcc.app.ui.theme.Tokens
 
+/** Standard card for every screen; same look as the dashboard cards. */
 @Composable
-fun PccCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(Tokens.radiusM),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-    ) { Column(Modifier.padding(Tokens.pad), content = content) }
-}
+fun PccCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = GlassCard(modifier, content = content)
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: @Composable RowScope.() -> Unit = {}) {
@@ -92,4 +87,4 @@ fun KeyValue(key: String, value: String) {
     }
 }
 
-val PALETTE = listOf("#5B8DEF", "#7E57C2", "#AB47BC", "#EC407A", "#EF5350", "#FF7043", "#FFA726", "#FFCA28", "#9CCC65", "#26A69A", "#1DB954", "#29B6F6", "#5865F2", "#78909C", "#8D6E63", "#24292F")
+val PALETTE = listOf("#7C5CFF", "#3B82F6", "#22D3EE", "#5B8DEF", "#7E57C2", "#AB47BC", "#EC407A", "#EF5350", "#FF7043", "#FFA726", "#FFCA28", "#9CCC65", "#26A69A", "#1DB954", "#29B6F6", "#5865F2", "#78909C", "#8D6E63", "#24292F")

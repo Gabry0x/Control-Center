@@ -58,6 +58,7 @@ builder.Services.AddSingleton(new DeviceRegistry(options.DataDirectory));
 builder.Services.AddSingleton(sp => new AgentRuntime(options, AgentRuntime.LoadOrCreateAgentId(options.DataDirectory), fingerprint));
 builder.Services.AddSingleton(platform.Hardware);
 builder.Services.AddSingleton(platform.SystemInfo);
+builder.Services.AddSingleton(platform.NowPlaying);
 builder.Services.AddHostedService<AutoCommitService>();
 builder.Services.AddHostedService<DiscoveryResponder>();
 #if WINDOWS_DESKTOP

@@ -49,6 +49,21 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
         return ActionResult.Ok(title + " (media key)");
     });
 
+    /// <summary>
+    /// JSON shape shared by the spotify.now_playing action and the "media" event of the event stream.
+    /// "thumbnail" (a data: URI) is present only when the cover was read.
+    /// </summary>
+    public static JsonObject ToJson(NowPlaying np)
+    {
+        var o = new JsonObject
+        {
+            ["app"] = np.SourceApp, ["title"] = np.Title, ["artist"] = np.Artist, ["album"] = np.Album, ["status"] = np.PlaybackStatus,
+            ["positionSeconds"] = np.PositionSeconds, ["durationSeconds"] = np.DurationSeconds, ["shuffle"] = np.Shuffle, ["repeat"] = np.Repeat,
+        };
+        if (np.ThumbnailBase64 is not null) o["thumbnail"] = "data:image/jpeg;base64," + np.ThumbnailBase64;
+        return o;
+    }
+
     private IEnumerable<IActionHandler> SmtcHandlers()
     {
         yield return new DelegateActionHandler(new ActionTypeDescriptor
@@ -61,12 +76,7 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
             if (media is not { IsSupported: true }) return ActionResult.Fail("Now playing requires Windows 10 1809+ media controls");
             var np = await media.GetAsync("Spotify", ct);
             if (np is null) return ActionResult.Fail("Spotify is not running or has no active media session");
-            return ActionResult.Ok($"{np.Title} — {np.Artist}", new JsonObject
-            {
-                ["app"] = np.SourceApp, ["title"] = np.Title, ["artist"] = np.Artist, ["album"] = np.Album, ["status"] = np.PlaybackStatus,
-                ["positionSeconds"] = np.PositionSeconds, ["durationSeconds"] = np.DurationSeconds, ["shuffle"] = np.Shuffle, ["repeat"] = np.Repeat,
-                ["thumbnail"] = np.ThumbnailBase64 is null ? null : "data:image/jpeg;base64," + np.ThumbnailBase64,
-            });
+            return ActionResult.Ok($"{np.Title} — {np.Artist}", ToJson(np));
         });
 
         yield return new DelegateActionHandler(new ActionTypeDescriptor

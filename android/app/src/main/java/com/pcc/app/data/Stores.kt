@@ -14,6 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -26,10 +29,14 @@ import java.util.Locale
 @Serializable
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
+/** Dashboard card size: SMALL is one grid cell (half the width on a phone), LARGE spans the row. */
+@Serializable
+enum class WidgetSize { SMALL, LARGE }
+
 @Serializable
 data class AppSettings(
     val theme: ThemeMode = ThemeMode.DARK,
-    val accent: String = "#5B8DEF",
+    val accent: String = DEFAULT_ACCENT,
     /** Button corner radius / density scale for the dashboard (0.8 compact … 1.2 large). */
     val componentScale: Float = 1f,
     val hardwareIntervalMs: Int = 3000,
@@ -38,12 +45,43 @@ data class AppSettings(
     val ai: AiSettings = AiSettings(),
     val aiPolicy: AiPolicy = AiPolicy(),
     val homeWidgets: List<String> = DEFAULT_WIDGETS,
+    /** Per-widget size chosen by the user; widgets not listed use [defaultSize]. */
+    val widgetSizes: Map<String, WidgetSize> = emptyMap(),
+    val showSparklines: Boolean = true,
+    val showTemperatures: Boolean = true,
+    /** Settings layout version, for one-time migrations in [SettingsStore.load]. Files written before it existed read as 0. */
+    val uiVersion: Int = 0,
 ) {
     val activePc: PairedPc? get() = pcs.firstOrNull { it.agentId == activePcId } ?: pcs.firstOrNull()
 
+    fun sizeOf(widget: String): WidgetSize = widgetSizes[widget] ?: defaultSize(widget)
+
     companion object {
-        val ALL_WIDGETS = listOf("cpu", "gpu", "ram", "cpu_temp", "gpu_temp", "network", "storage", "system", "processes")
-        val DEFAULT_WIDGETS = listOf("cpu", "ram", "gpu", "cpu_temp", "gpu_temp", "network", "storage", "system")
+        const val DEFAULT_ACCENT = "#7C5CFF"
+        const val CURRENT_UI_VERSION = 2
+        private const val OLD_DEFAULT_ACCENT = "#5B8DEF"
+        private val OLD_DEFAULT_WIDGETS = listOf("cpu", "ram", "gpu", "cpu_temp", "gpu_temp", "network", "storage", "system")
+
+        val ALL_WIDGETS = listOf("spotify", "cpu", "gpu", "ram", "disk", "quick", "apps", "network", "equalizer", "ai",
+            "cpu_temp", "gpu_temp", "storage", "system", "processes")
+        val DEFAULT_WIDGETS = listOf("spotify", "cpu", "ram", "gpu", "disk", "quick", "network", "apps", "equalizer", "ai")
+        private val LARGE_BY_DEFAULT = setOf("spotify", "network", "apps", "quick", "equalizer", "ai", "storage", "system", "processes")
+        /** Widgets that have only one sensible size. */
+        val FIXED_SIZE = setOf("ai")
+
+        fun defaultSize(widget: String) = if (widget in LARGE_BY_DEFAULT) WidgetSize.LARGE else WidgetSize.SMALL
+
+        /** One-time upgrade of settings written by older versions: new dashboard layout and palette. */
+        fun migrate(s: AppSettings): AppSettings {
+            if (s.uiVersion >= CURRENT_UI_VERSION) return s
+            return s.copy(
+                accent = if (s.accent.equals(OLD_DEFAULT_ACCENT, ignoreCase = true)) DEFAULT_ACCENT else s.accent,
+                // Untouched old layout → new layout. A customized one is kept, with Spotify first and the new widgets after it.
+                homeWidgets = if (s.homeWidgets == OLD_DEFAULT_WIDGETS) DEFAULT_WIDGETS
+                    else (listOf("spotify") + s.homeWidgets + DEFAULT_WIDGETS).filter { it in ALL_WIDGETS }.distinct(),
+                uiVersion = CURRENT_UI_VERSION,
+            )
+        }
     }
 }
 
@@ -85,11 +123,18 @@ class SettingsStore(dir: File) {
     val state: StateFlow<AppSettings> = _state.asStateFlow()
     val current get() = _state.value
 
-    suspend fun load() { _state.value = file.read() ?: AppSettings() }
+    suspend fun load() {
+        val stored = file.read()
+        _state.value = stored?.let(AppSettings::migrate) ?: AppSettings(uiVersion = AppSettings.CURRENT_UI_VERSION)
+        if (stored != null && stored != _state.value) file.write(_state.value)
+    }
 
+    private val writeLock = Mutex()
+
+    /** Applies [transform] atomically and persists. Writes are serialized so rapid edits cannot interleave on disk. */
     suspend fun update(transform: (AppSettings) -> AppSettings) {
-        _state.value = transform(_state.value)
-        file.write(_state.value)
+        _state.update(transform)
+        writeLock.withLock { file.write(_state.value) }
     }
 }
 

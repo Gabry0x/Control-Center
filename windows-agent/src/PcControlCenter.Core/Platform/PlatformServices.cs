@@ -128,14 +128,17 @@ public sealed record NowPlaying(
 public interface INowPlayingService
 {
     bool IsSupported { get; }
-    /// <summary>Media session of the app whose id contains <paramref name="appFilter"/> (e.g. "Spotify"), or the current one.</summary>
-    Task<NowPlaying?> GetAsync(string? appFilter, CancellationToken ct);
+    /// <summary>
+    /// Media session of the app whose id contains <paramref name="appFilter"/> (e.g. "Spotify"), or the current one.
+    /// Reading the cover is the expensive part, so frequent callers pass <paramref name="includeThumbnail"/> = false.
+    /// </summary>
+    Task<NowPlaying?> GetAsync(string? appFilter, CancellationToken ct, bool includeThumbnail = true);
     Task<bool> CommandAsync(string? appFilter, string command, string? value, CancellationToken ct);
 }
 
 public sealed class UnsupportedNowPlaying : INowPlayingService
 {
     public bool IsSupported => false;
-    public Task<NowPlaying?> GetAsync(string? appFilter, CancellationToken ct) => Task.FromResult<NowPlaying?>(null);
+    public Task<NowPlaying?> GetAsync(string? appFilter, CancellationToken ct, bool includeThumbnail = true) => Task.FromResult<NowPlaying?>(null);
     public Task<bool> CommandAsync(string? appFilter, string command, string? value, CancellationToken ct) => Task.FromResult(false);
 }
