@@ -4,6 +4,14 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-11-24
+### Added
+- JARVIS (fase 1, agent): assistente che ragiona con un modello AI compatibile OpenAI (FreeLLMAPI su `http://localhost:3001/v1` di default, modelli `auto` → `auto:fast`) ed esegue davvero le operazioni sul PC tramite il motore azioni (fonte AI: permessi, audit, conferme).
+- Tool calling con catene di più passaggi, contesto della conversazione in memoria, preferenze ricordate su richiesta (cancellabili), protezione da prompt injection (contenuti web/PC trattati come dati).
+- Conferme delle azioni rischiose solo dal telefono (scadono dopo 2 minuti).
+- Nuovi strumenti: `web.search` (Google, YouTube, Bing, DuckDuckGo, GitHub, anche in Chrome/Edge/Firefox, con risultati numerati), `web.open` con scelta del browser, `window.list` e `window.manage`.
+- API `/api/v1/jarvis` (domanda, stato, cronologia, stop, conferme, impostazioni con chiave cifrata DPAPI, test della connessione) ed eventi `jarvis` in tempo reale.
+
 ## [1.3.1] - 2026-11-24
 ### Fixed
 - Spotify: pausa, shuffle, repeat, posizione e volume non tornano più indietro dopo un comando. Il valore impostato resta finché il PC o Spotify lo confermano (massimo 4 s).

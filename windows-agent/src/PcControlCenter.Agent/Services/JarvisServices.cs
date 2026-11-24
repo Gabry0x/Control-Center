@@ -1,0 +1,123 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using PcControlCenter.Core.Actions;
+using PcControlCenter.Core.Jarvis;
+
+namespace PcControlCenter.Agent.Services;
+
+/// <summary>JARVIS settings as stored (the API key is kept separately, encrypted with DPAPI).</summary>
+public sealed class JarvisOptions
+{
+    public bool Enabled { get; set; } = true;
+    public string BaseUrl { get; set; } = LlmSettings.Default.BaseUrl;
+    public string Model { get; set; } = LlmSettings.Default.Model;
+    public List<string> FallbackModels { get; set; } = LlmSettings.Default.FallbackModels.ToList();
+    public int TimeoutSeconds { get; set; } = 60;
+}
+
+/// <summary>jarvis.json + jarvis-key.bin (DPAPI, current user). The key never leaves the PC: the phone can only set it.</summary>
+public sealed class JarvisSettingsStore(string dataDirectory)
+{
+    private readonly string _path = Path.Combine(dataDirectory, "jarvis.json");
+    private readonly string _keyPath = Path.Combine(dataDirectory, "jarvis-key.bin");
+    private readonly object _lock = new();
+    private JarvisOptions? _options;
+    private string? _key;
+    private bool _keyLoaded;
+
+    public JarvisOptions Options
+    {
+        get
+        {
+            lock (_lock)
+                return _options ??= File.Exists(_path) ? JsonSerializer.Deserialize<JarvisOptions>(File.ReadAllText(_path), JsonOptions.Default) ?? new() : new();
+        }
+    }
+
+    public bool HasApiKey { get { lock (_lock) return ApiKey is not null; } }
+
+    private string? ApiKey
+    {
+        get
+        {
+            if (_keyLoaded) return _key;
+            _keyLoaded = true;
+            try { _key = File.Exists(_keyPath) ? Encoding.UTF8.GetString(SecretProtector.ReadProtected(_keyPath)) : null; }
+            catch (CryptographicException) { _key = null; } // written by another Windows user: ask for it again
+            return _key;
+        }
+    }
+
+    public void Save(JarvisOptions options, string? newApiKey, bool clearApiKey)
+    {
+        lock (_lock)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            File.WriteAllText(_path, JsonSerializer.Serialize(options, JsonOptions.Indented));
+            _options = options;
+            if (clearApiKey) { if (File.Exists(_keyPath)) File.Delete(_keyPath); _key = null; _keyLoaded = true; }
+            else if (!string.IsNullOrWhiteSpace(newApiKey)) { SecretProtector.WriteProtected(_keyPath, Encoding.UTF8.GetBytes(newApiKey.Trim())); _key = newApiKey.Trim(); _keyLoaded = true; }
+        }
+    }
+
+    public LlmSettings Llm()
+    {
+        var o = Options;
+        string? key;
+        lock (_lock) key = ApiKey;
+        return new LlmSettings(o.BaseUrl, key, o.Model, o.FallbackModels, TimeSpan.FromSeconds(Math.Clamp(o.TimeoutSeconds, 10, 300)));
+    }
+
+    public JsonObject ToJson()
+    {
+        var o = Options;
+        return new JsonObject
+        {
+            ["enabled"] = o.Enabled, ["baseUrl"] = o.BaseUrl, ["model"] = o.Model,
+            ["fallbackModels"] = new JsonArray(o.FallbackModels.Select(m => (JsonNode)m).ToArray()),
+            ["timeoutSeconds"] = o.TimeoutSeconds, ["hasApiKey"] = HasApiKey,
+        };
+    }
+}
+
+/// <summary>
+/// Risky actions requested by JARVIS wait here for the user's decision on the phone ("jarvis" confirm event →
+/// POST /api/v1/jarvis/confirm/{id}). Unanswered requests are refused after <see cref="Timeout"/>.
+/// </summary>
+public sealed class JarvisConfirmations : IConfirmationBroker
+{
+    private readonly ConcurrentDictionary<string, (TaskCompletionSource<bool> Answer, JsonObject Info)> _pending = new();
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    public event Action<JsonObject>? Requested;
+    public event Action<string>? Resolved;
+
+    public IReadOnlyList<JsonObject> Pending => _pending.Values.Select(p => p.Info).ToList();
+
+    public async Task<bool> ConfirmAsync(string title, string message, RiskLevel risk, CancellationToken ct)
+    {
+        var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
+        var info = new JsonObject { ["id"] = id, ["title"] = title, ["message"] = message, ["risk"] = risk.ToString().ToLowerInvariant() };
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pending[id] = (tcs, info);
+        Requested?.Invoke(info);
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(Timeout);
+            await using var _ = timeout.Token.Register(() => tcs.TrySetResult(false));
+            return await tcs.Task;
+        }
+        finally
+        {
+            _pending.TryRemove(id, out _);
+            Resolved?.Invoke(id);
+        }
+    }
+
+    /// <summary>The user's answer from the phone. False when the request no longer exists (expired or already answered).</summary>
+    public bool Answer(string id, bool approve) => _pending.TryGetValue(id, out var p) && p.Answer.TrySetResult(approve);
+}

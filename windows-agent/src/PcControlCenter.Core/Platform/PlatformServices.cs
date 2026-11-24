@@ -139,6 +139,27 @@ public interface INowPlayingService
     Task<bool> CommandAsync(string? appFilter, string command, string? value, CancellationToken ct);
 }
 
+/// <summary>A visible top-level window (what Alt+Tab shows).</summary>
+public sealed record WindowInfo(long Handle, int ProcessId, string ProcessName, string Title, bool Minimized, bool Maximized);
+
+public enum WindowCommand { Focus, Minimize, Maximize, Restore, Close }
+
+/// <summary>Top-level window management (user32 on Windows).</summary>
+public interface IWindowService
+{
+    bool IsSupported { get; }
+    /// <summary>Visible application windows, front-most first.</summary>
+    IReadOnlyList<WindowInfo> List();
+    bool Apply(long handle, WindowCommand command);
+}
+
+public sealed class UnsupportedWindows : IWindowService
+{
+    public bool IsSupported => false;
+    public IReadOnlyList<WindowInfo> List() => Array.Empty<WindowInfo>();
+    public bool Apply(long handle, WindowCommand command) => false;
+}
+
 /// <summary>Icon of an executable or shortcut as PNG (what Explorer and Task Manager show). Desktop build only.</summary>
 public interface IAppIconService
 {

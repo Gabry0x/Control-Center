@@ -6,6 +6,7 @@ using PcControlCenter.Plugins.Integrations.Git;
 using PcControlCenter.Plugins.Media;
 using PcControlCenter.Plugins.Power;
 using PcControlCenter.Plugins.Web;
+using PcControlCenter.Plugins.WindowManagement;
 
 namespace PcControlCenter.Plugins;
 
@@ -17,6 +18,9 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public ISonarApi? Sonar { get; init; }
     /// <summary>Executable icons for the phone (desktop build).</summary>
     public IAppIconService AppIcons { get; init; } = new UnsupportedAppIcons();
+    public IWindowService Windows { get; init; } = new UnsupportedWindows();
+    /// <summary>Web result lists for search_web; null = only open the results page.</summary>
+    public IWebSearch? WebSearch { get; init; } = new DuckDuckGoSearch();
 }
 
 public static class BuiltinPlugins
@@ -25,7 +29,8 @@ public static class BuiltinPlugins
     public static IReadOnlyList<IPlugin> Create(PlatformBundle p, string dataDirectory, LaunchTracker? tracker = null) => new IPlugin[]
     {
         new ApplicationsPlugin(p.Apps, tracker ?? new LaunchTracker(), p.AppIcons),
-        new WebPlugin(p.Shell),
+        new WebPlugin(p.Shell, p.Apps, p.WebSearch),
+        new WindowsPlugin(p.Windows),
         new FilesPlugin(p.Shell),
         new AudioPlugin(p.Audio, p.Mixer),
         new SonarPlugin(p.Mixer, p.Sonar),

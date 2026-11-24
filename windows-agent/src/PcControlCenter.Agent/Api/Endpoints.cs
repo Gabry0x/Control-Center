@@ -88,6 +88,9 @@ public static class Endpoints
         secured.MapGet("/audit", (IAuditLog audit, int? limit, ActionSource? source) => Results.Ok(audit.Recent(Math.Clamp(limit ?? 100, 1, 1000), source)));
         secured.MapGet("/devices", (DeviceRegistry d) => Results.Ok(d.List().Select(x => new { x.Id, x.Name, x.PairedAt, x.LastSeen })));
         secured.MapDelete("/devices/{id}", (string id, DeviceRegistry d) => d.Revoke(id) ? Results.Ok(new { revoked = id }) : Results.NotFound());
+
+        // ---- JARVIS (voice/text assistant running on this PC) -------------------------------
+        JarvisEndpoints.Map(secured);
     }
 
     private static IResult Guard<T>(Func<T> action)

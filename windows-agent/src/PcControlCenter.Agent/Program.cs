@@ -62,6 +62,20 @@ builder.Services.AddSingleton(platform.Hardware);
 builder.Services.AddSingleton(platform.SystemInfo);
 builder.Services.AddSingleton(platform.NowPlaying);
 builder.Services.AddSingleton(platform.Mixer);
+
+// JARVIS: LLM (FreeLLMAPI or any OpenAI-compatible endpoint) + the Action Engine as its tool runner.
+var jarvisSettings = new PcControlCenter.Agent.Services.JarvisSettingsStore(options.DataDirectory);
+builder.Services.AddSingleton(jarvisSettings);
+builder.Services.AddSingleton(new PcControlCenter.Core.Jarvis.JarvisMemory(Path.Combine(options.DataDirectory, "jarvis", "memory.json")));
+builder.Services.AddSingleton<PcControlCenter.Agent.Services.JarvisConfirmations>();
+builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.ILlmClient>(new PcControlCenter.Core.Jarvis.OpenAiCompatibleClient(jarvisSettings.Llm));
+builder.Services.AddSingleton(sp =>
+{
+    sp.GetRequiredService<PluginManager>(); // make sure every module's actions are registered before the tools are listed
+    return new PcControlCenter.Core.Jarvis.JarvisAssistant(sp.GetRequiredService<ActionEngine>(), sp.GetRequiredService<PcControlCenter.Core.Jarvis.ILlmClient>(),
+        sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisMemory>(), sp.GetRequiredService<PcControlCenter.Agent.Services.JarvisConfirmations>(),
+        () => options.AgentName);
+});
 builder.Services.AddHostedService<AutoCommitService>();
 builder.Services.AddHostedService<DiscoveryResponder>();
 #if WINDOWS_DESKTOP
