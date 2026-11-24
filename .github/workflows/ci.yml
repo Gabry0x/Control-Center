@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
+    tags-ignore: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -63,6 +64,34 @@ jobs:
             android/app/build/outputs/apk/debug/*.apk
             android/app/build/reports/lint-results-debug.html
             android/core/build/reports/tests/
+
+  # Every successful push to main updates the "latest" pre-release with the freshly built APK and agent,
+  # so the newest build can always be downloaded. Versioned releases come from v* tags (release.yml).
+  publish-latest:
+    name: Publish latest build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [windows-agent, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Package
+        run: |
+          mkdir -p out
+          cp artifacts/android/app/build/outputs/apk/debug/*.apk "out/PcControlCenter-latest-debug.apk"
+          (cd artifacts/windows-agent && zip -qr ../../out/PcControlCenter-Agent-latest-win-x64.zip .)
+          ls -la out
+      - name: Replace "latest" pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest out/* --prerelease --target "$GITHUB_SHA" --title "Latest build (${GITHUB_SHA::7})" \
+            --notes "Automatic build of main at ${GITHUB_SHA}. Debug-signed APK and self-contained Windows agent. For stable versions use the v* releases."
 
   dependency-review:
     name: Dependency review
