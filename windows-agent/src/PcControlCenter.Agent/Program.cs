@@ -34,7 +34,7 @@ var securityStore = new SecuritySettingsStore(options.DataDirectory);
 var security = securityStore.Load();
 var platform = PlatformFactory.Create();
 #if WINDOWS_DESKTOP
-platform = platform with { NowPlaying = new PcControlCenter.Agent.Desktop.SmtcNowPlayingService() };
+platform = platform with { NowPlaying = new PcControlCenter.Agent.Desktop.SmtcNowPlayingService(), AppIcons = new PcControlCenter.Agent.Desktop.AppIconService() };
 #endif
 if (OperatingSystem.IsWindows())
     platform = platform with { Sonar = new PcControlCenter.Plugins.Audio.SonarHttpApi(PcControlCenter.Plugins.Audio.SonarHttpApi.DefaultCorePropsPath) };

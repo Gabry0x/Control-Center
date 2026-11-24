@@ -1,6 +1,6 @@
 namespace PcControlCenter.Plugins.Applications;
 
-public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker tracker) : BuiltinPlugin
+public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker tracker, IAppIconService? icons = null) : BuiltinPlugin
 {
     public const string PluginId = "com.pcc.applications";
     private readonly AppCatalog _catalog = new(apps);
@@ -122,6 +122,59 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
             }).ToArray();
             return ActionResult.Ok($"{procs.Count} processes running", new JsonArray(top));
         });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "application.icon", Title = "Application icon", Category = "applications", ReadOnly = true,
+            Description = "PNG icon of an application (a running process or an installed app), to show it in the phone app.",
+            RequiredPermissions = new[] { P.ProcessRead },
+            Parameters = new[]
+            {
+                Builtin.Str("application", "Application or process name", maxLength: 120),
+                new ParameterSpec { Name = "size", Kind = ParameterKind.Integer, Min = 16, Max = 256, Default = 96 },
+            },
+        }, ctx =>
+        {
+            if (icons is not { IsSupported: true }) return ActionResult.Fail("Application icons need the Windows desktop agent");
+            var name = ctx.RequireString("application");
+            var png = IconCandidates(name, ctx.PluginConfiguration).Select(p => icons.GetPng(p, ctx.GetInt("size") ?? 96)).FirstOrDefault(b => b is not null);
+            // Only the image is returned, never the file path.
+            return png is null ? ActionResult.Fail($"No icon found for '{name}'") : ActionResult.Ok(name, new JsonObject { ["png"] = Convert.ToBase64String(png) });
+        });
+    }
+
+    /// <summary>
+    /// Files whose icon represents <paramref name="name"/>, best first: the executable of a running process with that
+    /// name, then the catalog/alias target, then matching Start-menu shortcuts.
+    /// </summary>
+    internal IEnumerable<string> IconCandidates(string name, JsonObject config)
+    {
+        var processName = Path.GetFileNameWithoutExtension(name.Trim());
+        var entry = _catalog.Resolve(name, config);
+        foreach (var p in new[] { processName, entry?.ProcessName }.Where(n => !string.IsNullOrEmpty(n)).Distinct(StringComparer.OrdinalIgnoreCase))
+            if (RunningExecutable(p!) is { } exe) yield return exe;
+        foreach (var e in new[] { entry }.Concat(_catalog.Search(name, config, 5)))
+        {
+            if (e is null) continue;
+            var target = Environment.ExpandEnvironmentVariables(e.Target);
+            if (Path.IsPathRooted(target) && File.Exists(target)) yield return target;
+        }
+    }
+
+    private static string? RunningExecutable(string processName)
+    {
+        System.Diagnostics.Process[] procs;
+        try { procs = System.Diagnostics.Process.GetProcessesByName(processName); } catch (InvalidOperationException) { return null; }
+        try
+        {
+            foreach (var p in procs)
+            {
+                try { if (p.MainModule?.FileName is { Length: > 0 } f) return f; }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException) { } // elevated or exited
+            }
+            return null;
+        }
+        finally { foreach (var p in procs) p.Dispose(); }
     }
 
     private static readonly HashSet<string> Protected = new(StringComparer.OrdinalIgnoreCase)

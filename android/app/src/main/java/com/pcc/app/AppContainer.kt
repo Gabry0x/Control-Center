@@ -50,6 +50,8 @@ class AppContainer(context: Context) {
     val diagnostics = DiagnosticsLog(dir)
     /** Section the Sections tab should open next (set by Home shortcuts, consumed by the workspace screen). */
     val sectionRequest = MutableStateFlow<String?>(null)
+    /** Spotify Web API login (volume of the Spotify app itself, seek). */
+    val spotify = com.pcc.app.data.SpotifyAccount(secrets, settings, OkHttpTransport(AgentHttp.public))
     val events = EventsClient(scope)
 
     private val _pending = MutableStateFlow<PendingConfirmation?>(null)
@@ -75,6 +77,8 @@ class AppContainer(context: Context) {
     }
 
     val engine = ActionEngine(remote, confirmer, log = diagnostics)
+    /** Application icons fetched from the PC (Applicazioni attive, Spotify). */
+    val appIcons = com.pcc.app.ui.components.AppIconCache(engine, scope)
     val localHandlers = LocalHandlers(workspace, { engine })
 
     val assistant = AiAssistant(engine, {
@@ -97,6 +101,7 @@ class AppContainer(context: Context) {
     }
 
     fun connect() {
+        appIcons.clear() // icons belong to the PC we were connected to
         val pc = settings.current.activePc ?: run { client = null; events.disconnect(); return }
         val token = secrets.get(SecretStore.agentToken(pc.agentId)) ?: run { diagnostics.info("connection", "No token for ${pc.name}"); return }
         client = AgentClient(OkHttpTransport(AgentHttp.client(pc.certificateSha256)), "https://${pc.host}:${pc.port}") { token }

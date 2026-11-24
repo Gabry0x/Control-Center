@@ -4,6 +4,16 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-24
+### Added
+- Collegamento a Spotify (Web API, login PKCE): il cursore del volume è quello dell'app Spotify e lo spostamento nel brano funziona sempre. Senza collegamento resta il volume del mixer di Windows, indicato come tale.
+- Icone reali delle applicazioni estratte dal PC (azione `application.icon`): Applicazioni attive, intestazione Spotify, pulsanti delle Sezioni che aprono un'app.
+- Effetti neon: alone su anelli, grafici e cursori; bagliore e bordo viola→ciano sulle card Spotify e AI.
+
+### Changed
+- Cursori in stile neon: barra sottile viola→ciano per Spotify, fader verticali per il mixer Sonar.
+- Layout orizzontale e tablet: card piccole su righe di uguale altezza (CPU, RAM, GPU e Disco su una riga), griglia a incastro su 2 colonne, barra di navigazione laterale, più colonne nelle Sezioni.
+
 ## [1.2.0] - 2026-11-24
 ### Added
 - Widget SteelSeries Sonar: volume e mute di Master, Gioco, Chat, Media, Aux e Microfono, preset EQ di Gioco e Mic (API locale di SteelSeries GG; senza GG si usano i dispositivi Windows di Sonar).

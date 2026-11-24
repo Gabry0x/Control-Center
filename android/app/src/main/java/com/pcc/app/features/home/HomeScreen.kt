@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
@@ -49,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pcc.app.LocalContainer
 import com.pcc.app.data.AppSettings
 import com.pcc.app.data.WidgetSize
+import com.pcc.app.ui.components.LocalFillRowHeight
 import com.pcc.app.net.ConnectionState
 import com.pcc.app.ui.components.GlassCard
 import com.pcc.app.ui.components.StatusDot
@@ -65,8 +69,18 @@ internal fun JsonElement?.at(vararg path: String): JsonElement? = path.fold(this
 internal fun JsonElement?.num(): Double? = (this as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
 internal fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.contentOrNull
 
-/** Column span of a widget: SMALL = one cell, LARGE = the whole row (half the row on wide screens). */
-private fun widgetSpan(size: WidgetSize, columns: Int) = if (size == WidgetSize.SMALL) 1 else if (columns >= 4) columns / 2 else columns
+/** Equal cells, equal heights: each card stretches to the tallest one in the row; missing cells stay empty. */
+@Composable
+private fun SmallRow(row: HomeBlock.SmallRow, widget: @Composable (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(Tokens.gap)) {
+        row.widgets.forEach { w ->
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                CompositionLocalProvider(LocalFillRowHeight provides true) { widget(w) }
+            }
+        }
+        repeat(row.slots - row.widgets.size) { Spacer(Modifier.weight(1f)) }
+    }
+}
 
 @Composable
 fun HomeScreen(onOpenAi: () -> Unit, onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit) {
@@ -77,25 +91,34 @@ fun HomeScreen(onOpenAi: () -> Unit, onPair: () -> Unit, onSettings: () -> Unit,
     val pc = settings.activePc
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columns = when { maxWidth >= 840.dp -> 4; maxWidth >= 600.dp -> 3; else -> 2 }
-        LazyVerticalGrid(
-            GridCells.Fixed(columns), Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = Tokens.pad, end = Tokens.pad, top = 8.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(Tokens.gap), verticalArrangement = Arrangement.spacedBy(Tokens.gap),
+        val layout = HomeLayout.forWidth(maxWidth)
+        val blocks = remember(settings.homeWidgets, settings.widgetSizes, layout) { homeBlocks(settings.homeWidgets, settings::sizeOf, layout) }
+        val widget: @Composable (String) -> Unit = { w -> HomeWidget(w, settings.sizeOf(w), settings, onOpenAi, onOpenSection, onOpenMacros) }
+        // Masonry: rows of small cards span the full width; larger cards fill the lanes without leaving holes.
+        LazyVerticalStaggeredGrid(
+            StaggeredGridCells.Fixed(layout.lanes), Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = Tokens.pad, end = Tokens.pad, top = Tokens.space8, bottom = Tokens.space24),
+            horizontalArrangement = Arrangement.spacedBy(Tokens.gap), verticalItemSpacing = Tokens.gap,
         ) {
-            item(key = "header", span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "header", span = StaggeredGridItemSpan.FullLine) {
                 HomeHeader(pc?.name, if (pc == null) null else state, onEdit = { editing = true }, onSettings = onSettings)
             }
             when {
-                pc == null -> item(key = "pair", span = { GridItemSpan(maxLineSpan) }) { PairCard(onPair) }
-                state != ConnectionState.CONNECTED -> item(key = "conn", span = { GridItemSpan(maxLineSpan) }) {
+                pc == null -> item(key = "pair", span = StaggeredGridItemSpan.FullLine) { PairCard(onPair) }
+                state != ConnectionState.CONNECTED -> item(key = "conn", span = StaggeredGridItemSpan.FullLine) {
                     ConnectionBanner(state, c.events.lastError, onRetry = { c.connect() }, onPair = onPair)
                 }
             }
-            items(settings.homeWidgets, key = { it }, span = { w -> GridItemSpan(widgetSpan(settings.sizeOf(w), maxLineSpan)) }) { w ->
-                Box(Modifier.animateItem()) { HomeWidget(w, settings.sizeOf(w), settings, onOpenAi, onOpenSection, onOpenMacros) }
+            items(blocks, key = { it.key },
+                span = { if (it is HomeBlock.SmallRow) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane }) { block ->
+                Box(Modifier.animateItem()) {
+                    when (block) {
+                        is HomeBlock.Card -> widget(block.widget)
+                        is HomeBlock.SmallRow -> SmallRow(block, widget)
+                    }
+                }
             }
-            if (settings.homeWidgets.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+            if (settings.homeWidgets.isEmpty()) item(key = "empty", span = StaggeredGridItemSpan.FullLine) {
                 GlassCard {
                     Text("La dashboard è vuota", style = MaterialTheme.typography.titleMedium)
                     Text("Aggiungi i widget per vedere il PC a colpo d'occhio.", color = MaterialTheme.colorScheme.onSurfaceVariant)

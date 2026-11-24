@@ -15,6 +15,8 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public INowPlayingService NowPlaying { get; init; } = new UnsupportedNowPlaying();
     /// <summary>SteelSeries Sonar local API; null = only the Windows-device fallback.</summary>
     public ISonarApi? Sonar { get; init; }
+    /// <summary>Executable icons for the phone (desktop build).</summary>
+    public IAppIconService AppIcons { get; init; } = new UnsupportedAppIcons();
 }
 
 public static class BuiltinPlugins
@@ -22,7 +24,7 @@ public static class BuiltinPlugins
     /// <param name="dataDirectory">Where plugins that keep their own data (equalizer presets) store it.</param>
     public static IReadOnlyList<IPlugin> Create(PlatformBundle p, string dataDirectory, LaunchTracker? tracker = null) => new IPlugin[]
     {
-        new ApplicationsPlugin(p.Apps, tracker ?? new LaunchTracker()),
+        new ApplicationsPlugin(p.Apps, tracker ?? new LaunchTracker(), p.AppIcons),
         new WebPlugin(p.Shell),
         new FilesPlugin(p.Shell),
         new AudioPlugin(p.Audio, p.Mixer),

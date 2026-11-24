@@ -116,6 +116,8 @@ fun SettingsScreen(onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> U
                 onValueChangeFinished = { c.connect() })
         }
 
+        SpotifySettingsCard()
+
         PccCard {
             SectionTitle("AI assistant")
             FlowRow { ProviderType.entries.forEach { p ->

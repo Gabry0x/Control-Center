@@ -139,6 +139,20 @@ public interface INowPlayingService
     Task<bool> CommandAsync(string? appFilter, string command, string? value, CancellationToken ct);
 }
 
+/// <summary>Icon of an executable or shortcut as PNG (what Explorer and Task Manager show). Desktop build only.</summary>
+public interface IAppIconService
+{
+    bool IsSupported { get; }
+    /// <summary>PNG of the icon of <paramref name="path"/> (exe, dll or .lnk), about <paramref name="size"/> px, or null.</summary>
+    byte[]? GetPng(string path, int size);
+}
+
+public sealed class UnsupportedAppIcons : IAppIconService
+{
+    public bool IsSupported => false;
+    public byte[]? GetPng(string path, int size) => null;
+}
+
 public sealed class UnsupportedNowPlaying : INowPlayingService
 {
     public bool IsSupported => false;

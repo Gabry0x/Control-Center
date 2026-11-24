@@ -8,6 +8,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -153,9 +154,13 @@ private fun ButtonGrid(section: Section, editMode: Boolean, onEditButton: (Strin
         }
     }
 
-    LazyVerticalGrid(GridCells.Fixed(section.columns), state = gridState, modifier = Modifier.fillMaxSize().padding(Tokens.pad),
+    // In landscape / on tablets the section gets more columns (a multiple of its own), so buttons keep a
+    // sensible width instead of stretching; spans keep their proportions.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val columns = section.columns * ((maxWidth - Tokens.pad * 2) / (180.dp * section.columns)).toInt().coerceIn(1, 3)
+    LazyVerticalGrid(GridCells.Fixed(columns), state = gridState, modifier = Modifier.fillMaxSize().padding(Tokens.pad),
         horizontalArrangement = Arrangement.spacedBy(Tokens.gap), verticalArrangement = Arrangement.spacedBy(Tokens.gap)) {
-        items(order, key = { it.id }, span = { GridItemSpan(it.size.width.coerceAtMost(section.columns)) }) { b ->
+        items(order, key = { it.id }, span = { GridItemSpan(it.size.width.coerceAtMost(columns)) }) { b ->
             val dragging = dragKey == b.id
             val dragModifier = if (!editMode) Modifier else Modifier.pointerInput(b.id) {
                 detectDragGesturesAfterLongPress(
@@ -193,9 +198,10 @@ private fun ButtonGrid(section: Section, editMode: Boolean, onEditButton: (Strin
                 onClick = { if (editMode) menuFor = b else press(b) },
                 onLongClick = { if (!editMode) menuFor = b })
         }
-        item(span = { GridItemSpan(section.columns) }) {
-            TextButton(onClick = { onEditButton(section.id, null) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Filled.Add, null); Text(" Add button") }
+        item(span = { GridItemSpan(columns) }) {
+            TextButton(onClick = { onEditButton(section.id, null) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Filled.Add, null); Text(" Aggiungi pulsante") }
         }
+    }
     }
 
     menuFor?.let { b ->
@@ -224,7 +230,10 @@ fun DashboardTile(b: DashboardButton, running: Boolean, editMode: Boolean, modif
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(34.dp).background(color, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                // Buttons that open an app show that app's real icon (from the PC) instead of a generic glyph.
+                val app = if (b.action.type == "application.launch") (b.action.parameters["application"] as? kotlinx.serialization.json.JsonPrimitive)?.content else null
+                if (app != null && !running) Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { com.pcc.app.ui.components.AppIcon(app, 30.dp, color) }
+                else Box(Modifier.size(34.dp).background(color, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                     if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = com.pcc.app.ui.theme.readableOn(color))
                     else Icon(IconRegistry.get(b.icon), null, tint = com.pcc.app.ui.theme.readableOn(color), modifier = Modifier.size(20.dp))
                 }

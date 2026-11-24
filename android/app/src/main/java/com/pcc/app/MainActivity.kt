@@ -7,6 +7,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -84,6 +93,7 @@ private val tabs = listOf(
 
 class MainActivity : ComponentActivity() {
     private val pairingLink = mutableStateOf<Uri?>(null)
+    private val spotifyCallback = mutableStateOf<Uri?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,7 +105,7 @@ class MainActivity : ComponentActivity() {
             PccTheme(settings.theme, settings.accent) {
                 val snackbar = remember { SnackbarHostState() }
                 CompositionLocalProvider(LocalContainer provides container, LocalSnackbar provides snackbar) {
-                    Root(snackbar, pairingLink.value) { pairingLink.value = null }
+                    Root(snackbar, pairingLink.value, { pairingLink.value = null }, spotifyCallback.value) { spotifyCallback.value = null }
                 }
             }
         }
@@ -104,7 +114,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 
     private fun handle(intent: Intent?) {
-        intent?.data?.takeIf { it.scheme == "pcc" && it.host == "pair" }?.let { pairingLink.value = it }
+        val data = intent?.data?.takeIf { it.scheme == "pcc" } ?: return
+        when (data.host) { "pair" -> pairingLink.value = data; "spotify-callback" -> spotifyCallback.value = data }
     }
 
     override fun onStop() {
@@ -115,20 +126,51 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandled: () -> Unit) {
+private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandled: () -> Unit, spotifyCallback: Uri?, onSpotifyHandled: () -> Unit) {
     val nav = rememberNavController()
     val container = LocalContainer.current
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
+    // Return from the Spotify login page: finish the PKCE exchange and report the outcome.
+    // Runs in the app scope: clearing the callback recomposes and would cancel a LaunchedEffect mid-exchange.
+    LaunchedEffect(spotifyCallback) {
+        val uri = spotifyCallback ?: return@LaunchedEffect
+        onSpotifyHandled()
+        container.scope.launch {
+            val message = runCatching { container.spotify.completeLogin(uri.getQueryParameter("code"), uri.getQueryParameter("state"), uri.getQueryParameter("error")) }
+                .fold({ "✓ Spotify collegato" }, { "✗ " + (it.message ?: "Collegamento a Spotify non riuscito") })
+            snackbar.showSnackbar(message)
+        }
+    }
     LaunchedEffect(pairingLink) {
         if (pairingLink != null) { nav.navigate("pair?link=" + Uri.encode(pairingLink.toString())); onPairingHandled() }
     }
 
     fun openTab(route: String) = nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
 
+    // Landscape phones and tablets: the tabs become a side rail so the content keeps its height.
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
+    val showTabs = tabs.any { it.route == route }
     Box(Modifier.fillMaxSize()) {
     AppBackdrop()
+    Row(Modifier.fillMaxSize()) {
+    if (wide && showTabs) NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f)) {
+        Spacer(Modifier.weight(1f))
+        tabs.forEach { tab ->
+            NavigationRailItem(
+                selected = route == tab.route, label = { Text(tab.label) }, icon = { Icon(tab.icon, tab.label) },
+                onClick = { openTab(tab.route) },
+                colors = NavigationRailItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                ),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+    }
     Scaffold(
+        modifier = Modifier.weight(1f),
+        contentWindowInsets = if (wide && showTabs) ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Vertical + WindowInsetsSides.End) else ScaffoldDefaults.contentWindowInsets,
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         snackbarHost = {
@@ -138,7 +180,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             }
         },
         bottomBar = {
-            if (tabs.any { it.route == route }) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f), tonalElevation = 0.dp) {
+            if (!wide && showTabs) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f), tonalElevation = 0.dp) {
                 tabs.forEach { tab ->
                     NavigationBarItem(
                         selected = route == tab.route, label = { Text(tab.label) }, icon = { Icon(tab.icon, tab.label) },
@@ -175,6 +217,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             composable("diagnostics") { DiagnosticsScreen { nav.popBackStack() } }
             composable("git") { GitScreen { nav.popBackStack() } }
         }
+    }
     }
     }
     ConfirmationDialog()

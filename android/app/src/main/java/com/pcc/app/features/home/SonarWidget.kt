@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -58,6 +59,7 @@ import com.pcc.app.ui.components.CardHeader
 import com.pcc.app.ui.components.GlassCard
 import com.pcc.app.ui.components.IconBadge
 import com.pcc.app.ui.components.SkeletonLine
+import com.pcc.app.ui.components.NeonFader
 import com.pcc.app.ui.theme.Tokens
 import com.pcc.core.model.Actions
 import kotlinx.coroutines.launch
@@ -125,12 +127,15 @@ internal fun SonarWidget(large: Boolean) {
             s == null -> repeat(3) { SkeletonLine(Modifier.fillMaxWidth(0.85f).padding(vertical = 10.dp)) }
             else -> {
                 val shown = if (large) sonarChannels else sonarChannels.filter { it.id in setOf("master", "gaming", "chat") }
-                shown.forEach { ch ->
-                    val st = s.channels[ch.id]
-                    if (st == null || st.unavailable || st.volume == null) return@forEach
-                    ChannelRow(ch, st.volume, st.muted,
-                        onVolume = { v -> exec("sonar.set_volume", "Sonar ${ch.label}", "channel" to ch.id, "level" to v) },
-                        onMute = { exec("sonar.mute", "Sonar ${ch.label}", "channel" to ch.id, "mute" to !st.muted) })
+                // Mixer faders side by side, like the reference equalizer.
+                Row(Modifier.fillMaxWidth().height(if (large) 210.dp else 180.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    shown.forEach { ch ->
+                        val st = s.channels[ch.id]
+                        if (st == null || st.unavailable || st.volume == null) return@forEach
+                        ChannelFader(ch, st.volume, st.muted,
+                            onVolume = { v -> exec("sonar.set_volume", "Sonar ${ch.label}", "channel" to ch.id, "level" to v) },
+                            onMute = { exec("sonar.mute", "Sonar ${ch.label}", "channel" to ch.id, "mute" to !st.muted) })
+                    }
                 }
                 if (s.source == "sonar") {
                     Spacer(Modifier.height(8.dp))
@@ -145,22 +150,23 @@ internal fun SonarWidget(large: Boolean) {
 }
 
 @Composable
-private fun ChannelRow(ch: SonarChannel, volume: Int, muted: Boolean, onVolume: (Int) -> Unit, onMute: () -> Unit) {
+/** One mixer channel: value on top, vertical neon fader, channel icon and name, mute toggle at the bottom. */
+private fun ChannelFader(ch: SonarChannel, volume: Int, muted: Boolean, onVolume: (Int) -> Unit, onMute: () -> Unit) {
     var local by remember(volume) { mutableStateOf<Float?>(null) }
     val value = local ?: (volume / 100f)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconBadge(ch.icon, if (muted) Tokens.muted else ch.color, size = 28.dp)
-        Spacer(Modifier.width(8.dp))
-        Text(ch.label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(72.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Slider(
+    val color = if (muted) Tokens.muted else ch.color
+    Column(Modifier.fillMaxHeight().width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("${(value * 100).roundToInt()}", style = MaterialTheme.typography.labelMedium,
+            color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+        NeonFader(
             value = value, onValueChange = { local = it }, onValueChangeFinished = { local?.let { onVolume((it * 100).roundToInt()) } },
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = if (muted) Tokens.muted else ch.color, inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant),
-            modifier = Modifier.weight(1f).height(32.dp).semantics { contentDescription = "Volume ${ch.label}" },
+            label = "Volume ${ch.label}", color = ch.color, muted = muted, modifier = Modifier.weight(1f),
         )
-        Text("${(value * 100).roundToInt()}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(30.dp).padding(start = 4.dp))
-        IconButton(onClick = onMute, modifier = Modifier.size(36.dp)) {
+        Icon(ch.icon, null, tint = color, modifier = Modifier.size(18.dp))
+        Text(ch.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        IconButton(onClick = onMute, modifier = Modifier.size(32.dp)) {
             val icon = if (ch.id == "microphone") (if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic) else (if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp)
-            Icon(icon, if (muted) "Riattiva ${ch.label}" else "Silenzia ${ch.label}", tint = if (muted) Tokens.danger else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+            Icon(icon, if (muted) "Riattiva ${ch.label}" else "Silenzia ${ch.label}", tint = if (muted) Tokens.danger else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
     }
 }

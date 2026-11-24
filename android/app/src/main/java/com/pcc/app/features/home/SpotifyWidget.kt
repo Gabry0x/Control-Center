@@ -81,8 +81,11 @@ import com.pcc.app.LocalSnackbar
 import com.pcc.app.net.ConnectionState
 import com.pcc.app.net.MediaFeed
 import com.pcc.app.ui.components.CardHeader
+import com.pcc.app.ui.components.AppIcon
 import com.pcc.app.ui.components.GlassCard
 import com.pcc.app.ui.components.SkeletonLine
+import com.pcc.app.ui.components.NeonProgress
+import com.pcc.app.ui.components.NeonSlider
 import com.pcc.app.ui.theme.Tokens
 import com.pcc.core.media.NowPlaying
 import com.pcc.core.model.ActionDefinition
@@ -90,6 +93,7 @@ import com.pcc.core.model.Actions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.withContext
 
 /**
@@ -113,8 +117,29 @@ fun SpotifyWidget(large: Boolean) {
     }
     val openSpotify = { send(Actions.launch("spotify", "Apri Spotify")) }
 
-    GlassCard(tint = Tokens.violet, contentPadding = PaddingValues(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
-        CardHeader("Spotify", Icons.Rounded.MusicNote, Tokens.violet) {
+    // With the Spotify account linked, volume and seek go through the Web API: that is Spotify's own slider,
+    // the one shown in the desktop app. Polled every 3 s, only while the app is visible and something plays.
+    val webLinked by c.spotify.connected.collectAsStateWithLifecycle()
+    var webVolume by remember { mutableStateOf<Int?>(null) }
+    var webError by remember { mutableStateOf<String?>(null) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val active = feed is MediaFeed.Active
+    LaunchedEffect(webLinked, active) {
+        if (!webLinked || !active) { webVolume = null; return@LaunchedEffect }
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) {
+                runCatching { c.spotify.api.playback() }
+                    .onSuccess { p -> webVolume = p?.volumePercent?.takeIf { p.supportsVolume }; webError = null }
+                    .onFailure { webError = it.message }
+                delay(if (webError == null) 3000 else 10_000)
+            }
+        }
+    }
+    fun web(block: suspend () -> Unit) = scope.launch { runCatching { block() }.onFailure { snackbar.showSnackbar(it.message ?: "Spotify non ha risposto") } }
+
+    GlassCard(tint = Tokens.violet, glow = Tokens.violet, neonBorder = true, contentPadding = PaddingValues(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
+        // The real Spotify icon from the PC (falls back to the initial while it loads).
+        CardHeader("Spotify", leading = { AppIcon("spotify", 28.dp) }) {
             IconButton(onClick = openSpotify, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.AutoMirrored.Rounded.OpenInNew, "Apri Spotify sul PC", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -129,10 +154,18 @@ fun SpotifyWidget(large: Boolean) {
                         onNext = { send(Actions.of("spotify.next", "Brano successivo")) },
                         onShuffle = { val on = !(np.shuffle ?: false); send(Actions.of("spotify.set_shuffle", "Shuffle", "enabled" to on)) { it.copy(shuffle = on) } },
                         onRepeat = { val mode = NowPlaying.nextRepeat(np.repeat); send(Actions.of("spotify.set_repeat", "Repeat", "mode" to mode)) { it.copy(repeat = mode) } },
-                        onSeek = { s -> send(Actions.of("spotify.seek", "Seek", "positionSeconds" to s)) { it.copy(positionSeconds = s) } },
-                        onVolume = { v -> send(Actions.of("spotify.set_volume", "Volume Spotify", "level" to v)) { it.copy(volume = v) } },
+                        onSeek = { s ->
+                            if (webLinked) { c.events.patchMedia { it.copy(positionSeconds = s) }; web { c.spotify.api.seek((s * 1000).toLong()) } }
+                            else send(Actions.of("spotify.seek", "Seek", "positionSeconds" to s)) { it.copy(positionSeconds = s) }
+                        },
+                        onVolume = { v ->
+                            if (webLinked) { webVolume = v; web { c.spotify.api.setVolume(v) } }
+                            else send(Actions.of("spotify.set_volume", "Volume Spotify", "level" to v)) { it.copy(volume = v) }
+                        },
                     )
-                    if (large) ExpandedPlayer(np, controls) else CompactPlayer(np, controls)
+                    // Linked: Spotify's own volume (hidden until known) and seeking always available.
+                    val view = if (webLinked) np.copy(volume = webVolume, canSeek = np.durationSeconds != null) else np
+                    if (large) ExpandedPlayer(view, controls, mixerVolume = !webLinked) else CompactPlayer(view, controls, mixerVolume = !webLinked)
                 }
                 FeedKind.IDLE -> EmptyPlayer("Nessuna riproduzione", "Avvia Spotify sul PC per controllarlo da qui.", "Apri Spotify", openSpotify)
                 FeedKind.UNKNOWN -> WaitingPlayer(connection == ConnectionState.CONNECTED) {
@@ -159,7 +192,7 @@ private class PlayerControls(
 )
 
 @Composable
-private fun ExpandedPlayer(np: NowPlaying, controls: PlayerControls) {
+private fun ExpandedPlayer(np: NowPlaying, controls: PlayerControls, mixerVolume: Boolean) {
     Column(Modifier.padding(end = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Cover(np.cover, 104.dp)
@@ -186,12 +219,12 @@ private fun ExpandedPlayer(np: NowPlaying, controls: PlayerControls) {
             ToggleIcon(if (np.repeat == "track") Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, "Ripeti: ${np.repeat ?: "sconosciuto"}",
                 active = np.repeat == "list" || np.repeat == "track", enabled = np.repeat != null, onClick = controls.onRepeat)
         }
-        np.volume?.let { Spacer(Modifier.height(4.dp)); VolumeRow(it, controls.onVolume) }
+        np.volume?.let { Spacer(Modifier.height(4.dp)); VolumeRow(it, controls.onVolume, mixerVolume) }
     }
 }
 
 @Composable
-private fun CompactPlayer(np: NowPlaying, controls: PlayerControls) {
+private fun CompactPlayer(np: NowPlaying, controls: PlayerControls, mixerVolume: Boolean) {
     Column(Modifier.padding(end = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Cover(np.cover, 48.dp)
@@ -209,7 +242,7 @@ private fun CompactPlayer(np: NowPlaying, controls: PlayerControls) {
             PlayButton(np.isPlaying, 44.dp, controls.onToggle)
             IconButton(onClick = controls.onNext, modifier = Modifier.size(36.dp)) { Icon(Icons.Rounded.SkipNext, "Brano successivo") }
         }
-        np.volume?.let { VolumeRow(it, controls.onVolume) }
+        np.volume?.let { VolumeRow(it, controls.onVolume, mixerVolume) }
     }
 }
 
@@ -246,17 +279,12 @@ private fun Progress(np: NowPlaying, showTimes: Boolean, onSeek: (Double) -> Uni
     var dragging by remember(np.trackKey) { mutableStateOf<Float?>(null) }
     val fraction = dragging ?: np.progressAt(now)
     if (np.canSeek && duration != null && duration > 0) {
-        Slider(
+        NeonSlider(
             value = fraction, onValueChange = { dragging = it },
             onValueChangeFinished = { dragging?.let { onSeek(it * duration) }; dragging = null },
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Tokens.violet, inactiveTrackColor = track),
-            modifier = Modifier.fillMaxWidth().height(28.dp).semantics { contentDescription = "Posizione nel brano" },
+            label = "Posizione nel brano",
         )
-    } else Canvas(Modifier.fillMaxWidth().height(5.dp).semantics { contentDescription = "Avanzamento ${(fraction * 100).toInt()}%" }) {
-        val r = CornerRadius(size.height / 2)
-        drawRoundRect(track, cornerRadius = r)
-        if (fraction > 0f) drawRoundRect(Brush.horizontalGradient(listOf(Tokens.violet, Tokens.cyan)), size = Size(size.width * fraction, size.height), cornerRadius = r)
-    }
+    } else NeonProgress(fraction, Modifier.semantics { contentDescription = "Avanzamento ${(fraction * 100).toInt()}%" })
     if (showTimes) {
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth()) {
@@ -269,20 +297,21 @@ private fun Progress(np: NowPlaying, showTimes: Boolean, onSeek: (Double) -> Uni
 
 /** Spotify's own volume (Windows mixer). Sent when the finger is lifted, not on every step. */
 @Composable
-private fun VolumeRow(volume: Int, onChange: (Int) -> Unit) {
+private fun VolumeRow(volume: Int, onChange: (Int) -> Unit, mixer: Boolean) {
     var local by remember(volume) { mutableStateOf<Float?>(null) }
     val value = local ?: (volume / 100f)
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(when { value <= 0f -> Icons.AutoMirrored.Rounded.VolumeOff; value < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown; else -> Icons.AutoMirrored.Rounded.VolumeUp },
             null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-        Slider(
+        NeonSlider(
             value = value, onValueChange = { local = it },
             onValueChangeFinished = { local?.let { onChange((it * 100).roundToInt()) } },
-            colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Tokens.violet, inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant),
-            modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 8.dp).semantics { contentDescription = "Volume Spotify" },
+            label = "Volume Spotify", modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
         Text("${(value * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(40.dp))
     }
+    if (mixer) Text("Volume di Spotify nel mixer di Windows. Collega Spotify nelle Impostazioni per usare quello dell'app.",
+        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Album art, decoded off the main thread and only when the cover changes. */

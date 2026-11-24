@@ -32,6 +32,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="pcc" android:host="pair" />
+                <!-- Return from the Spotify login (Authorization Code + PKCE) -->
+                <data android:scheme="pcc" android:host="spotify-callback" />
             </intent-filter>
         </activity>
     </application>

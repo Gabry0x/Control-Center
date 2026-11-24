@@ -49,6 +49,8 @@ data class AppSettings(
     val widgetSizes: Map<String, WidgetSize> = emptyMap(),
     val showSparklines: Boolean = true,
     val showTemperatures: Boolean = true,
+    /** Client ID of the user's own Spotify developer app (not a secret: PKCE needs no client secret). */
+    val spotifyClientId: String? = null,
     /** Settings layout version, for one-time migrations in [SettingsStore.load]. Files written before it existed read as 0. */
     val uiVersion: Int = 0,
 ) {

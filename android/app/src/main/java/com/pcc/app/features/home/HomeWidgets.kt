@@ -68,6 +68,7 @@ import com.pcc.app.LocalContainer
 import com.pcc.app.LocalSnackbar
 import com.pcc.app.net.ConnectionState
 import com.pcc.app.ui.components.CardHeader
+import com.pcc.app.ui.components.AppIcon
 import com.pcc.app.ui.components.GlassCard
 import com.pcc.app.ui.components.IconBadge
 import com.pcc.app.ui.components.KeyValue
@@ -143,7 +144,7 @@ internal fun shortHardwareName(name: String?): String? = name
 private fun MetricCard(title: String, icon: ImageVector, color: Color, value: Double?, unit: String, max: Double, detail: String?, note: String?, large: Boolean,
                        series: List<Float>?, sparkMax: Float?, model: String? = null) {
     val shown = value?.let { if (unit == "%" || unit == "°C" || it >= 100) "%.0f".format(it) else "%.1f".format(it) } ?: "n/a"
-    GlassCard(Modifier.semantics(mergeDescendants = true) {}) {
+    GlassCard(Modifier.semantics(mergeDescendants = true) {}, glow = if (value != null) color else null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -265,7 +266,7 @@ internal fun ActiveAppsWidget(large: Boolean) {
             else -> rows.forEach { p ->
                 val name = p.at("name").str() ?: "?"
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AppAvatar(name)
+                    AppIcon(name, 28.dp, avatarColors[(name.lowercase().hashCode() and 0x7fffffff) % avatarColors.size])
                     Spacer(Modifier.width(10.dp))
                     Text(name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("%.0f MB".format(p.at("memoryMB").num() ?: 0.0), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -420,7 +421,7 @@ private fun EqBands(gains: List<Double>, enabled: Boolean, height: Int) {
 /** Compact assistant entry, as in the reference design: sparkle, title, prompt, chevron. Opens the AI screen. */
 @Composable
 internal fun AiWidget(onOpenAi: () -> Unit) {
-    GlassCard(tint = Tokens.violet, onClick = onOpenAi, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Tokens.pad, vertical = 14.dp)) {
+    GlassCard(tint = Tokens.violet, onClick = onOpenAi, glow = Tokens.violet, neonBorder = true, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Tokens.pad, vertical = 14.dp)) {
         Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Tokens.violet, Tokens.cyan))), contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(22.dp))
