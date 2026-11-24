@@ -86,6 +86,14 @@ public class JarvisAssistantTests
     }
 
     [Fact]
+    public void Voice_wake_is_published_to_connected_clients()
+    {
+        var (jarvis, _, _, _, events) = Make();
+        jarvis.NotifyVoiceWake();
+        Assert.Equal("voice_wake", Assert.Single(events).Type);
+    }
+
+    [Fact]
     public async Task Requests_are_executed_with_real_tools_then_answered()
     {
         var (jarvis, llm, host, _, events) = Make();

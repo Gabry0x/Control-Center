@@ -15,7 +15,7 @@ public static partial class VoiceCommands
     /// <summary>Phrases given to the local recognizer (it-IT grammar). The English wake phrase is kept as requested.</summary>
     public static readonly IReadOnlyDictionary<string, VoiceCommand> Phrases = new Dictionary<string, VoiceCommand>
     {
-        ["jarvis wake up"] = VoiceCommand.Wake, ["jarvis svegliati"] = VoiceCommand.Wake, ["ehi jarvis"] = VoiceCommand.Wake, ["hey jarvis"] = VoiceCommand.Wake,
+        ["jarvis wake up"] = VoiceCommand.Wake, ["jarvis svegliati"] = VoiceCommand.Wake, ["jarvis sveglia"] = VoiceCommand.Wake, ["ehi jarvis"] = VoiceCommand.Wake, ["hey jarvis"] = VoiceCommand.Wake,
         ["jarvis stop"] = VoiceCommand.Stop, ["jarvis fermati"] = VoiceCommand.Stop, ["jarvis basta"] = VoiceCommand.Stop,
         ["jarvis torna in standby"] = VoiceCommand.Standby, ["jarvis standby"] = VoiceCommand.Standby, ["jarvis vai in standby"] = VoiceCommand.Standby,
     };

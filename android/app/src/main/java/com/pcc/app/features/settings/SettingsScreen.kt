@@ -1,8 +1,15 @@
 package com.pcc.app.features.settings
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -24,6 +31,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,10 +43,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.pcc.app.LocalContainer
 import com.pcc.app.LocalSnackbar
 import com.pcc.app.data.SecretStore
 import com.pcc.app.data.ThemeMode
+import com.pcc.app.features.jarvis.JarvisWakeService
+import com.pcc.app.net.ConnectionState
 import com.pcc.app.ui.components.ColorPicker
 import com.pcc.app.ui.components.KeyValue
 import com.pcc.app.ui.components.PccCard
@@ -117,6 +130,8 @@ fun SettingsScreen(onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> U
         }
 
         SpotifySettingsCard()
+
+        JarvisWakeSettings()
 
         PccCard {
             SectionTitle("AI assistant")
@@ -229,6 +244,70 @@ fun SettingsScreen(onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> U
         text = { Text("Restores the default sections. A backup of the current workspace is kept.") },
         confirmButton = { TextButton(onClick = { scope.launch { c.workspaceStore.backup(c.workspace.current); c.workspace.replaceAll(DefaultWorkspace.create()) }; resetting = false }) { Text("Reset", color = Tokens.danger) } },
         dismissButton = { TextButton(onClick = { resetting = false }) { Text("Cancel") } })
+}
+
+@Composable
+private fun JarvisWakeSettings() {
+    val context = LocalContext.current
+    val container = LocalContainer.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalSnackbar.current
+    val running by JarvisWakeService.running.collectAsStateWithLifecycle()
+    val serviceError by JarvisWakeService.error.collectAsStateWithLifecycle()
+    val connection by container.connectionState.collectAsStateWithLifecycle()
+    var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var notificationsAllowed by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
+    val overlaySettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        overlayAllowed = Settings.canDrawOverlays(context)
+    }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                overlayAllowed = Settings.canDrawOverlays(context)
+                notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    PccCard {
+        SectionTitle("Apertura automatica JARVIS")
+        Text("Quando il PC riconosce la frase, prova ad aprire la chat anche in background. Richiede una notifica permanente e il permesso di apparire sopra le altre app.",
+            style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
+        Text("Con il tablet bloccato potrebbe essere necessario sbloccarlo o toccare la notifica. La connessione può essere interrotta dal risparmio energetico.",
+            style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
+        if (running) Text(if (connection == ConnectionState.CONNECTED) "PC connesso" else "PC non connesso: l'apertura automatica non è disponibile.",
+            style = MaterialTheme.typography.bodySmall, color = if (connection == ConnectionState.CONNECTED) Tokens.ok else Tokens.danger)
+        if (!overlayAllowed) TextButton(onClick = {
+            overlaySettings.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+        }) { Text("Consenti apertura sopra le altre app") }
+        if (!notificationsAllowed) TextButton(onClick = {
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+        }) { Text("Consenti notifiche") }
+        if (!notificationsAllowed && Build.VERSION.SDK_INT >= 33) TextButton(onClick = {
+            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+        }) { Text("Apri impostazioni notifiche") }
+        serviceError?.let { Text(it, color = Tokens.danger, style = MaterialTheme.typography.bodySmall) }
+        Button(onClick = {
+            val intent = Intent(context, JarvisWakeService::class.java)
+            if (running) context.stopService(intent)
+            else try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (e: IllegalStateException) {
+                scope.launch { snackbar.showSnackbar("Impossibile avviare JARVIS in background: ${e.message}") }
+            } catch (e: SecurityException) {
+                scope.launch { snackbar.showSnackbar("Permesso mancante: ${e.message}") }
+            }
+        }, enabled = running || (overlayAllowed && notificationsAllowed)) {
+            Text(if (running) "Disattiva apertura automatica" else "Attiva apertura automatica")
+        }
+    }
 }
 
 /** AI rules enforced by the agent itself (second line of defense, independent of the phone). */

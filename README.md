@@ -59,6 +59,17 @@ Seleziona quindi **Kokoro** nelle impostazioni JARVIS. La sintesi avviene sulla 
 inviare il testo al cloud; il modello non è incluso nell'agent. La voce Nicola è inclusa.
 Kokoro e le sue voci sono distribuiti sotto licenza Apache 2.0; KokoroSharp è sotto licenza MIT.
 
+Il pulsante microfono e la frase di attivazione usano il microfono predefinito del PC; anche
+la voce viene riprodotta dal PC. Con la wake word attiva, puoi dire «Jarvis sveglia» o
+«Jarvis svegliati».
+
+Per aprire la chat sul tablet quando il PC riconosce la frase, in **Settings → Apertura
+automatica JARVIS** autorizza overlay e notifiche, poi attiva il servizio. La notifica
+permanente permette anche di aprire la chat o disattivare il servizio. Il tablet deve
+restare connesso al PC, con agent e app che supportino l'evento di attivazione: Android o il risparmio energetico possono interrompere la connessione
+o bloccare l'apertura automatica. Sullo schermo bloccato può essere necessario sbloccare
+il dispositivo e toccare la notifica; il blocco non viene aggirato.
+
 ## Sviluppo
 ```bash
 scripts/test-all.sh                                   # test agent + core Android (nessun SDK richiesto)

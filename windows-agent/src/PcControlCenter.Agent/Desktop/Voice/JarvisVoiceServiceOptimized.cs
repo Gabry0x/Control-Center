@@ -111,11 +111,6 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
         _wake.Heard += OnHeard;
         await ConfigureAsync();
 
-        // Pre-load wake word only (lightweight), NOT Whisper model
-        if (settings.Options.WakeWordEnabled)
-        {
-            await _wake.StartAsync();
-        }
         _isRunning = true;
 
         try
@@ -165,7 +160,11 @@ public sealed class JarvisVoiceServiceOptimized : BackgroundService, IJarvisVoic
         switch (command)
         {
             case VoiceCommand.Wake:
-                _activations.Writer.TryWrite(ActivationSource.WakeWord);
+                if (settings.Options.Enabled && settings.Options.VoiceEnabled && settings.Options.WakeWordEnabled)
+                {
+                    jarvis.NotifyVoiceWake();
+                    _activations.Writer.TryWrite(ActivationSource.WakeWord);
+                }
                 break;
             case VoiceCommand.Stop:
                 Stop();

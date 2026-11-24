@@ -56,6 +56,9 @@ public sealed class JarvisAssistant
 
     public event Action<JarvisEvent>? Event;
 
+    /// <summary>Notifies connected clients that the wake phrase was recognized.</summary>
+    public void NotifyVoiceWake() => Emit("voice_wake", new JsonObject());
+
     public JarvisState State { get; private set; } = JarvisState.Standby;
 
     public IReadOnlyList<JarvisLine> Lines { get { lock (_lock) return _lines.ToList(); } }

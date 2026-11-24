@@ -50,6 +50,7 @@ import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -97,6 +98,7 @@ private val tabs = listOf(
 class MainActivity : ComponentActivity() {
     private val pairingLink = mutableStateOf<Uri?>(null)
     private val spotifyCallback = mutableStateOf<Uri?>(null)
+    private val jarvisRequest = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,7 +111,7 @@ class MainActivity : ComponentActivity() {
             PccTheme(settings.theme, settings.accent) {
                 val snackbar = remember { SnackbarHostState() }
                 CompositionLocalProvider(LocalContainer provides container, LocalSnackbar provides snackbar) {
-                    Root(snackbar, pairingLink.value, { pairingLink.value = null }, spotifyCallback.value) { spotifyCallback.value = null }
+                    Root(snackbar, pairingLink.value, { pairingLink.value = null }, spotifyCallback.value, { spotifyCallback.value = null }, jarvisRequest.intValue)
                 }
             }
         }
@@ -132,6 +134,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent?) {
+        if (intent?.action == com.pcc.app.features.jarvis.JarvisWakeService.ACTION_OPEN_JARVIS) {
+            jarvisRequest.intValue++
+            intent.action = null
+            return
+        }
         val data = intent?.data?.takeIf { it.scheme == "pcc" } ?: return
         when (data.host) { "pair" -> pairingLink.value = data; "spotify-callback" -> spotifyCallback.value = data }
     }
@@ -144,7 +151,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandled: () -> Unit, spotifyCallback: Uri?, onSpotifyHandled: () -> Unit) {
+private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandled: () -> Unit, spotifyCallback: Uri?, onSpotifyHandled: () -> Unit, jarvisRequest: Int) {
     val nav = rememberNavController()
     val container = LocalContainer.current
     val entry by nav.currentBackStackEntryAsState()
@@ -162,6 +169,9 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     }
     LaunchedEffect(pairingLink) {
         if (pairingLink != null) { nav.navigate("pair?link=" + Uri.encode(pairingLink.toString())); onPairingHandled() }
+    }
+    LaunchedEffect(jarvisRequest) {
+        if (jarvisRequest > 0) nav.navigate("jarvis") { launchSingleTop = true }
     }
 
     fun openTab(route: String) = nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }

@@ -45,7 +45,7 @@ public static class EventStream
                 });
             }
             audit.Recorded += OnAction;
-            // JARVIS: state, conversation lines, actions and confirmation requests, so the phone can mirror it live.
+            // JARVIS: voice wake, state, conversation lines, actions and confirmations, so the phone can mirror it live.
             void OnJarvis(PcControlCenter.Core.Jarvis.JarvisEvent e) => outbox.Writer.TryWrite(new JsonObject { ["event"] = "jarvis", ["type"] = e.Type, ["data"] = e.Data.DeepClone() });
             void OnConfirm(JsonObject info) => outbox.Writer.TryWrite(new JsonObject { ["event"] = "jarvis", ["type"] = "confirm", ["data"] = info.DeepClone() });
             void OnResolved(string id) => outbox.Writer.TryWrite(new JsonObject { ["event"] = "jarvis", ["type"] = "confirm_resolved", ["data"] = new JsonObject { ["id"] = id } });

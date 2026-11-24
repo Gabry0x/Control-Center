@@ -4,6 +4,14 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.2.5] - 2026-11-25
+### Added
+- Apertura automatica facoltativa della chat JARVIS sul tablet al riconoscimento della wake word sul PC, con notifica permanente e permesso overlay. L'apertura dipende dalle restrizioni Android e dalla connessione al PC.
+- La frase «Jarvis sveglia» attiva l'ascolto vocale sul PC.
+
+### Fixed
+- Eliminato il doppio avvio del riconoscitore della wake word all'avvio dell'agent.
+
 ## [2.2.4] - 2026-11-24
 ### Added
 - Sintesi vocale locale Kokoro con voce italiana maschile Nicola, selezionabile nelle impostazioni JARVIS; il modello ONNX va installato separatamente.

@@ -6,6 +6,7 @@ public class VoiceLogicTests
 {
     [Theory]
     [InlineData("Jarvis, wake up!", VoiceCommand.Wake)]
+    [InlineData("Jarvis, sveglia!", VoiceCommand.Wake)]
     [InlineData("Jarvis stop.", VoiceCommand.Stop)]
     [InlineData("Jervis, fermati", VoiceCommand.Stop)]
     [InlineData("Stop", VoiceCommand.Stop)]
@@ -16,6 +17,13 @@ public class VoiceLogicTests
     public void Transcripts_are_classified(string text, VoiceCommand expected)
     {
         Assert.Equal(expected, VoiceCommands.Classify(text));
+    }
+
+    [Fact]
+    public void Wake_grammar_includes_jarvis_sveglia()
+    {
+        Assert.True(VoiceCommands.Phrases.TryGetValue("jarvis sveglia", out var command));
+        Assert.Equal(VoiceCommand.Wake, command);
     }
 
     private static byte[] Tone(int ms, short amplitude)
