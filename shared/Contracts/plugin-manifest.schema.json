@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pc-control-center/contracts/plugin-manifest.schema.json",
+  "title": "PluginManifest",
+  "type": "object",
+  "required": ["id", "name", "version", "author", "compatibility"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-z0-9_-]+)+$", "examples": ["com.pcc.audio"] },
+    "name": { "type": "string", "maxLength": 60 },
+    "description": { "type": "string", "maxLength": 500 },
+    "version": { "type": "string", "description": "Semantic version MAJOR.MINOR.PATCH[-prerelease]" },
+    "author": { "type": "string" },
+    "icon": { "type": "string" },
+    "permissions": { "type": "array", "items": { "type": "string" }, "description": "Permissions the plugin requests. Nothing runs until the user grants them." },
+    "dependencies": {
+      "type": "array",
+      "items": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string" }, "version": { "type": "string", "description": "Version range, e.g. '>=1.2.0 <2.0.0', '^1.2.0', '~1.2.0', '1.2.3'" } } }
+    },
+    "capabilities": { "type": "array", "items": { "type": "string" }, "description": "Action types contributed by the plugin." },
+    "compatibility": {
+      "type": "object",
+      "required": ["agentApi"],
+      "properties": {
+        "agentApi": { "type": "string", "description": "Range of Agent API versions supported." },
+        "platforms": { "type": "array", "items": { "enum": ["windows", "linux", "macos", "any"] } }
+      }
+    },
+    "configuration": { "type": "array", "items": { "$ref": "action-type-descriptor.schema.json#/$defs/parameterSpec" } }
+  }
+}

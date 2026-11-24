@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pc-control-center/contracts/declarative-plugin.schema.json",
+  "title": "DeclarativePluginPackage",
+  "description": "Importable plugin package. It contains no executable code: every action is a template of existing action types, run through the Action Engine with the plugin's granted permissions.",
+  "type": "object",
+  "required": ["format", "manifest", "actions"],
+  "properties": {
+    "format": { "const": "pcc-plugin/1" },
+    "manifest": { "$ref": "plugin-manifest.schema.json" },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["type", "title", "steps"],
+        "properties": {
+          "type": { "type": "string", "description": "Must start with '<last segment of plugin id>.'" },
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "risk": { "enum": ["safe", "sensitive", "critical"] },
+          "aiToolName": { "type": "string" },
+          "parameters": { "type": "array", "items": { "$ref": "action-type-descriptor.schema.json#/$defs/parameterSpec" } },
+          "steps": { "type": "array", "items": { "$ref": "action-definition.schema.json" }, "description": "String values may contain {{paramName}} placeholders." }
+        }
+      }
+    }
+  }
+}

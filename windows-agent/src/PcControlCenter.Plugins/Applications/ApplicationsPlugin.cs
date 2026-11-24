@@ -1,0 +1,114 @@
+namespace PcControlCenter.Plugins.Applications;
+
+public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker tracker) : BuiltinPlugin
+{
+    public const string PluginId = "com.pcc.applications";
+    private readonly AppCatalog _catalog = new(apps);
+
+    protected override string Id => PluginId;
+    protected override string Name => "Applications";
+    protected override string Description => "Launch and close Windows applications, list installed apps and running processes.";
+    protected override string Icon => "apps";
+    protected override string[] RequestedPermissions => new[] { P.AppLaunch, P.AppClose, P.ProcessRead };
+    protected override ParameterSpec[] Configuration => new[]
+    {
+        new ParameterSpec { Name = "customApps", Kind = ParameterKind.Object, Default = new JsonObject(), Description = "Alias → executable path or URI, e.g. {\"matlab\": \"C:\\\\Program Files\\\\MATLAB\\\\R2024a\\\\bin\\\\matlab.exe\"}" },
+    };
+
+    protected override IEnumerable<IActionHandler> Build()
+    {
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "application.launch", Title = "Launch application", Category = "applications",
+            Description = "Starts an application by name or alias (e.g. discord, steam, spotify, valorant, matlab). Only applications from the catalog, the installed apps list or user-defined aliases can be started.",
+            RequiredPermissions = new[] { P.AppLaunch }, AiToolName = "launch_application",
+            Parameters = new[] { Builtin.Str("application", "Application name or alias", maxLength: 120) },
+        }, ctx =>
+        {
+            var query = ctx.RequireString("application");
+            var app = _catalog.Resolve(query, ctx.PluginConfiguration);
+            if (app is null) return ActionResult.Fail($"Application '{query}' was not found. Add it as a custom alias in the Applications module settings.");
+            apps.Launch(app);
+            tracker.Record(app);
+            return ActionResult.Ok($"{app.Name} started", new JsonObject { ["id"] = app.Id, ["name"] = app.Name });
+        });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "application.close", Title = "Close application", Category = "applications", Risk = RiskLevel.Sensitive,
+            Description = "Closes all windows/processes of an application. Unsaved work may be lost.",
+            RequiredPermissions = new[] { P.AppClose }, AiToolName = "close_application",
+            Parameters = new[]
+            {
+                Builtin.Str("application", "Application name, alias or process name", maxLength: 120),
+                new ParameterSpec { Name = "force", Kind = ParameterKind.Boolean, Default = false, Description = "Kill instead of asking the app to close" },
+            },
+        }, ctx =>
+        {
+            var query = ctx.RequireString("application");
+            var processName = _catalog.Resolve(query, ctx.PluginConfiguration)?.ProcessName ?? query;
+            if (IsProtected(processName)) return ActionResult.Denied($"'{processName}' is a protected system process");
+            var closed = apps.Close(processName, ctx.GetBool("force"));
+            return closed > 0 ? ActionResult.Ok($"Closed {closed} process(es) of {processName}") : ActionResult.Fail($"No running process named '{processName}'");
+        });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "application.close_launched", Title = "Close apps opened from the app", Category = "applications", Risk = RiskLevel.Sensitive,
+            Description = "Closes every application that was started through PC Control Center during this agent session.",
+            RequiredPermissions = new[] { P.AppClose }, AiToolName = "close_launched_applications",
+        }, ctx =>
+        {
+            var names = tracker.Launched();
+            var total = names.Where(n => !IsProtected(n)).Sum(n => apps.Close(n, force: false));
+            tracker.Clear();
+            return ActionResult.Ok($"Closed {total} process(es)", new JsonArray(names.Select(n => (JsonNode)n!).ToArray()));
+        });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "application.list", Title = "List installed applications", Category = "applications", ReadOnly = true,
+            Description = "Lists launchable applications (built-in catalog, custom aliases and Start-menu apps), optionally filtered by name. Use it to check if an app such as MATLAB or KiCad is installed.",
+            RequiredPermissions = new[] { P.ProcessRead }, AiToolName = "list_applications",
+            Parameters = new[]
+            {
+                Builtin.Str("query", "Optional name filter", required: false, maxLength: 80),
+                new ParameterSpec { Name = "limit", Kind = ParameterKind.Integer, Min = 1, Max = 500, Default = 50 },
+            },
+        }, ctx =>
+        {
+            var list = _catalog.Search(ctx.GetString("query"), ctx.PluginConfiguration, ctx.GetInt("limit") ?? 50);
+            var arr = new JsonArray(list.Select(a => (JsonNode)new JsonObject { ["id"] = a.Id, ["name"] = a.Name, ["source"] = a.Source }).ToArray());
+            return ActionResult.Ok($"{list.Count} application(s)", arr);
+        });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "process.list", Title = "Running processes", Category = "applications", ReadOnly = true,
+            Description = "Lists running processes sorted by memory or CPU usage.",
+            RequiredPermissions = new[] { P.ProcessRead }, AiToolName = "get_running_processes",
+            Parameters = new[]
+            {
+                new ParameterSpec { Name = "sortBy", Kind = ParameterKind.Enum, EnumValues = new[] { "memory", "cpu" }, Default = "memory" },
+                new ParameterSpec { Name = "limit", Kind = ParameterKind.Integer, Min = 1, Max = 100, Default = 10 },
+            },
+        }, ctx =>
+        {
+            var procs = apps.GetProcesses();
+            var sorted = ctx.GetString("sortBy") == "cpu" ? procs.OrderByDescending(p => p.CpuPercent) : procs.OrderByDescending(p => p.WorkingSetBytes);
+            var top = sorted.Take(ctx.GetInt("limit") ?? 10).Select(p => (JsonNode)new JsonObject
+            {
+                ["pid"] = p.Pid, ["name"] = p.Name, ["memoryMB"] = Math.Round(p.WorkingSetBytes / 1048576.0, 1),
+                ["cpuPercent"] = Math.Round(p.CpuPercent, 1), ["window"] = p.WindowTitle,
+            }).ToArray();
+            return ActionResult.Ok($"{procs.Count} processes running", new JsonArray(top));
+        });
+    }
+
+    private static readonly HashSet<string> Protected = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "csrss", "wininit", "winlogon", "lsass", "services", "smss", "svchost", "system", "idle", "dwm", "fontdrvhost", "registry", "PcControlCenter.Agent",
+    };
+
+    public static bool IsProtected(string processName) => Protected.Contains(Path.GetFileNameWithoutExtension(processName));
+}

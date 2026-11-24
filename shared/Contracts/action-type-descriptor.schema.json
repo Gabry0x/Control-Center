@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pc-control-center/contracts/action-type-descriptor.schema.json",
+  "title": "ActionTypeDescriptor",
+  "description": "Published by every action handler (core or plugin). Clients generate editor forms, validation and AI tool schemas from it.",
+  "type": "object",
+  "required": ["type", "title", "category", "risk", "parameters"],
+  "properties": {
+    "type": { "type": "string" },
+    "title": { "type": "string" },
+    "description": { "type": "string" },
+    "category": { "type": "string", "examples": ["applications", "audio", "media", "system", "web", "files", "hardware", "macro", "git", "dashboard", "plugin"] },
+    "pluginId": { "type": "string" },
+    "risk": { "enum": ["safe", "sensitive", "critical"] },
+    "readOnly": { "type": "boolean", "description": "True when the action only reads state. Only read-only actions are allowed in AI 'analyze only' mode." },
+    "requiredPermissions": { "type": "array", "items": { "type": "string" } },
+    "aiToolName": { "type": ["string", "null"], "description": "Name under which the action is exposed to the AI as a tool. null = not exposed." },
+    "executor": { "enum": ["agent", "client"], "default": "agent" },
+    "parameters": { "type": "array", "items": { "$ref": "#/$defs/parameterSpec" } }
+  },
+  "$defs": {
+    "parameterSpec": {
+      "type": "object",
+      "required": ["name", "kind"],
+      "properties": {
+        "name": { "type": "string" },
+        "kind": { "enum": ["string", "integer", "number", "boolean", "enum", "url", "path", "actionList", "object", "stringList"] },
+        "required": { "type": "boolean", "default": false },
+        "description": { "type": "string" },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "maxLength": { "type": "integer" },
+        "enumValues": { "type": "array", "items": { "type": "string" } },
+        "default": {}
+      }
+    }
+  }
+}

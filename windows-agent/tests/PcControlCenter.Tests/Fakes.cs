@@ -1,0 +1,105 @@
+global using System.Text.Json.Nodes;
+global using Xunit;
+global using PcControlCenter.Core.Actions;
+global using PcControlCenter.Core.Plugins;
+global using PcControlCenter.Core.Platform;
+global using PcControlCenter.Core.Security;
+using PcControlCenter.Plugins;
+
+namespace PcControlCenter.Tests;
+
+public sealed class FakeApps : IApplicationService
+{
+    public List<string> Launched { get; } = new();
+    public List<string> Closed { get; } = new();
+    public List<AppEntry> Installed { get; } = new() { new AppEntry("matlabr2024a", "MATLAB R2024a", @"C:\menu\MATLAB R2024a.lnk", Source: "startmenu") };
+    public IReadOnlyList<AppEntry> GetInstalledApplications(bool refresh = false) => Installed;
+    public void Launch(AppEntry app) => Launched.Add(app.Id);
+    public int Close(string processName, bool force) { Closed.Add(processName); return 1; }
+    public IReadOnlyList<ProcessSnapshot> GetProcesses() => new[]
+    {
+        new ProcessSnapshot(1, "chrome", 900L * 1024 * 1024, 5, "Chrome"),
+        new ProcessSnapshot(2, "Discord", 400L * 1024 * 1024, 1, null),
+        new ProcessSnapshot(3, "game", 3000L * 1024 * 1024, 60, "Game"),
+    };
+}
+
+public sealed class FakeShell : IShellOpener { public List<string> Opened { get; } = new(); public void Open(string target) => Opened.Add(target); }
+
+public sealed class FakeAudio : IAudioService
+{
+    public int Volume { get; set; } = 50;
+    public bool Muted { get; set; }
+    public string DefaultDevice { get; set; } = "spk";
+    public bool IsSupported => true;
+    public int GetMasterVolume() => Volume;
+    public void SetMasterVolume(int percent) => Volume = percent;
+    public bool GetMute() => Muted;
+    public void SetMute(bool mute) => Muted = mute;
+    public IReadOnlyList<AudioDevice> GetOutputDevices() => new[] { new AudioDevice("spk", "Speakers", DefaultDevice == "spk"), new AudioDevice("hs", "Headset HyperX", DefaultDevice == "hs") };
+    public bool TrySetDefaultOutputDevice(string deviceId) { DefaultDevice = deviceId; return true; }
+}
+
+public sealed class FakeKeys : IMediaKeyService { public List<MediaKey> Sent { get; } = new(); public void Send(MediaKey key) => Sent.Add(key); }
+public sealed class FakePower : IPowerService { public List<PowerOperation> Ops { get; } = new(); public void Execute(PowerOperation operation, int delaySeconds) => Ops.Add(operation); public void CancelPending() { } }
+
+public sealed class FakeHardware : IHardwareMonitor
+{
+    public Task<HardwareSnapshot> GetSnapshotAsync(CancellationToken ct) => Task.FromResult(new HardwareSnapshot(DateTimeOffset.UtcNow,
+        new(37, "%"), new(71, "°C", Source: "test"), new(90, "%"), new(83, "°C"), new(6000, "MB"),
+        new(12, "GB"), new(32, "GB"), new(37, "%"), "Test CPU", "Test GPU"));
+}
+
+public sealed class FakeGit : IGitRunner
+{
+    public List<string> Calls { get; } = new();
+    public Task<CommandOutput> RunAsync(string repositoryPath, IReadOnlyList<string> arguments, CancellationToken ct)
+    {
+        Calls.Add(string.Join(' ', arguments));
+        return Task.FromResult(new CommandOutput(0, "ok", ""));
+    }
+}
+
+/// <summary>Builds a full engine + plugin manager with all built-in plugins on fake platform services.</summary>
+public sealed class TestHost
+{
+    public FakeApps Apps { get; } = new();
+    public FakeShell Shell { get; } = new();
+    public FakeAudio Audio { get; } = new();
+    public FakeKeys Keys { get; } = new();
+    public FakePower Power { get; } = new();
+    public FakeGit Git { get; } = new();
+    public SecurityOptions Security { get; } = new();
+    public InMemoryAuditLog Audit { get; } = new();
+    public InMemoryPluginStateStore Store { get; } = new();
+    public ActionEngine Engine { get; }
+    public PluginManager Plugins { get; }
+
+    public TestHost(bool builtins = true)
+    {
+        Engine = new ActionEngine(new DefaultSourcePolicy(Security), new ConfirmationService(), Audit);
+        Plugins = new PluginManager(Engine, Store, platform: "windows");
+        if (builtins)
+            foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git)))
+                Plugins.AddBuiltIn(p);
+        Plugins.Initialize();
+    }
+
+    public Task<ActionResult> Run(string type, JsonObject? parameters = null, ActionSource source = ActionSource.User, string? token = null) =>
+        Engine.ExecuteAsync(new ActionRequest { Action = new ActionDefinition { Type = type, Parameters = parameters ?? new() }, Source = source, ConfirmationToken = token });
+
+    public Task<ActionResult> Run(ActionDefinition action, ActionSource source = ActionSource.User, string? token = null) =>
+        Engine.ExecuteAsync(new ActionRequest { Action = action, Source = source, ConfirmationToken = token });
+}
+
+public static class J
+{
+    public static JsonObject O(params (string Key, JsonNode? Value)[] items)
+    {
+        var o = new JsonObject();
+        foreach (var (k, v) in items) o[k] = v;
+        return o;
+    }
+    public static JsonObject Step(string type, JsonObject? p = null) => new() { ["type"] = type, ["parameters"] = p ?? new JsonObject() };
+    public static JsonArray Steps(params JsonObject[] steps) => new(steps.Select(s => (JsonNode)s).ToArray());
+}

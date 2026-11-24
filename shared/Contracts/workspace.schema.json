@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pc-control-center/contracts/workspace.schema.json",
+  "title": "Workspace",
+  "type": "object",
+  "required": ["schemaVersion", "sections"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "categories": { "type": "array", "items": { "type": "object", "required": ["id", "name"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "order": { "type": "integer" } } } },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "icon": { "type": "string" },
+          "color": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+          "categoryId": { "type": ["string", "null"] },
+          "hidden": { "type": "boolean" },
+          "columns": { "type": "integer", "minimum": 2, "maximum": 6 },
+          "buttons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "action"],
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "icon": { "type": "string" },
+                "color": { "type": "string" },
+                "description": { "type": "string" },
+                "size": { "type": "object", "properties": { "width": { "type": "integer", "minimum": 1, "maximum": 4 }, "height": { "type": "integer", "minimum": 1, "maximum": 3 } } },
+                "feedback": { "enum": ["ripple", "pulse", "vibrate", "toast", "none"] },
+                "action": { "$ref": "action-definition.schema.json" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "macros": { "type": "array", "items": { "type": "object", "required": ["id", "name", "steps"], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "steps": { "type": "array", "items": { "$ref": "action-definition.schema.json" } } } } }
+  }
+}

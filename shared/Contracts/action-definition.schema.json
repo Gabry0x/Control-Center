@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pc-control-center/contracts/action-definition.schema.json",
+  "title": "ActionDefinition",
+  "description": "UI-independent description of an action. Buttons, macros, AI tool calls and plugins all produce this structure; the Action Engine is the only component that executes it.",
+  "type": "object",
+  "required": ["type"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9_.-]{1,64}$" },
+    "type": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$", "examples": ["application.launch", "action.sequence"] },
+    "name": { "type": "string", "maxLength": 80 },
+    "icon": { "type": "string", "maxLength": 40 },
+    "parameters": { "type": "object", "default": {} }
+  },
+  "additionalProperties": false
+}
