@@ -37,7 +37,7 @@ jobs:
         run: dotnet test -c Release
       - name: Publish agent
         working-directory: windows-agent
-        run: dotnet publish src/PcControlCenter.Agent -c Release -r win-x64 --self-contained true -p:WindowsDesktop=true -p:PublishSingleFile=true -p:Version=${{ steps.v.outputs.version }} -o ../publish/agent
+        run: dotnet publish src/PcControlCenter.Agent -c Release -r win-x64 --self-contained true -p:WindowsDesktop=true -p:PublishSingleFile=true "-p:Version=${{ steps.v.outputs.version }}" -o ../publish/agent
       - name: Build installer (Inno Setup)
         shell: pwsh
         run: |
@@ -69,7 +69,8 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if (-not $env:ANDROID_KEYSTORE_PATH) { Remove-Item Env:ANDROID_KEYSTORE_PATH -ErrorAction SilentlyContinue }
-          ./gradlew :core:test :app:assembleRelease -PversionName=${{ steps.v.outputs.version }} -PversionCode=${{ steps.v.outputs.code }} --no-daemon
+          ./gradlew :core:test :app:assembleRelease "-PversionName=${{ steps.v.outputs.version }}" "-PversionCode=${{ steps.v.outputs.code }}" --no-daemon
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item app/build/outputs/apk/release/*.apk ../publish/PcControlCenter-${{ steps.v.outputs.version }}.apk
 
       - name: Release notes from CHANGELOG
