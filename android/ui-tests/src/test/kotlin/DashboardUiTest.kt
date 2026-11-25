@@ -23,7 +23,10 @@ class DashboardUiTest {
 
     private fun ComposeUiTest.shot(name: String) {
         waitForIdle()
-        ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "$name.png"))
+        // With a sheet open there are two roots (screen and popup): capture the topmost.
+        val roots = onAllNodes(isRoot())
+        val top = roots.fetchSemanticsNodes().size - 1
+        ImageIO.write(roots[top].captureToImage().toAwtImage(), "png", File(out, "$name.png"))
     }
 
     private fun ComposeUiTest.bounds(id: String): Rect = onNodeWithTag("w-$id", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
