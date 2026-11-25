@@ -53,6 +53,9 @@ jobs:
       - name: Core unit tests
         working-directory: android
         run: ./gradlew :core:test --no-daemon
+      - name: Dashboard UI tests (drag, resize, add/remove, window sizes)
+        working-directory: android
+        run: ./gradlew -p ui-tests test --no-daemon
       - name: Build debug APK and lint
         working-directory: android
         run: |
@@ -77,6 +80,8 @@ jobs:
             android/app/build/reports/lint-results-debug.html
             android/core/build/reports/tests/
             android/app/build/reports/tests/
+            android/ui-tests/build/reports/tests/
+            android/ui-tests/build/shots/
 
   # Every successful push to main updates the "latest" pre-release with the freshly built APK and agent,
   # so the newest build can always be downloaded. Versioned releases come from v* tags (release.yml).
