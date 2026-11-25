@@ -29,8 +29,11 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 ; Firewall: allow only on Private networks (LAN). Never on Public profiles. Old rules are removed first so updates do not pile them up.
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""PC Control Center Agent (TCP)"""; Flags: runhidden
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""PC Control Center Agent (discovery)"""; Flags: runhidden
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""PC Control Center Agent (smart home)"""; Flags: runhidden
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""PC Control Center Agent (TCP)"" dir=in action=allow protocol=TCP localport=5287 profile=private program=""{app}\PcControlCenter.Agent.exe"""; Flags: runhidden
 Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""PC Control Center Agent (discovery)"" dir=in action=allow protocol=UDP localport=5288 profile=private program=""{app}\PcControlCenter.Agent.exe"""; Flags: runhidden
+; Smart home: Smart Life/Tuya devices announce themselves with UDP broadcasts on these ports (LAN search only).
+Filename: "netsh"; Parameters: "advfirewall firewall add rule name=""PC Control Center Agent (smart home)"" dir=in action=allow protocol=UDP localport=6666,6667,7000 profile=private program=""{app}\PcControlCenter.Agent.exe"""; Flags: runhidden
 ; Start at logon in the user's session (a Windows service could not show the tray or launch apps on the desktop).
 Filename: "schtasks"; Parameters: "/Create /F /SC ONLOGON /RL LIMITED /TN ""PC Control Center Agent"" /TR ""\""{app}\PcControlCenter.Agent.exe\"""""; Flags: runhidden
 Filename: "{app}\PcControlCenter.Agent.exe"; Description: "Start PC Control Center Agent"; Flags: nowait postinstall skipifsilent runasoriginaluser
@@ -41,6 +44,7 @@ Filename: "{app}\PcControlCenter.Agent.exe"; Flags: nowait runasoriginaluser; Ch
 Filename: "schtasks"; Parameters: "/Delete /F /TN ""PC Control Center Agent"""; Flags: runhidden; RunOnceId: "task"
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""PC Control Center Agent (TCP)"""; Flags: runhidden; RunOnceId: "fw1"
 Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""PC Control Center Agent (discovery)"""; Flags: runhidden; RunOnceId: "fw2"
+Filename: "netsh"; Parameters: "advfirewall firewall delete rule name=""PC Control Center Agent (smart home)"""; Flags: runhidden; RunOnceId: "fw3"
 Filename: "taskkill"; Parameters: "/IM PcControlCenter.Agent.exe /F"; Flags: runhidden; RunOnceId: "kill"
 
 [Code]
