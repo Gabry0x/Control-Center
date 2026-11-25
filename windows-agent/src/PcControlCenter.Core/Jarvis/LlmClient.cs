@@ -53,9 +53,11 @@ public class LlmException(string message, bool retryable = false, string? userMe
 /// 429. <see cref="Exhausted"/> = the router (FreeLLMAPI "All models exhausted") has no capacity left on any route:
 /// retrying the same model before <see cref="ResetAfter"/> is pointless and only adds seconds of silence.
 /// </summary>
-internal sealed class RateLimited(string message, TimeSpan retryAfter, bool exhausted = false, TimeSpan? resetAfter = null, string? userMessage = null)
+internal sealed class RateLimited(string message, TimeSpan retryAfter, bool exhausted = false, TimeSpan? resetAfter = null, string? userMessage = null, bool missingKey = false)
     : LlmException(message, retryable: !exhausted, userMessage)
 {
+    /// <summary>The router has no usable provider API key for the model: waiting does not help, a key must be added.</summary>
+    public bool MissingKey { get; } = missingKey;
     public TimeSpan RetryAfter { get; } = retryAfter;
     public bool Exhausted { get; } = exhausted;
     public TimeSpan? ResetAfter { get; } = resetAfter;
@@ -110,7 +112,8 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         if (ready.Count > 0) return ready;
         var soonest = all.Select(m => _cooldown[m]).OrderBy(c => c.Until).First();
         var wait = soonest.Until - now;
-        throw new RateLimited(soonest.Error.Message, TimeSpan.Zero, exhausted: true, wait, RateLimitMessage(wait));
+        throw new RateLimited(soonest.Error.Message, TimeSpan.Zero, exhausted: true, wait,
+            soonest.Error.MissingKey ? soonest.Error.UserMessage : RateLimitMessage(wait), soonest.Error.MissingKey);
     }
 
     private void Cool(string model, RateLimited e)
@@ -124,6 +127,10 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         return "i modelli gratuiti di FreeLLMAPI hanno esaurito i limiti di richieste." + when +
                " Per evitarlo aggiungi altre chiavi API in FreeLLMAPI o imposta un modello locale nelle impostazioni di JARVIS. I comandi comuni funzionano comunque.";
     }
+
+    internal static string MissingKeyMessage(string model) =>
+        $"FreeLLMAPI non ha una chiave API utilizzabile per il modello «{model}». Aggiungi la chiave del suo provider nella dashboard di FreeLLMAPI" +
+        " oppure imposta il modello «auto» nelle impostazioni di JARVIS. I comandi comuni funzionano comunque.";
 
     public async Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
     {
@@ -226,6 +233,8 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             HttpStatusCode.TooManyRequests => RateLimit(res, model, detail),
             HttpStatusCode.NotFound or HttpStatusCode.BadRequest when detail.Contains("model", StringComparison.OrdinalIgnoreCase) =>
                 new ModelUnavailable($"Model '{model}' is not available: {detail}"),
+            // FreeLLMAPI answers 5xx (not 429) when no route has a usable key: same handling, no pointless retries.
+            >= HttpStatusCode.InternalServerError when RouterExhausted(detail) => RateLimit(res, model, detail),
             >= HttpStatusCode.InternalServerError => new LlmException($"AI server error ({(int)res.StatusCode}) with {model}: {detail}", retryable: true),
             _ => new LlmException($"AI request failed ({(int)res.StatusCode}): {detail}"),
         };
@@ -233,13 +242,18 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
 
     private static RateLimited RateLimit(HttpResponseMessage res, string model, string detail)
     {
-        var exhausted = System.Text.RegularExpressions.Regex.IsMatch(detail, @"exhausted|all models|no (?:available )?route", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var exhausted = RouterExhausted(detail);
+        var missingKey = System.Text.RegularExpressions.Regex.IsMatch(detail, @"no candidate model|no usable key|usable provider key", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         var m = System.Text.RegularExpressions.Regex.Match(detail, @"reset\D{0,12}?(\d+(?:\.\d+)?)\s*(ms|s|sec|m|min)?", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         TimeSpan? reset = res.Headers.RetryAfter?.Delta;
         if (m.Success && double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n))
             reset = m.Groups[2].Value.ToLowerInvariant() switch { "ms" => TimeSpan.FromMilliseconds(n), "m" or "min" => TimeSpan.FromMinutes(n), _ => TimeSpan.FromSeconds(n) };
+        if (missingKey) return new RateLimited($"No usable provider key for {model}: {detail}", TimeSpan.Zero, exhausted: true, reset, MissingKeyMessage(model), missingKey: true);
         return new RateLimited($"Rate limited by {model}: {detail}", RetryDelay(res), exhausted, reset, exhausted ? RateLimitMessage(reset) : null);
     }
+
+    private static bool RouterExhausted(string detail) =>
+        System.Text.RegularExpressions.Regex.IsMatch(detail, @"exhausted|all models|no (?:available )?route|no candidate model|no usable key", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private static TimeSpan RetryDelay(HttpResponseMessage res)
     {

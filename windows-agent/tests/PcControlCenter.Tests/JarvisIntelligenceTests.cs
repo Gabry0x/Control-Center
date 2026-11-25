@@ -395,6 +395,26 @@ public class AiToolCallingTests
         Assert.Matches(@"\d{1,2}:\d{2}", await jarvis.AskAsync("che ore sono"));
     }
 
+    private const string NoKey = """{"error":{"message":"No candidate model has a configured, usable provider key. Add provider API keys in the dashboard. All models exhausted: 1 route checked (1 no usable key configured). Add more API keys or wait for rate limits to reset. Soonest reset ~31s"}}""";
+
+    [Fact]
+    public async Task Missing_provider_key_is_not_retried_and_is_explained_in_italian()
+    {
+        var handler = new CountingHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { Content = new StringContent(NoKey) });
+        var llm = new OpenAiCompatibleClient(() => new LlmSettings("http://localhost/v1", null, "some-model", Array.Empty<string>(), TimeSpan.FromSeconds(5)), handler);
+        var jarvis = new JarvisAssistant(new TestHost().Engine, llm, new JarvisMemory(), new AutoConfirm(true));
+
+        var answer = await jarvis.AskAsync("raccontami una barzelletta");
+        Assert.Single(handler.Models);                                          // no retry on the same model
+        Assert.Contains("chiave", answer);
+        Assert.Contains("some-model", answer);
+        Assert.DoesNotContain("route checked", answer);
+
+        var again = await jarvis.AskAsync("raccontami un'altra barzelletta");   // during the cooldown: same advice, no call
+        Assert.Single(handler.Models);
+        Assert.Contains("chiave", again);
+    }
+
     [Fact]
     public void Text_tool_calls_from_small_models_are_recognized()
     {
