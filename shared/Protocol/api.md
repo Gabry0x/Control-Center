@@ -40,6 +40,23 @@ After the user confirms, the client re-sends the **same** action with that token
 `GET|PUT /security` (`aiEnabled`, `aiReadOnly`, `aiAllowedCategories`, `aiBlockedActionTypes`, `confirmSensitiveUserActions`),
 `GET /audit?limit=&source=`, `GET /devices`, `DELETE /devices/{id}`.
 
+## Smart home (`com.pcc.smarthome`)
+
+Device and account management (control goes through the `smarthome.*` actions). Secrets are write-only: no
+response ever contains a password, Tuya local key or cloud secret.
+
+| Method | Path | Body / result |
+|---|---|---|
+| GET | `/smarthome/devices?state=true` | devices `{id,name,provider,kind,host,room,mac,model,tuyaId,tuyaVersion,hasLocalKey,devType,protocol,buttons:[{name,signal}],state:{online,on,brightness,color,colorTemp,mode,error,capabilities}}` |
+| PUT | `/smarthome/devices` | add (no `id`) or edit: `{id?,name,provider:magichome\|tapo\|broadlink\|tuya,kind:light\|plug\|remote,host,room?,mac?,tuyaId?,tuyaVersion?,localKey?,devType?,protocol?}` |
+| DELETE | `/smarthome/devices/{id}` | also forgets its local key |
+| POST | `/smarthome/discover` | LAN search of all brands (≈7 s): `[{provider,host,name,mac,model,kind,tuyaId,tuyaVersion,devType,addedAs,note}]` |
+| GET | `/smarthome/accounts` | `{tapo:{configured,email (masked)},tuyaCloud:{configured,region,regions}}` |
+| PUT | `/smarthome/accounts/tapo` | `{email,password}` |
+| PUT | `/smarthome/accounts/tuya` | `{accessId,accessSecret,region}` |
+| DELETE | `/smarthome/accounts/{tapo\|tuya}` | |
+| POST | `/smarthome/tuya/import` | reads ids/names/local keys from the Tuya cloud project, finds devices on the LAN: `{added,updated,notOnLan}` |
+
 ## Real-time events
 
 `GET /events?hardwareMs=3000&systemMs=15000` (WebSocket, same Bearer header). Messages:

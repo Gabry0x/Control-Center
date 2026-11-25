@@ -15,6 +15,7 @@ L'elenco aggiornato è sempre disponibile a runtime da `GET /api/v1/actions/type
 | `com.pcc.system` | `system.shutdown`, `system.restart`, `system.sleep`, `system.logoff` (critiche), `system.lock`, `system.cancel_shutdown` |
 | `com.pcc.hardware` | `hardware.status`, `system.info`, `pc.get_context` |
 | `com.pcc.git` | `git.status`, `git.log`, `git.branches`, `git.diff_stat`, `git.commit`, `git.create_branch`, `git.checkout`, `git.tag_release`, `git.pull`, `git.push` |
+| `com.pcc.smarthome` | `smarthome.devices`, `smarthome.status`, `smarthome.power`, `smarthome.brightness`, `smarthome.color`, `smarthome.color_temp`, `smarthome.remote_send`, `smarthome.remote_learn`, `smarthome.remote_add_code`, `smarthome.remote_delete` |
 | core (agent) | `action.sequence`, `module.command` |
 | app (client) | `action.sequence`, `action.delay`, `macro.run`, `macro.create`, `dashboard.list`, `dashboard.create_section`, `dashboard.create_button`, `dashboard.create_dashboard`, `dashboard.update_section`, `dashboard.delete_section`, `dashboard.delete_button`, `plugins.list`, `plugins.set_enabled`, `ai.prompt` |
 
@@ -56,3 +57,19 @@ Configurare `repositoryPath`. `git` viene eseguito con argomenti separati (nessu
 `GIT_TERMINAL_PROMPT=0`. Credenziali: Git Credential Manager / GitHub CLI dell'utente. `git.push` richiede
 `allowPush=true` e conferma. Auto-commit (`autoCommit`, intervallo) solo se abilitato; auto-push solo con
 `allowPush` e `autoPush`.
+
+## Casa smart (`com.pcc.smarthome`)
+L'agent comanda i dispositivi **in rete locale**, aprendo una connessione solo quando serve (nessun polling, nessun
+processo o connessione aperta a riposo). Dispositivi in `smarthome/devices.json`; password e chiavi in
+`smarthome/secrets.bin`, cifrato con DPAPI per l'utente Windows. Gestione (aggiunta, account, ricerca) tramite REST
+`/api/v1/smarthome/*`, non tramite azioni, perché le azioni finiscono nell'audit con i loro parametri.
+
+| Marca | Protocollo | Cosa serve | Supporto |
+|---|---|---|---|
+| Magic Home / LEDnet | TCP 5577, ricerca UDP 48899 | niente | accensione, colore, luminosità (colore scalato), bianco (canali WW/CW se presenti, altrimenti approssimato in RGB). Pacchetti 8/9 byte scelti dal modello, forzabili con `protocol` |
+| TP-Link Tapo | KLAP su HTTP 80 (v2, fallback v1), ricerca UDP 20002 | account TP-Link (email+password dell'app Tapo) | prese P1xx, lampadine/strisce L5xx/L9xx: accensione, luminosità, colore (hue/sat), bianco 2500-6500 K. Non supportati: firmware vecchi "securePassthrough" |
+| Broadlink | UDP 80, ricerca broadcast | dispositivo **non bloccato** nell'app Broadlink | RM mini 3, RM pro, RM4 mini/pro: invio codici, apprendimento IR (30 s) e RF (modelli Pro), import codici base64/hex |
+| Smart Life / Tuya | TCP 6668: 3.3 (AES-ECB+CRC), 3.4 (chiave di sessione+HMAC), 3.5 (AES-GCM); ricerca UDP 6666/6667/7000 | local key per dispositivo | luci (layout DP 20-24 e 1-5, rilevati in automatico o dal cloud) e prese (DP 1). Local key: a mano o importate una volta dal progetto Tuya IoT (`/v1.0/iot-01/associated-users/devices`) |
+
+`device` accetta nome, id, stanza o "tutte le luci". L'AI vede `list_smart_devices`, `set_smart_device_power`,
+`set_light_brightness`, `set_light_color`, `set_light_white_temperature`, `press_remote_button` (non l'apprendimento).

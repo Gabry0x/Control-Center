@@ -146,6 +146,26 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun security(): SecurityOptions = call("GET", "/security", SecurityOptions.serializer())
     suspend fun updateSecurity(o: SecurityOptions): SecurityOptions = call("PUT", "/security", SecurityOptions.serializer(), json.encodeToString(SecurityOptions.serializer(), o))
 
+    // ---- Smart home (device and account management; control goes through the smarthome.* actions) ----
+    suspend fun smartDevices(withState: Boolean = false): List<com.pcc.core.smarthome.SmartDevice> =
+        call("GET", "/smarthome/devices?state=$withState", ListSerializer(com.pcc.core.smarthome.SmartDevice.serializer()), timeoutMs = 20_000)
+    suspend fun saveSmartDevice(input: com.pcc.core.smarthome.SmartDeviceInput): com.pcc.core.smarthome.SmartDevice =
+        call("PUT", "/smarthome/devices", com.pcc.core.smarthome.SmartDevice.serializer(), json.encodeToString(com.pcc.core.smarthome.SmartDeviceInput.serializer(), input))
+    suspend fun removeSmartDevice(id: String): JsonElement = call("DELETE", "/smarthome/devices/${java.net.URLEncoder.encode(id, "UTF-8")}", JsonElement.serializer())
+    /** Searches the LAN for all supported brands (takes about 7 seconds). */
+    suspend fun discoverSmartDevices(): List<com.pcc.core.smarthome.DiscoveredSmartDevice> =
+        call("POST", "/smarthome/discover", ListSerializer(com.pcc.core.smarthome.DiscoveredSmartDevice.serializer()), "{}", timeoutMs = 30_000)
+    suspend fun smartAccounts(): com.pcc.core.smarthome.SmartAccounts = call("GET", "/smarthome/accounts", com.pcc.core.smarthome.SmartAccounts.serializer())
+    suspend fun setTapoAccount(email: String, password: String): com.pcc.core.smarthome.SmartAccounts =
+        call("PUT", "/smarthome/accounts/tapo", com.pcc.core.smarthome.SmartAccounts.serializer(), buildJsonObject { put("email", email); put("password", password) }.toString())
+    suspend fun setTuyaCloud(accessId: String, accessSecret: String, region: String): com.pcc.core.smarthome.SmartAccounts =
+        call("PUT", "/smarthome/accounts/tuya", com.pcc.core.smarthome.SmartAccounts.serializer(),
+            buildJsonObject { put("accessId", accessId); put("accessSecret", accessSecret); put("region", region) }.toString())
+    suspend fun clearSmartAccount(provider: String): com.pcc.core.smarthome.SmartAccounts =
+        call("DELETE", "/smarthome/accounts/$provider", com.pcc.core.smarthome.SmartAccounts.serializer())
+    suspend fun importTuya(): com.pcc.core.smarthome.TuyaImportResult =
+        call("POST", "/smarthome/tuya/import", com.pcc.core.smarthome.TuyaImportResult.serializer(), "{}", timeoutMs = 90_000)
+
     // ---- Diagnostics ------------------------------------------------------------------------
     /** Measured RAM/CPU of the Windows agent: {"process": {"agent": {...}, "children": [...], "otherInstances": [...]}}. */
     suspend fun diagnostics(): JsonElement = call("GET", "/diagnostics", JsonElement.serializer(), null, timeoutMs = 15_000)

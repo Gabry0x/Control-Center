@@ -69,11 +69,11 @@ import com.pcc.core.workspace.WorkspaceTransfer
 import kotlinx.coroutines.launch
 import java.time.Instant
 
-private val AI_CATEGORIES = listOf("applications", "audio", "media", "hardware", "system", "web", "files", "macro", "dashboard", "plugin", "git")
+private val AI_CATEGORIES = listOf("applications", "audio", "media", "hardware", "system", "web", "files", "macro", "dashboard", "plugin", "git", "smarthome")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> Unit) {
+fun SettingsScreen(onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> Unit, onSmartHome: () -> Unit = {}) {
     val c = LocalContainer.current
     val s by c.settings.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -211,6 +211,7 @@ fun SettingsScreen(onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> U
 
         PccCard {
             SectionTitle("Tools")
+            TextButton(onClick = onSmartHome) { Text("Casa smart (luci, prese, telecomandi)") }
             TextButton(onClick = onDiagnostics) { Text("Diagnostics & logs") }
             TextButton(onClick = onGit) { Text("Git & GitHub (project repository)") }
         }

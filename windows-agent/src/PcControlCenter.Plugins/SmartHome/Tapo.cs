@@ -73,10 +73,13 @@ public sealed class TapoDriver(ISecretVault vault) : ISmartDriver
 {
     public const int DiscoveryPort = 20002;
 
-    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    // Created on first use: an agent without Tapo devices never allocates it.
+    private static readonly Lazy<HttpClient> LazyHttp = new(() => new HttpClient(new SocketsHttpHandler
     {
-        UseCookies = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2), ConnectTimeout = TimeSpan.FromSeconds(4),
-    }) { Timeout = TimeSpan.FromSeconds(8) };
+        UseCookies = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30), ConnectTimeout = TimeSpan.FromSeconds(4),
+    }) { Timeout = TimeSpan.FromSeconds(8) });
+    private static HttpClient Http => LazyHttp.Value;
 
     private sealed record Session(KlapSession Klap, string Cookie, DateTimeOffset Expires);
     private readonly Dictionary<string, Session> _sessions = new();
