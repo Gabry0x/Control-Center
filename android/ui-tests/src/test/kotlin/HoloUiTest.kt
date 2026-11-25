@@ -127,13 +127,16 @@ class HoloUiTest {
             HudTab("plugins", "Plugin", Icons.Rounded.Extension), HudTab("settings", "Impostazioni", Icons.Rounded.Settings))
         val selected = mutableStateOf("home")
         setContent { Holo { Column {
-            HudTopBar(tabs, selected.value, { selected.value = it }, "DESKTOP-TLS16C4", "online", Tokens.ok)
+            HudTopBar(tabs, selected.value, { selected.value = it }, "DESKTOP-TLS16C4", "online", Tokens.ok,
+                weather = com.pcc.core.weather.WeatherNow(17.6, 2, isDay = true, place = "Milazzo"))
             Row(Modifier.padding(16.dp)) {
                 ClockCard("Milazzo, Italia", Modifier.width(300.dp).height(280.dp))
                 ClockCard("Milazzo, Italia", Modifier.padding(start = 16.dp).width(200.dp).height(180.dp))
             }
         } } }
         onNodeWithText("PC CONTROL CENTER").assertExists()
+        onNodeWithText("18°", useUnmergedTree = true).assertExists()
+        onNodeWithText("POCO NUVOLOSO · MILAZZO", useUnmergedTree = true).assertExists()
         onNodeWithText("SEZIONI").performClick()
         assertTrue(selected.value == "workspace")
         onAllNodesWithText("Milazzo, Italia").assertCountEquals(1) // the small clock shows it as a caption (uppercase)

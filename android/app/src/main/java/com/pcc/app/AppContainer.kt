@@ -57,6 +57,7 @@ class AppContainer(context: Context) {
     val updater = com.pcc.app.data.AppUpdater(context.applicationContext, diagnostics)
     /** Phone position and country outlines for the holographic map. */
     val geo = com.pcc.app.data.GeoRepository(context.applicationContext, settings)
+    val weather = com.pcc.app.data.WeatherRepository(settings)
 
     private val _pending = MutableStateFlow<PendingConfirmation?>(null)
     /** The confirmation dialog currently waiting for the user (shown by the root composable). */

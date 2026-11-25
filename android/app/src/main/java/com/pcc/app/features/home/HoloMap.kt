@@ -88,6 +88,7 @@ enum class MapStatus(val label: String) {
     LIVE("Posizione rilevata"),
     LAST_KNOWN("Ultima posizione nota"),
     MANUAL("Impostata manualmente"),
+    ESTIMATED("Paese stimato"),
     LOCATING("Ricerca posizione…"),
     NONE("Posizione non disponibile"),
 }
@@ -110,6 +111,7 @@ private fun MapStatus.color() = when (this) {
     MapStatus.LOCATING -> Tokens.cyanLight
     MapStatus.LAST_KNOWN -> Tokens.warn
     MapStatus.MANUAL -> Tokens.violetLight
+    MapStatus.ESTIMATED -> Tokens.warn
     MapStatus.NONE -> Tokens.muted
 }
 

@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +19,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.FilterDrama
+import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.Thunderstorm
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.Dehaze
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +50,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pcc.app.ui.theme.Palette
 import com.pcc.app.ui.theme.Tokens
+import com.pcc.core.weather.Weather
+import com.pcc.core.weather.WeatherKind
+import com.pcc.core.weather.WeatherNow
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -47,7 +61,7 @@ data class HudTab(val route: String, val label: String, val icon: ImageVector)
 
 /**
  * Top bar of tablets and landscape phones, in place of the side rail: app name and PC link on the left, the tabs in
- * the middle, date and connection status on the right. The date recomposes once a minute; nothing else ticks.
+ * the middle, weather, date and connection status on the right. The date recomposes once a minute; nothing else ticks.
  */
 @Composable
 fun HudTopBar(
@@ -58,6 +72,7 @@ fun HudTopBar(
     status: String,
     statusColor: Color,
     modifier: Modifier = Modifier,
+    weather: WeatherNow? = null,
 ) {
     Row(modifier.fillMaxWidth().height(60.dp).padding(horizontal = Tokens.pad, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         HudPanel(Modifier.weight(1f).fillMaxHeight()) {
@@ -77,10 +92,21 @@ fun HudTopBar(
         Spacer(Modifier.width(10.dp))
         HudPanel(Modifier.weight(1f).fillMaxHeight()) {
             val now by rememberMinuteClock()
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
-                Text(now.format(DateTimeFormatter.ofPattern("EEE d MMM · HH:mm", Locale.ITALIAN)).uppercase(Locale.ITALIAN),
-                    style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                HudLabel("Stato: $status", color = statusColor)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val roomy = maxWidth >= 330.dp
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (weather != null) {
+                        WeatherBadge(weather, showLabel = roomy)
+                        Spacer(Modifier.width(10.dp))
+                        Box(Modifier.width(1.dp).height(28.dp).background(Palette.Border))
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
+                        Text(now.format(DateTimeFormatter.ofPattern(if (roomy || weather == null) "EEE d MMM · HH:mm" else "d MMM · HH:mm", Locale.ITALIAN)).uppercase(Locale.ITALIAN),
+                            style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        HudLabel("Stato: $status", color = statusColor)
+                    }
+                }
             }
         }
     }
@@ -126,4 +152,36 @@ private fun HudTabButton(tab: HudTab, selected: Boolean, onClick: () -> Unit) {
         Spacer(Modifier.width(8.dp))
         Text(tab.label.uppercase(Locale.ITALIAN), style = MaterialTheme.typography.titleSmall, color = text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** Weather icon and temperature; with room, the sky and the place underneath ("Poco nuvoloso · Milazzo"). */
+@Composable
+private fun WeatherBadge(w: WeatherNow, showLabel: Boolean) {
+    val kind = Weather.kind(w.code)
+    val description = Weather.label(w.code)
+    Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+        Icon(weatherIcon(kind, w.isDay), description, tint = weatherTint(kind, w.isDay), modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(6.dp))
+        Column(verticalArrangement = Arrangement.Center) {
+            Text(Weather.formatTemperature(w.temperatureC), style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1)
+            if (showLabel) HudLabel(listOfNotNull(description, w.place).joinToString(" · "), color = Tokens.cyan, modifier = Modifier.widthIn(max = 150.dp))
+        }
+    }
+}
+
+private fun weatherIcon(kind: WeatherKind, day: Boolean): ImageVector = when (kind) {
+    WeatherKind.CLEAR -> if (day) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay
+    WeatherKind.PARTLY_CLOUDY -> Icons.Rounded.FilterDrama
+    WeatherKind.CLOUDY -> Icons.Rounded.Cloud
+    WeatherKind.FOG -> Icons.Rounded.Dehaze
+    WeatherKind.DRIZZLE -> Icons.Rounded.Grain
+    WeatherKind.RAIN -> Icons.Rounded.WaterDrop
+    WeatherKind.SNOW -> Icons.Rounded.AcUnit
+    WeatherKind.STORM -> Icons.Rounded.Thunderstorm
+}
+
+private fun weatherTint(kind: WeatherKind, day: Boolean): Color = when (kind) {
+    WeatherKind.CLEAR -> if (day) Color(0xFFFFD166) else Palette.VioletLight
+    WeatherKind.STORM -> Palette.VioletLight
+    else -> Tokens.cyanLight
 }

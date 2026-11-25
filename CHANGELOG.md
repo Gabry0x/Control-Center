@@ -3,6 +3,18 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+### Added
+- **Meteo** nella barra in alto a destra, accanto a data e ora (tablet grandi): icona, temperatura, cielo e luogo.
+  Dati da Open-Meteo (gratuito, senza account); viene inviato solo il luogo (coordinate arrotondate a circa 1 km,
+  o il nome della città), al massimo una richiesta ogni 30 minuti; l'ultimo meteo resta salvato.
+
+### Fixed
+- Mappa olografica: la posizione ora viene chiesta anche al provider *fused* e al GPS (in modo approssimativo,
+  Android 12+), non solo a quello di rete, spesso assente o spento sui tablet solo Wi-Fi; ogni provider ha il suo
+  tempo massimo e si passa al successivo.
+- Senza posizione (permesso negato, localizzazione spenta, nessun segnale) la mappa mostra il paese stimato da rete
+  mobile, SIM o fuso orario, con lo stato *Paese stimato*, invece di restare vuota.
+- Se Android non mostra più la richiesta del permesso, *Consenti posizione* apre le impostazioni dell'app.
 
 ## [2.6.0] - 2026-11-25
 ### Added
