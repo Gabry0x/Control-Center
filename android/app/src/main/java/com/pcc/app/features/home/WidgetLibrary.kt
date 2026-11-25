@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Computer
@@ -86,6 +88,8 @@ import com.pcc.core.dashboard.WidgetOptions
 
 /** Icon and accent color of each widget, for the library and the settings sheet. */
 internal fun widgetIcon(id: String): Pair<ImageVector, Color> = when (id) {
+    "map" -> Icons.Rounded.Public to Tokens.cyan
+    "clock" -> Icons.Rounded.Schedule to Tokens.cyan
     "cpu" -> Icons.Rounded.Memory to Tokens.violet
     "ram" -> Icons.Rounded.Speed to Tokens.cyan
     "gpu" -> Icons.Rounded.DeveloperBoard to Tokens.violetLight
@@ -207,6 +211,20 @@ internal fun WidgetPreview(id: String, span: Span, modifier: Modifier = Modifier
                             drawLine(color, Offset(x, h), Offset(x, h * (0.25f + 0.5f * ((i * 37) % 10) / 10f)), sw, StrokeCap.Round)
                         }
                     }
+                    "map" -> {
+                        // A wireframe blob with a position mark.
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(w * 0.3f, h * 0.05f); lineTo(w * 0.55f, h * 0.15f); lineTo(w * 0.62f, h * 0.45f); lineTo(w * 0.8f, h * 0.7f)
+                            lineTo(w * 0.7f, h * 0.95f); lineTo(w * 0.55f, h * 0.7f); lineTo(w * 0.35f, h * 0.45f); lineTo(w * 0.2f, h * 0.2f); close()
+                        }
+                        drawPath(path, Tokens.violet.copy(alpha = 0.35f))
+                        drawPath(path, color, style = Stroke(1.5.dp.toPx()))
+                        drawCircle(color, 3.dp.toPx(), Offset(w * 0.6f, h * 0.55f))
+                    }
+                    "clock" -> {
+                        drawRoundRect(color.copy(alpha = 0.85f), Offset(w * 0.1f, h * 0.15f), Size(w * 0.8f, h * 0.35f), CornerRadius(4f))
+                        drawRoundRect(track, Offset(w * 0.25f, h * 0.65f), Size(w * 0.5f, 6f), CornerRadius(3f))
+                    }
                     "network" -> {
                         val path = androidx.compose.ui.graphics.Path().apply {
                             moveTo(0f, h * 0.7f); cubicTo(w * 0.25f, h * 0.2f, w * 0.45f, h * 0.9f, w * 0.65f, h * 0.4f); cubicTo(w * 0.8f, h * 0.1f, w * 0.9f, h * 0.5f, w, h * 0.3f)
@@ -319,7 +337,7 @@ private fun OptionRow(title: String, detail: String, checked: Boolean, onChange:
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DashboardPreferencesSheet(sparklines: Boolean, temperatures: Boolean, onSparklines: (Boolean) -> Unit, onTemperatures: (Boolean) -> Unit,
-                                       onReset: () -> Unit, onDismiss: () -> Unit) {
+                                       onReset: () -> Unit, onDismiss: () -> Unit, effects: Boolean = true, onEffects: ((Boolean) -> Unit)? = null) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             Text("Preferenze di visualizzazione", style = MaterialTheme.typography.titleLarge)
@@ -327,6 +345,7 @@ internal fun DashboardPreferencesSheet(sparklines: Boolean, temperatures: Boolea
             Spacer(Modifier.height(8.dp))
             OptionRow("Mostra grafici", "Sotto CPU, GPU, RAM e rete", sparklines, onSparklines)
             OptionRow("Mostra temperature", "Nelle card CPU e GPU", temperatures, onTemperatures)
+            if (onEffects != null) OptionRow("Effetti olografici animati", "Scansione della mappa, impulso della posizione, luce sui bordi. Spenti: tutto statico, meno batteria.", effects, onEffects)
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
             TextButton(onClick = onReset) { Text("Ripristina il layout predefinito") }
         }

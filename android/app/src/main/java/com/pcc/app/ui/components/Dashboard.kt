@@ -34,6 +34,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.remember
+import com.pcc.app.ui.theme.Palette
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -51,8 +60,10 @@ import com.pcc.app.ui.theme.LocalPccColors
 import com.pcc.app.ui.theme.Tokens
 
 /**
- * The dashboard card: rounded, hairline border, optional color wash from the top-left ([tint]).
- * Clickable when [onClick] is given.
+ * The dashboard card, holographic style: a translucent glass panel (the backdrop grid shows through), a thin
+ * violet→cyan luminous edge, HUD corner brackets on top-level widgets and a soft highlight along the top edge.
+ * Everything is drawn once and cached (no blur, no per-frame work). Clickable when [onClick] is given, with a
+ * small press/hover response.
  */
 @Composable
 fun GlassCard(
@@ -63,32 +74,73 @@ fun GlassCard(
     /** Neon accent: colored outer glow (and a violet→cyan border when [neonBorder]). Only on a few key cards. */
     glow: Color? = null,
     neonBorder: Boolean = false,
+    /** Border color of a tile (e.g. the red "Spegni" button); null = the standard glass edge. */
+    accent: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(Tokens.radiusM)
+    val colors = LocalPccColors.current
+    val dark = colors.dark
     val base = MaterialTheme.colorScheme.surfaceContainer
-    val dark = LocalPccColors.current.dark
-    val wash = if (tint != null) Brush.linearGradient(listOf(tint.copy(alpha = if (dark) 0.16f else 0.10f), base), start = Offset.Zero, end = Offset(900f, 900f))
-        else null
     val fill = LocalFillRowHeight.current
-    val borderBrush = if (neonBorder) Brush.linearGradient(listOf(Tokens.violet.copy(alpha = 0.9f), LocalPccColors.current.cardBorder, Tokens.cyan.copy(alpha = 0.8f)))
-        else androidx.compose.ui.graphics.SolidColor(LocalPccColors.current.cardBorder)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, tween(120), label = "press")
+    val edge by animateFloatAsState(if (hovered || pressed) 1f else 0f, tween(160), label = "edge")
+    // Top-level dashboard widgets get the HUD brackets; tiles inside a widget stay plain.
+    val brackets = fill && dark
+    val bracketColor = accent ?: if (neonBorder) Tokens.cyan else Tokens.cyan.copy(alpha = 0.75f)
     Column(
         modifier
             .then(if (fill) Modifier.fillMaxHeight() else Modifier)
+            .then(if (onClick != null) Modifier.graphicsLayer { scaleX = scale; scaleY = scale } else Modifier)
             // Colored shadows render on Android 9+; older versions get a neutral shadow, which is harmless.
-            .then(if (glow != null && dark) Modifier.shadow(16.dp, shape, clip = false, ambientColor = glow, spotColor = glow) else Modifier)
+            .then(if (glow != null && dark) Modifier.shadow(14.dp, shape, clip = false, ambientColor = glow, spotColor = glow) else Modifier)
             .clip(shape)
-            .background(base)
-            .then(if (wash != null) Modifier.background(wash) else Modifier)
-            .border(1.dp, borderBrush, shape)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .drawWithCache {
+                val glass = if (dark) Brush.verticalGradient(listOf(base.copy(alpha = 0.80f), Palette.Background.copy(alpha = 0.86f)))
+                    else Brush.verticalGradient(listOf(base, base))
+                val wash = tint?.let { Brush.linearGradient(listOf(it.copy(alpha = if (dark) 0.14f else 0.08f), Color.Transparent), Offset.Zero, Offset(size.width * 0.9f, size.height)) }
+                val shine = Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = if (dark) 0.10f else 0.5f), Color.Transparent))
+                onDrawBehind {
+                    drawRect(glass)
+                    wash?.let { drawRect(it) }
+                    drawRect(shine, size = Size(size.width, 1.dp.toPx()))
+                }
+            }
+            .border(1.dp, borderBrush(neonBorder, accent, colors.cardBorder, edge), shape)
+            .then(if (brackets) Modifier.hudBrackets(bracketColor) else Modifier)
+            .then(if (onClick != null) Modifier.hoverable(interaction).clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick) else Modifier)
             .padding(contentPadding),
     ) {
         // Cards are drawn with plain modifiers, not a Surface, so set the text/icon color explicitly
         // (otherwise it falls back to black on the dark theme).
         // Nested cards (tiles inside a card) must not stretch.
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, LocalFillRowHeight provides false) { content() }
+    }
+}
+
+private fun borderBrush(neon: Boolean, accent: Color?, plain: Color, highlight: Float): Brush = when {
+    accent != null -> Brush.linearGradient(listOf(accent.copy(alpha = 0.85f), accent.copy(alpha = 0.35f + 0.4f * highlight), accent.copy(alpha = 0.7f)))
+    neon -> Brush.linearGradient(listOf(Tokens.violet.copy(alpha = 0.95f), plain, Tokens.cyan.copy(alpha = 0.85f)))
+    else -> Brush.linearGradient(listOf(Tokens.violet.copy(alpha = 0.45f + 0.4f * highlight), plain, Tokens.cyan.copy(alpha = 0.35f + 0.45f * highlight)))
+}
+
+/** HUD corner brackets just inside the card edge; drawn once per size. */
+fun Modifier.hudBrackets(color: Color, inset: Dp = 6.dp, length: Dp = 12.dp, stroke: Dp = 1.5.dp): Modifier = drawWithCache {
+    val i = inset.toPx(); val l = length.toPx(); val w = stroke.toPx()
+    val r = size.width - i; val b = size.height - i
+    val path = Path().apply {
+        moveTo(i, i + l); lineTo(i, i); lineTo(i + l, i)
+        moveTo(r - l, i); lineTo(r, i); lineTo(r, i + l)
+        moveTo(r, b - l); lineTo(r, b); lineTo(r - l, b)
+        moveTo(i + l, b); lineTo(i, b); lineTo(i, b - l)
+    }
+    val style = Stroke(w, cap = StrokeCap.Square)
+    onDrawWithContent {
+        drawContent()
+        drawPath(path, color, style = style)
     }
 }
 
@@ -181,14 +233,31 @@ fun Sparkline(values: List<Float>, color: Color, modifier: Modifier = Modifier, 
 fun SkeletonLine(modifier: Modifier = Modifier, height: Dp = 12.dp) {
     Box(modifier.height(height).clip(RoundedCornerShape(height / 2)).background(MaterialTheme.colorScheme.surfaceVariant))
 }
-/** Soft glow behind every screen (two radial gradients) — drawn once, no animation. */
+/**
+ * Backdrop of every screen: deep black, two soft violet/cyan glows and a faint digital grid. Drawn once per size
+ * (cached), no animation.
+ */
 @Composable
 fun AppBackdrop(modifier: Modifier = Modifier) {
     val colors = LocalPccColors.current
-    Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(colors.glowA, Color.Transparent), center = androidx.compose.ui.geometry.Offset(0f, 0f), radius = 1400f)))
-        Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(colors.glowB, Color.Transparent), center = androidx.compose.ui.geometry.Offset(Float.POSITIVE_INFINITY, 300f), radius = 1100f)))
-    }
+    val bg = MaterialTheme.colorScheme.background
+    val gridColor = if (colors.dark) Tokens.cyan.copy(alpha = 0.035f) else Tokens.violet.copy(alpha = 0.04f)
+    Box(modifier.fillMaxSize().drawWithCache {
+        val glowA = Brush.radialGradient(listOf(colors.glowA, Color.Transparent), center = Offset(0f, 0f), radius = size.maxDimension * 0.75f)
+        val glowB = Brush.radialGradient(listOf(colors.glowB, Color.Transparent), center = Offset(size.width, size.height * 0.25f), radius = size.maxDimension * 0.6f)
+        val step = 32.dp.toPx()
+        val lines = Path().apply {
+            var x = 0f; while (x < size.width) { moveTo(x, 0f); lineTo(x, size.height); x += step }
+            var y = 0f; while (y < size.height) { moveTo(0f, y); lineTo(size.width, y); y += step }
+        }
+        val hairline = Stroke(1f)
+        onDrawBehind {
+            drawRect(bg)
+            drawPath(lines, gridColor, style = hairline)
+            drawRect(glowA)
+            drawRect(glowB)
+        }
+    })
 }
 
 /** True for cards inside an equal-height row of the dashboard: the card stretches to the row height. */

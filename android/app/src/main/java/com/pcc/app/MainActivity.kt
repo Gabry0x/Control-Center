@@ -67,6 +67,8 @@ import com.pcc.app.features.builder.ButtonEditorScreen
 import com.pcc.app.features.builder.MacrosScreen
 import com.pcc.app.features.home.HomeScreen
 import com.pcc.app.ui.components.AppBackdrop
+import com.pcc.app.ui.components.HudTopBar
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -82,6 +84,9 @@ import com.pcc.app.features.settings.PairingScreen
 import com.pcc.app.features.settings.SettingsScreen
 import com.pcc.app.features.workspace.WorkspaceScreen
 import com.pcc.app.ui.theme.PccTheme
+import com.pcc.app.ui.theme.HudType
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontWeight
 import com.pcc.app.ui.theme.Tokens
 import com.pcc.core.model.RiskLevel
 import kotlinx.coroutines.launch
@@ -90,6 +95,7 @@ val LocalContainer = staticCompositionLocalOf<AppContainer> { error("No containe
 val LocalSnackbar = staticCompositionLocalOf<SnackbarHostState> { error("No snackbar") }
 
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
+private val hudTabs get() = tabs.map { com.pcc.app.ui.components.HudTab(it.route, it.label, it.icon) }
 private val tabs = listOf(
     Tab("home", "Home", Icons.Rounded.Home), Tab("workspace", "Sezioni", Icons.Rounded.Dashboard),
     Tab("plugins", "Plugin", Icons.Rounded.Extension), Tab("settings", "Impostazioni", Icons.Rounded.Settings),
@@ -101,13 +107,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        HudType.family = FontFamily(
+            Font(R.font.chakra_petch_medium, FontWeight.Medium),
+            Font(R.font.chakra_petch_semibold, FontWeight.SemiBold),
+            Font(R.font.chakra_petch_bold, FontWeight.Bold),
+        )
         enableEdgeToEdge()
         hideNavigationBar()
         handle(intent)
         val container = (application as PccApplication).container
         setContent {
             val settings by container.settings.state.collectAsStateWithLifecycle()
-            PccTheme(settings.theme, settings.accent) {
+            PccTheme(settings.theme, settings.accent, effects = settings.hudEffects) {
                 val snackbar = remember { SnackbarHostState() }
                 CompositionLocalProvider(LocalContainer provides container, LocalSnackbar provides snackbar) {
                     Root(snackbar, pairingLink.value, { pairingLink.value = null }, spotifyCallback.value, { spotifyCallback.value = null })
@@ -167,13 +178,18 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
 
     fun openTab(route: String) = nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
 
-    // Landscape phones and tablets: the tabs become a side rail so the content keeps its height.
-    val wide = LocalConfiguration.current.screenWidthDp >= 600
+    // Landscape phones and small tablets: the tabs become a side rail so the content keeps its height.
+    // Large tablets: a HUD top bar (app name and PC link, tabs, date and status) leaves the whole width to the dashboard.
+    val widthDp = LocalConfiguration.current.screenWidthDp
+    val hudBar = widthDp >= 960
+    val wide = widthDp >= 600 && !hudBar
     val showTabs = tabs.any { it.route == route }
+    val settingsState by container.settings.state.collectAsStateWithLifecycle()
+    val connection by container.events.state.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
     AppBackdrop()
     Row(Modifier.fillMaxSize()) {
-    if (wide && showTabs) NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f)) {
+    if (wide && showTabs) NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.82f)) {
         Spacer(Modifier.weight(1f))
         tabs.forEach { tab ->
             NavigationRailItem(
@@ -181,7 +197,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
                 onClick = { openTab(tab.route) },
                 colors = NavigationRailItemDefaults.colors(
                     selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                    indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
                 ),
             )
         }
@@ -189,6 +205,18 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     }
     Scaffold(
         modifier = Modifier.weight(1f),
+        topBar = {
+            if (hudBar && showTabs) {
+                val pc = settingsState.activePc
+                val (status, color) = when {
+                    pc == null -> "nessun PC" to Tokens.muted
+                    connection == com.pcc.app.net.ConnectionState.CONNECTED -> "online" to Tokens.ok
+                    connection == com.pcc.app.net.ConnectionState.CONNECTING -> "connessione…" to Tokens.warn
+                    else -> "offline" to Tokens.danger
+                }
+                HudTopBar(hudTabs, route, ::openTab, pc?.name, status, color, Modifier.statusBarsPadding())
+            }
+        },
         contentWindowInsets = if (wide && showTabs) ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Vertical + WindowInsetsSides.End) else ScaffoldDefaults.contentWindowInsets,
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
@@ -199,14 +227,14 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             }
         },
         bottomBar = {
-            if (!wide && showTabs) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f), tonalElevation = 0.dp) {
+            if (!wide && !hudBar && showTabs) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f), tonalElevation = 0.dp) {
                 tabs.forEach { tab ->
                     NavigationBarItem(
                         selected = route == tab.route, label = { Text(tab.label) }, icon = { Icon(tab.icon, tab.label) },
                         onClick = { openTab(tab.route) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
                         ),
                     )
                 }

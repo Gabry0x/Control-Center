@@ -11,7 +11,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextStyle
@@ -27,11 +29,11 @@ import com.pcc.app.data.ThemeMode
  */
 object Palette {
     // Dark (default)
-    val Background = Color(0xFF090A0F)
-    val BackgroundAlt = Color(0xFF10121A)
-    val Card = Color(0xFF171923)
-    val CardAlt = Color(0xFF1D2030)
-    val Border = Color(0xFF303447)
+    val Background = Color(0xFF04050A)
+    val BackgroundAlt = Color(0xFF0A0C15)
+    val Card = Color(0xFF10131F)
+    val CardAlt = Color(0xFF181C2C)
+    val Border = Color(0xFF2B3049)
     val Text = Color(0xFFF8FAFC)
     val TextSecondary = Color(0xFFB8C0D0)
     val TextDisabled = Color(0xFF788196)
@@ -60,9 +62,9 @@ object Palette {
 
 /** Spacing (multiples of 4 dp), radii and the accent roles used by every screen and widget. */
 object Tokens {
-    val radiusS = 12.dp
-    val radiusM = 20.dp
-    val radiusL = 28.dp
+    val radiusS = 10.dp
+    val radiusM = 16.dp
+    val radiusL = 24.dp
     val space4 = 4.dp
     val space8 = 8.dp
     val gap = 12.dp
@@ -97,6 +99,28 @@ data class PccColors(
 )
 
 val LocalPccColors = staticCompositionLocalOf { PccColors(true, Palette.Border, Palette.Violet, Palette.Cyan) }
+
+/**
+ * Typeface of the HUD: titles, labels and big figures (Chakra Petch, bundled in the app). Body text keeps the
+ * system font for readability. Set once by the app before the first composition; the default is the system font.
+ */
+object HudType {
+    var family: FontFamily = FontFamily.Default
+}
+
+/** False when the user turned off the HUD animations: everything is drawn once, nothing ticks. */
+val LocalHudEffects = staticCompositionLocalOf { true }
+
+/**
+ * [color] as text or a big figure on the dark cards: accents too dark to read (violet on black) are lightened until
+ * they reach 4.5:1 on [Palette.Card]. Bright accents (cyan) are returned unchanged.
+ */
+fun readableAccent(color: Color, on: Color = Palette.Card): Color {
+    var c = color
+    var i = 0
+    while (contrast(c, on) < 4.5f && i < 10) { c = androidx.compose.ui.graphics.lerp(c, Color.White, 0.15f); i++ }
+    return c
+}
 
 data class UiScale(val factor: Float = 1f)
 val LocalUiScale = staticCompositionLocalOf { UiScale() }
@@ -138,34 +162,44 @@ internal fun pccLightScheme(accent: Color = Palette.LightViolet): ColorScheme = 
     scrim = Color.Black,
 )
 
-/** Type scale: page titles, section titles, card titles, big numeric values, body, captions. */
-internal val PccTypography = Typography(
-    displaySmall = TextStyle(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.8).sp),
-    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-    headlineSmall = TextStyle(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp),
-    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp),
-    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
-    titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
-    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
-    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp),
-)
+/**
+ * Type scale: page titles, section titles, card titles, big numeric values, body, captions. Titles, labels and
+ * figures use the HUD typeface (tabular digits, so live values do not jitter); body text stays in the system font.
+ */
+internal fun pccTypography(hud: FontFamily = HudType.family): Typography {
+    val tnum = "tnum"
+    return Typography(
+        displayLarge = TextStyle(fontFamily = hud, fontSize = 64.sp, lineHeight = 68.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = tnum),
+        displayMedium = TextStyle(fontFamily = hud, fontSize = 48.sp, lineHeight = 52.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = tnum),
+        displaySmall = TextStyle(fontFamily = hud, fontSize = 36.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = tnum),
+        headlineMedium = TextStyle(fontFamily = hud, fontSize = 30.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, fontFeatureSettings = tnum),
+        headlineSmall = TextStyle(fontFamily = hud, fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
+        titleLarge = TextStyle(fontFamily = hud, fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
+        titleMedium = TextStyle(fontFamily = hud, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
+        titleSmall = TextStyle(fontFamily = hud, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp),
+        bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 22.sp),
+        bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+        bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp),
+        labelLarge = TextStyle(fontFamily = hud, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp),
+        labelMedium = TextStyle(fontFamily = hud, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp, fontFeatureSettings = tnum),
+        labelSmall = TextStyle(fontFamily = hud, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp, fontFeatureSettings = tnum),
+    )
+}
 
 @Composable
-fun PccTheme(mode: ThemeMode, accentHex: String, content: @Composable () -> Unit) {
+fun PccTheme(mode: ThemeMode, accentHex: String, effects: Boolean = true, content: @Composable () -> Unit) {
     val darkTheme = when (mode) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
     val accent = parseColor(accentHex)
-    val extra = if (darkTheme) PccColors(true, cardBorder = Palette.Border, glowA = accent.copy(alpha = 0.14f), glowB = Palette.Cyan.copy(alpha = 0.07f))
+    val extra = if (darkTheme) PccColors(true, cardBorder = Palette.Border, glowA = accent.copy(alpha = 0.16f), glowB = Palette.Cyan.copy(alpha = 0.08f),
+            ram = Palette.VioletLight, gpu = Color(0xFFC4B5FD))
         else PccColors(false, cardBorder = Palette.LightBorder, glowA = accent.copy(alpha = 0.08f), glowB = Palette.LightCyan.copy(alpha = 0.06f),
             cpu = Palette.LightCyan, ram = Palette.LightViolet, gpu = Color(0xFF7C3AED), disk = Color(0xFF0891B2), net = Palette.LightCyan)
-    CompositionLocalProvider(LocalPccColors provides extra) {
+    val typography = remember(HudType.family) { pccTypography(HudType.family) }
+    CompositionLocalProvider(LocalPccColors provides extra, LocalHudEffects provides effects) {
         MaterialTheme(
             // The light theme keeps the user's accent only if it is dark enough to read on white.
             colorScheme = if (darkTheme) pccDarkScheme(accent) else pccLightScheme(if (accent.luminanceSafe() < 0.35f) accent else Palette.LightViolet),
-            typography = PccTypography,
+            typography = typography,
             shapes = Shapes(small = RoundedCornerShape(Tokens.radiusS), medium = RoundedCornerShape(Tokens.radiusM), large = RoundedCornerShape(Tokens.radiusL)),
             content = content,
         )

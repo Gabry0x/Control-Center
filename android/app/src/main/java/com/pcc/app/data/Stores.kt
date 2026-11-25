@@ -8,7 +8,9 @@ import com.pcc.core.dashboard.DashboardState
 import com.pcc.core.dashboard.Span
 import com.pcc.core.dashboard.WidgetCatalog
 import com.pcc.core.engine.ActionLog
-import com.pcc.core.engine.ActionLogEntry
+import com.pcc.core.geo.SavedLocation
+import com.pcc.core.engine.ActionLog
+import com.pcc.core.geo.SavedLocationEntry
 import com.pcc.core.model.ActionJson
 import com.pcc.core.model.Workspace
 import com.pcc.core.security.AiPolicy
@@ -56,6 +58,14 @@ data class AppSettings(
     val showTemperatures: Boolean = true,
     /** Client ID of the user's own Spotify developer app (not a secret: PKCE needs no client secret). */
     val spotifyClientId: String? = null,
+    /** Last position found by the phone (shown at start-up and when it cannot be located again). */
+    val location: SavedLocation? = null,
+    /** Country chosen by hand for the map (ISO code); null = automatic from the phone's position. */
+    val manualCountry: String? = null,
+    /** Light HUD animations (map scan line, position pulse, now-playing ring). Off = everything static. */
+    val hudEffects: Boolean = true,
+    /** The location permission was asked once automatically; after that only from the map's button. */
+    val locationPermissionAsked: Boolean = false,
     /** Settings layout version, for one-time migrations in [SettingsStore.load]. Files written before it existed read as 0. */
     val uiVersion: Int = 0,
 ) {
@@ -64,7 +74,8 @@ data class AppSettings(
     fun sizeOf(widget: String): WidgetSize = widgetSizes[widget] ?: defaultSize(widget)
 
     /** The dashboard to show: the saved one, or one built from the pre-2.5.0 list and S/L sizes. */
-    fun dashboardState(): DashboardState = dashboard ?: DashboardState.fromWidgets(homeWidgets, ::legacySpan)
+    fun dashboardState(): DashboardState = dashboard
+        ?: if (homeWidgets == DEFAULT_WIDGETS) DashboardState.defaults() else DashboardState.fromWidgets(homeWidgets, ::legacySpan)
 
     /** Saves [d]; [homeWidgets] mirrors its widgets so older versions still find them. */
     fun withDashboard(d: DashboardState): AppSettings = copy(dashboard = d, homeWidgets = d.widgetIds)
@@ -81,20 +92,21 @@ data class AppSettings(
 
     companion object {
         const val DEFAULT_ACCENT = "#8555F2"
-        const val CURRENT_UI_VERSION = 3
+        const val CURRENT_UI_VERSION = 4
         /** Default accents of earlier versions, replaced by the current one. */
         private val OLD_DEFAULT_ACCENTS = setOf("#5B8DEF", "#7C5CFF")
         /** Default layouts of earlier versions: an untouched one is replaced by the current default. */
         private val V1_DEFAULT_WIDGETS = listOf("cpu", "ram", "gpu", "cpu_temp", "gpu_temp", "network", "storage", "system")
         private val V2_DEFAULT_WIDGETS = listOf("spotify", "cpu", "ram", "gpu", "disk", "quick", "network", "apps", "equalizer", "ai")
+        private val V3_DEFAULT_WIDGETS = listOf("cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "quick", "apps", "network", "sonar")
         /** Gemini ids retired by Google, mapped to their replacement. */
         private val RETIRED_MODELS = mapOf("gemini-2.5-flash" to "gemini-3.8-flash")
 
-        val ALL_WIDGETS = listOf("cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "sonar", "quick", "network", "apps", "equalizer",
+        val ALL_WIDGETS = listOf("map", "clock", "cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "sonar", "quick", "network", "apps", "equalizer",
             "cpu_temp", "gpu_temp", "storage", "system", "processes")
-        /** Header, hardware 2×2, Spotify, shortcuts, quick controls, active apps, network, audio (Sonar). */
-        val DEFAULT_WIDGETS = listOf("cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "quick", "apps", "network", "sonar")
-        private val LARGE_BY_DEFAULT = setOf("spotify", "shortcuts", "sonar", "network", "apps", "quick", "equalizer", "storage", "system", "processes")
+        /** The widgets of [DashboardState.defaults]: holographic map and clock first, then hardware, Spotify, audio and the rest. */
+        val DEFAULT_WIDGETS = DashboardState.PHONE_ORDER
+        private val LARGE_BY_DEFAULT = setOf("map", "spotify", "shortcuts", "sonar", "network", "apps", "quick", "equalizer", "storage", "system", "processes")
         /** Widgets that have only one sensible size. */
         val FIXED_SIZE = setOf("shortcuts")
 
@@ -103,6 +115,7 @@ data class AppSettings(
         /** One-time upgrade of settings written by older versions: dashboard layout, palette, retired AI models. */
         fun migrate(s: AppSettings): AppSettings {
             if (s.uiVersion >= CURRENT_UI_VERSION) return s
+            if (s.uiVersion == 3) return addMapAndClock(s).copy(uiVersion = CURRENT_UI_VERSION)
             val widgets = when (s.homeWidgets) {
                 V1_DEFAULT_WIDGETS, V2_DEFAULT_WIDGETS -> DEFAULT_WIDGETS
                 // A customized layout is kept: Sonar replaces the Equalizer APO card, new widgets are appended.
@@ -115,6 +128,19 @@ data class AppSettings(
                 ai = ai,
                 uiVersion = CURRENT_UI_VERSION,
             )
+        }
+
+        /**
+         * 2.6.0: the holographic map and the clock join the dashboard. The untouched default becomes the new default
+         * layout; an arranged dashboard keeps every widget where it was, moved down below the map and clock.
+         */
+        private fun addMapAndClock(s: AppSettings): AppSettings {
+            val d = s.dashboard
+            return when {
+                d == null && s.homeWidgets == V3_DEFAULT_WIDGETS -> s.copy(homeWidgets = DEFAULT_WIDGETS)
+                d == null -> s.copy(homeWidgets = (listOf("map", "clock") + s.homeWidgets).distinct())
+                else -> s.withDashboard(d.insertAtTop("clock", Span(3, 3)).insertAtTop("map", Span(6, 4)))
+            }
         }
     }
 }

@@ -31,3 +31,6 @@ secrets.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Kotlin compiler data
+.kotlin/

@@ -61,6 +61,12 @@ import com.pcc.app.ui.components.IconBadge
 import com.pcc.app.ui.components.SkeletonLine
 import com.pcc.app.ui.components.NeonFader
 import com.pcc.app.ui.theme.Tokens
+import com.pcc.app.ui.theme.readableAccent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import com.pcc.core.model.Actions
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -158,9 +164,17 @@ private fun ChannelFader(ch: SonarChannel, volume: Int, muted: Boolean, onVolume
     var local by remember(volume) { mutableStateOf<Float?>(null) }
     val value = local ?: (volume / 100f)
     val color = if (muted) Tokens.muted else ch.color
-    Column(Modifier.fillMaxHeight().width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("${(value * 100).roundToInt()}", style = MaterialTheme.typography.labelMedium,
-            color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+    // Each channel is a small glass strip with its color on the top edge, as on a hardware mixer.
+    val strip = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxHeight().width(54.dp).clip(strip)
+            .background(Brush.verticalGradient(listOf(color.copy(alpha = 0.14f), MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))))
+            .border(1.dp, Brush.verticalGradient(listOf(color.copy(alpha = 0.7f), color.copy(alpha = 0.12f))), strip)
+            .padding(top = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("${(value * 100).roundToInt()}", style = MaterialTheme.typography.labelLarge,
+            color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else readableAccent(ch.color))
         NeonFader(
             value = value, onValueChange = { local = it }, onValueChangeFinished = { local?.let { onVolume((it * 100).roundToInt()) } },
             label = "Volume ${ch.label}", color = ch.color, muted = muted, modifier = Modifier.weight(1f),
@@ -223,7 +237,7 @@ internal fun ShortcutsWidget(onOpenSection: (String) -> Unit, onOpenMacros: () -
       shortcuts.chunked(if (compact) 2 else 4).forEach { line ->
        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         line.forEach { s ->
-            GlassCard(Modifier.weight(1f), onClick = { if (s.section != null) onOpenSection(s.section) else onOpenMacros() },
+            GlassCard(Modifier.weight(1f), onClick = { if (s.section != null) onOpenSection(s.section) else onOpenMacros() }, accent = s.color.copy(alpha = 0.6f),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp, horizontal = 4.dp)) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     IconBadge(s.icon, s.color, size = 40.dp)

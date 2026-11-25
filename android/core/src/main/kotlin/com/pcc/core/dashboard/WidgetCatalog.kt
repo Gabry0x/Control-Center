@@ -36,6 +36,10 @@ object WidgetCatalog {
     private val metricOptions = listOf(WidgetOption.SPARKLINE, WidgetOption.TEMPERATURE)
 
     val all: List<WidgetInfo> = listOf(
+        WidgetInfo("map", "Mappa olografica", "Il paese in cui ti trovi, con regione, coordinate e ora locale. Posizione dal telefono o scelta a mano.",
+            rules(Span(4, 3), Span(6, 4), Span(12, 8), Span(4, 4), Span(6, 5), Span(8, 6))),
+        WidgetInfo("clock", "Orologio", "Ora e data grandi, con il luogo in cui ti trovi.",
+            rules(Span(2, 2), Span(3, 3), Span(6, 4), Span(4, 2), Span(4, 3))),
         WidgetInfo("cpu", "CPU", "Utilizzo del processore con anello, modello e temperatura.", metric, metricOptions),
         WidgetInfo("ram", "RAM", "Memoria usata e totale.", metric, listOf(WidgetOption.SPARKLINE)),
         WidgetInfo("gpu", "GPU", "Utilizzo della scheda video con modello e temperatura.", metric, metricOptions),

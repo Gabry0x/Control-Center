@@ -3,6 +3,32 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+### Added
+- **Interfaccia olografica** (app). Nero profondo, viola neon per navigazione e luci, ciano per dati e interazioni:
+  - pannelli in vetro traslucido sopra una griglia digitale discreta, bordo luminoso viola→ciano, staffe HUD agli
+    angoli dei widget, riflesso sul bordo superiore; tutto disegnato una volta e messo in cache (niente blur);
+  - font HUD Chakra Petch (OFL, incluso) per titoli, etichette e numeri con cifre a larghezza fissa; il testo
+    resta nel font di sistema; gli accenti troppo scuri per il testo vengono schiariti fino a contrasto 4.5:1;
+  - card hardware con valore grande nel colore della metrica, anello, barra e grafico; controlli rapidi con bordo
+    colorato (Spegni in rosso); canali Sonar come strisce di mixer; copertina di Spotify dentro un anello HUD che
+    mostra l'avanzamento del brano e una luce che scorre sul bordo mentre suona;
+  - su tablet grandi una barra superiore HUD (nome, PC collegato, schede, data e stato) al posto della barra laterale.
+- **Mappa olografica** del paese in cui ti trovi: contorno luminoso, maglia wireframe, linee topografiche, profondità,
+  linea di scansione lenta e impulso sulla posizione; paese, città/regione, coordinate approssimative e ora locale.
+  Contorni di 236 paesi inclusi nell'app (Natural Earth 1:50m, dominio pubblico), nessun SDK di mappe.
+  - Posizione dal telefono, solo approssimativa (rete), chiesta al massimo ogni 30 minuti e solo con la mappa a
+    schermo; nomi dal Geocoder di Android o, senza rete, paese ricavato dai contorni inclusi.
+  - Senza posizione: ultima posizione nota con la sua età, oppure paese scelto a mano (elenco con ricerca);
+    lo stato è sempre indicato (rilevata, ultima nota, impostata manualmente, non disponibile).
+- Widget **Orologio** (ora, data, luogo, radar). Mappa e orologio si aggiungono e ridimensionano come gli altri widget.
+- Preferenze dashboard: *Effetti olografici animati* (scansione, impulso, luce sui bordi; spenti = tutto statico).
+
+### Changed
+- Nuovo layout predefinito: mappa al centro, orologio e Spotify a sinistra, CPU/GPU/RAM/disco a destra, mixer
+  Sonar sotto la mappa, poi rete, controlli rapidi, app attive e scorciatoie. Una dashboard 2.5.0 mai modificata
+  passa al nuovo layout; una già personalizzata resta com'è con mappa e orologio aggiunti in alto.
+- Le animazioni HUD girano a 20 fotogrammi al secondo, si fermano con l'app in background e si ridisegnano senza
+  ricomporre i widget.
 
 ## [2.5.0] - 2026-11-25
 ### Added

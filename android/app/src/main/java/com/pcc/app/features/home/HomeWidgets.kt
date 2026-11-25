@@ -76,6 +76,8 @@ import com.pcc.app.ui.components.RingGauge
 import com.pcc.app.ui.components.SkeletonLine
 import com.pcc.app.ui.components.Sparkline
 import com.pcc.app.ui.theme.LocalPccColors
+import com.pcc.app.ui.theme.readableAccent
+import com.pcc.app.ui.components.NeonBar
 import com.pcc.app.ui.theme.Tokens
 import com.pcc.core.model.ActionDefinition
 import com.pcc.core.model.Actions
@@ -140,31 +142,32 @@ internal fun shortHardwareName(name: String?): String? = name
     ?.replace(Regex("""\s+"""), " ")
     ?.trim()?.ifBlank { null }
 
+/**
+ * Hardware card in HUD style: caption and ring on top, the big figure in the metric's neon color, a bar and the
+ * detail lines below, the sparkline at the bottom.
+ */
 @Composable
 private fun MetricCard(title: String, icon: ImageVector, color: Color, value: Double?, unit: String, max: Double, detail: String?, note: String?, large: Boolean,
                        series: List<Float>?, sparkMax: Float?, model: String? = null) {
     val shown = value?.let { if (unit == "%" || unit == "°C" || it >= 100) "%.0f".format(it) else "%.1f".format(it) } ?: "n/a"
+    val figure = if (value == null) Tokens.muted else readableAccent(color)
     GlassCard(Modifier.semantics(mergeDescendants = true) {}, glow = if (value != null) color else null) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(shown, style = if (large) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium,
-                        color = if (value == null) Tokens.muted else MaterialTheme.colorScheme.onSurface)
-                    if (value != null) Text(unit, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 2.dp, bottom = 5.dp))
-                }
-                (note ?: detail)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis) }
-                model?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            }
-            RingGauge(value?.let { (it / max).toFloat() }, color, size = if (large) 72.dp else 52.dp, stroke = if (large) 8.dp else 6.dp)
+            Icon(icon, null, tint = color, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(title.uppercase(), style = MaterialTheme.typography.titleSmall, maxLines = 1, modifier = Modifier.weight(1f))
+            RingGauge(value?.let { (it / max).toFloat() }, color, size = if (large) 40.dp else 30.dp, stroke = if (large) 5.dp else 4.dp)
         }
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(shown, style = if (large) MaterialTheme.typography.displayMedium else MaterialTheme.typography.displaySmall, color = figure, maxLines = 1)
+            if (value != null) Text(unit, style = MaterialTheme.typography.titleMedium, color = figure.copy(alpha = 0.8f), modifier = Modifier.padding(start = 2.dp, bottom = 6.dp))
+        }
+        model?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        (note ?: detail)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = if (large) 2 else 1, overflow = TextOverflow.Ellipsis) }
+        if (value != null && unit == "%") { Spacer(Modifier.height(8.dp)); NeonBar((value / max).toFloat(), color) }
         if (series != null && series.size >= 2) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Sparkline(series, color, max = sparkMax)
         }
     }
@@ -225,7 +228,7 @@ private fun Rate(icon: ImageVector, label: String, value: String, color: Color, 
         Spacer(Modifier.width(8.dp))
         Column {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text(value, style = MaterialTheme.typography.titleLarge, color = readableAccent(color), maxLines = 1)
         }
     }
 }
@@ -325,11 +328,13 @@ internal fun QuickControlsWidget(large: Boolean) {
 
 @Composable
 private fun QuickTile(q: Quick, modifier: Modifier, onClick: () -> Unit) {
-    GlassCard(modifier, onClick = onClick, contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp, horizontal = 6.dp)) {
+    GlassCard(modifier, onClick = onClick, accent = q.color, glow = if (q.color == Tokens.danger) q.color else null,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp, horizontal = 6.dp)) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            IconBadge(q.icon, q.color, size = 36.dp, contentDescription = null)
+            Icon(q.icon, null, tint = readableAccent(q.color), modifier = Modifier.size(28.dp))
             Spacer(Modifier.height(6.dp))
-            Text(q.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(q.label, style = MaterialTheme.typography.labelLarge, color = if (q.color == Tokens.danger) Tokens.danger else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
