@@ -98,7 +98,6 @@ private val tabs = listOf(
 class MainActivity : ComponentActivity() {
     private val pairingLink = mutableStateOf<Uri?>(null)
     private val spotifyCallback = mutableStateOf<Uri?>(null)
-    private val jarvisRequest = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,7 +110,7 @@ class MainActivity : ComponentActivity() {
             PccTheme(settings.theme, settings.accent) {
                 val snackbar = remember { SnackbarHostState() }
                 CompositionLocalProvider(LocalContainer provides container, LocalSnackbar provides snackbar) {
-                    Root(snackbar, pairingLink.value, { pairingLink.value = null }, spotifyCallback.value, { spotifyCallback.value = null }, jarvisRequest.intValue)
+                    Root(snackbar, pairingLink.value, { pairingLink.value = null }, spotifyCallback.value, { spotifyCallback.value = null })
                 }
             }
         }
@@ -134,11 +133,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent?) {
-        if (intent?.action == com.pcc.app.features.jarvis.JarvisWakeService.ACTION_OPEN_JARVIS) {
-            jarvisRequest.intValue++
-            intent.action = null
-            return
-        }
         val data = intent?.data?.takeIf { it.scheme == "pcc" } ?: return
         when (data.host) { "pair" -> pairingLink.value = data; "spotify-callback" -> spotifyCallback.value = data }
     }
@@ -151,7 +145,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandled: () -> Unit, spotifyCallback: Uri?, onSpotifyHandled: () -> Unit, jarvisRequest: Int) {
+private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandled: () -> Unit, spotifyCallback: Uri?, onSpotifyHandled: () -> Unit) {
     val nav = rememberNavController()
     val container = LocalContainer.current
     val entry by nav.currentBackStackEntryAsState()
@@ -169,9 +163,6 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     }
     LaunchedEffect(pairingLink) {
         if (pairingLink != null) { nav.navigate("pair?link=" + Uri.encode(pairingLink.toString())); onPairingHandled() }
-    }
-    LaunchedEffect(jarvisRequest) {
-        if (jarvisRequest > 0) nav.navigate("jarvis") { launchSingleTop = true }
     }
 
     fun openTab(route: String) = nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
@@ -230,7 +221,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             popExitTransition = { fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 40 } },
         ) {
             composable("home") {
-                HomeScreen(onOpenAi = { nav.navigate("jarvis") }, onPair = { nav.navigate("pair") }, onSettings = { openTab("settings") },
+                HomeScreen(onPair = { nav.navigate("pair") }, onSettings = { openTab("settings") },
                     onOpenSection = { id -> container.sectionRequest.value = id; openTab("workspace") }, onOpenMacros = { nav.navigate("macros") })
             }
             composable("workspace") { WorkspaceScreen(onEditButton = { s, b -> nav.navigate("editor/$s?button=${b ?: ""}") }, onMacros = { nav.navigate("macros") }) }
@@ -239,7 +230,6 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             }
             composable("macros") { MacrosScreen { nav.popBackStack() } }
             composable("ai") { AiScreen() }
-            composable("jarvis") { com.pcc.app.features.jarvis.JarvisScreen(onBack = { nav.popBackStack() }) }
             composable("plugins") { PluginsScreen() }
             composable("settings") { SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") }) }
             composable("pair?link={link}", arguments = listOf(navArgument("link") { type = NavType.StringType; nullable = true; defaultValue = null })) { e -> PairingScreen(e.arguments?.getString("link")) { nav.popBackStack() } }
@@ -250,7 +240,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     }
     }
     ConfirmationDialog()
-    com.pcc.app.features.jarvis.JarvisConfirmDialog()
+    com.pcc.app.features.settings.AppUpdateDialog()
 }
 
 /** Every confirmation requested by the Action Engine (user, macro or AI) is shown here. */

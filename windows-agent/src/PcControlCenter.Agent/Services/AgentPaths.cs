@@ -8,4 +8,8 @@ public sealed class AgentOptions
     public bool UseHttps { get; set; } = true;
     /// <summary>Remote (Internet) access is off by default; enable only behind a VPN or a reverse proxy you control.</summary>
     public bool AllowRemoteNetworks { get; set; }
+    /// <summary>Checks the GitHub releases and downloads updates for the agent and the Android app.</summary>
+    public bool AutoUpdate { get; set; } = true;
+    public string UpdateRepository { get; set; } = "Gabry0x/Control-Center";
+    public double UpdateCheckHours { get; set; } = 6;
 }

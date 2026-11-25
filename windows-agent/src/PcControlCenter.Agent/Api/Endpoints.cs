@@ -89,8 +89,21 @@ public static class Endpoints
         secured.MapGet("/devices", (DeviceRegistry d) => Results.Ok(d.List().Select(x => new { x.Id, x.Name, x.PairedAt, x.LastSeen })));
         secured.MapDelete("/devices/{id}", (string id, DeviceRegistry d) => d.Revoke(id) ? Results.Ok(new { revoked = id }) : Results.NotFound());
 
-        // ---- JARVIS (voice/text assistant running on this PC) -------------------------------
-        JarvisEndpoints.Map(secured);
+        // ---- Diagnostics: measured RAM/CPU of the agent (and of duplicate instances) ----------
+        secured.MapGet("/diagnostics", (ProcessMetrics metrics, HardwareHub hub) => Results.Ok(new JsonObject
+        {
+            ["process"] = metrics.Snapshot(),
+            ["connection"] = new JsonObject { ["dashboards"] = hub.Subscribers, ["lastHardwareSample"] = hub.LastSampleAt?.ToString("O"), ["hardwareError"] = hub.LastError },
+        }));
+
+        // ---- Updates: the agent downloads the GitHub release, the app gets its APK from here ----
+        secured.MapGet("/update", (UpdateService updates) => Results.Ok(updates.Status));
+        secured.MapPost("/update/check", async (UpdateService updates, CancellationToken ct) => Results.Ok(await updates.CheckAsync(ct)));
+        secured.MapGet("/update/apk", (UpdateService updates) =>
+            updates.ApkPath is { } apk && File.Exists(apk)
+                ? Results.File(apk, "application/vnd.android.package-archive", Path.GetFileName(apk), enableRangeProcessing: true)
+                : Results.NotFound(new { error = "No APK downloaded yet" }));
+        secured.MapPost("/update/agent/install", (UpdateService updates) => Guard(() => new { installing = updates.InstallAgentUpdate() }));
     }
 
     private static IResult Guard<T>(Func<T> action)

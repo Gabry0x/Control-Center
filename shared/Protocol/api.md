@@ -52,18 +52,11 @@ After the user confirms, the client re-sends the **same** action with that token
 
 A sensor that cannot be read always has `value: null` and an `unavailable` reason — never an estimate.
 
-## JARVIS (`/api/v1/jarvis`, stessa autenticazione)
+## Diagnostica (stessa autenticazione)
 | Metodo | Percorso | Descrizione |
 |---|---|---|
-| GET | `/state` | stato, cronologia, conferme in attesa, preferenze ricordate |
-| POST | `/ask` `{"text"}` | richiesta testuale (comandi comuni eseguiti localmente, il resto all'AI) |
-| POST | `/listen` · `/stop` · `/clear` | ascolto vocale sul PC · interruzione · nuova conversazione |
-| POST | `/confirm/{id}` `{"approve"}` | risposta a una conferma (anche data a voce durante la sessione vocale) |
-| GET/PUT | `/settings` | impostazioni (incl. `wakeEngine`, `bargeInEnabled`, `bargeInSensitivity`, `fastModel`, `localIntents`, `smartToolSelection`, `disableThinking`, `phoneticLexicon`, `ttsProvider` = `windows`/`piper`/`kokoro`/`azure`/`auto`) |
-| POST | `/test` | verifica dell'endpoint AI |
-| GET | `/diagnostics` | prestazioni misurate: `process` (RAM agent/figli/istanze duplicate, CPU, thread), `ai`, `voice` (STT, TTS, wake, VAD, eco, interruzioni), `connection`, latenze |
-| GET | `/trace` | ultime esecuzioni di strumenti (tool, argomenti, esito, durata, origine `local`/`ai`) |
-| POST | `/eval` `{"models":[…]}` | confronto reale dei modelli sulla suite di richieste di JARVIS |
-
-Eventi WebSocket `jarvis`: `voice_wake`, `state` (`standby`, `listening`, `thinking`, `executing`, `speaking`,
-`interrupted`, `error`), `line`, `action` (con `durationMs`), `confirm`, `confirm_resolved`, `cleared`, `error`.
+| GET | `/api/v1/diagnostics` | prestazioni misurate: `process` (RAM agent/figli/istanze duplicate, CPU, thread), `connection` (dashboard collegate, ultimo campione hardware) |
+| GET | `/api/v1/update` | stato aggiornamenti: `currentVersion`, `latestVersion`, `agentUpdateReady`, `apkVersion`, `apkSize`, `releaseNotes`, `lastCheck`, `lastError` |
+| POST | `/api/v1/update/check` | controlla subito la release GitHub più recente e scarica installer e APK |
+| GET | `/api/v1/update/apk` | l'APK scaricato dall'agent (`application/vnd.android.package-archive`, supporta Range) |
+| POST | `/api/v1/update/agent/install` | avvia l'installer dell'agent in modalità silenziosa (Windows chiede la conferma amministratore sul PC) |

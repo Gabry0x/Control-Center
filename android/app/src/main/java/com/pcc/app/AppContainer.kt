@@ -53,6 +53,8 @@ class AppContainer(context: Context) {
     /** Spotify Web API login (volume of the Spotify app itself, seek). */
     val spotify = com.pcc.app.data.SpotifyAccount(secrets, settings, OkHttpTransport(AgentHttp.public))
     val events = EventsClient(scope)
+    /** App and agent updates, served by the agent from the GitHub releases. */
+    val updater = com.pcc.app.data.AppUpdater(context.applicationContext, diagnostics)
 
     private val _pending = MutableStateFlow<PendingConfirmation?>(null)
     /** The confirmation dialog currently waiting for the user (shown by the root composable). */
@@ -65,7 +67,16 @@ class AppContainer(context: Context) {
     }
 
     private var client: AgentClient? = null
+    private var clientPc: PairedPc? = null
+    private var clientToken: String? = null
     fun agent(): AgentClient? = client
+
+    fun checkUpdates() = scope.launch { client?.let { updater.check(it) } }
+    /** Downloads the APK from the PC and opens the Android installer; returns the message to show. */
+    suspend fun installAppUpdate(): Result<String> {
+        val agent = client ?: return Result.failure(IllegalStateException("Nessun PC collegato"))
+        return updater.downloadAndInstall(agent, clientPc!!, clientToken!!)
+    }
 
     /** Engine → whichever PC is active now. */
     private val remote = object : RemoteExecutor {
@@ -79,8 +90,6 @@ class AppContainer(context: Context) {
     val engine = ActionEngine(remote, confirmer, log = diagnostics)
     /** Application icons fetched from the PC (Applicazioni attive, Spotify). */
     val appIcons = com.pcc.app.ui.components.AppIconCache(engine, scope)
-    /** JARVIS runs on the PC; this mirrors it and sends requests/confirmations. */
-    val jarvis = com.pcc.app.features.jarvis.JarvisController({ client }, events, scope)
     val localHandlers = LocalHandlers(workspace, { engine })
 
     val assistant = AiAssistant(engine, {
@@ -96,8 +105,10 @@ class AppContainer(context: Context) {
         // the PC was unreachable, and modules may have been enabled or updated in the meantime.
         scope.launch {
             events.state.collect { state ->
-                if (state == ConnectionState.CONNECTED) engine.refreshRemote()
-                    .onFailure { diagnostics.info("connection", "Cannot load the PC actions: ${it.message}") }
+                if (state == ConnectionState.CONNECTED) {
+                    engine.refreshRemote().onFailure { diagnostics.info("connection", "Cannot load the PC actions: ${it.message}") }
+                    client?.let { updater.refresh(it) }
+                }
             }
         }
     }
@@ -112,8 +123,10 @@ class AppContainer(context: Context) {
 
     fun connect() {
         appIcons.clear() // icons belong to the PC we were connected to
-        val pc = settings.current.activePc ?: run { client = null; events.disconnect(); return }
+        val pc = settings.current.activePc ?: run { client = null; clientPc = null; clientToken = null; events.disconnect(); return }
         val token = secrets.get(SecretStore.agentToken(pc.agentId)) ?: run { diagnostics.info("connection", "No token for ${pc.name}"); return }
+        clientPc = pc
+        clientToken = token
         client = AgentClient(OkHttpTransport(AgentHttp.client(pc.certificateSha256)), "https://${pc.host}:${pc.port}") { token }
         events.connect(pc, token, settings.current.hardwareIntervalMs)
         scope.launch {

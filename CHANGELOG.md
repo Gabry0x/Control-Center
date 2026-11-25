@@ -4,6 +4,55 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-11-25
+### Added
+- **Aggiornamenti automatici.** L'agent controlla la release più recente su GitHub all'avvio (dopo un minuto) e
+  ogni 6 ore, scarica l'installer dell'agent e l'APK in `%LOCALAPPDATA%\PcControlCenter\updates` e ne verifica
+  dimensione e SHA-256. Il repository è privato: l'accesso usa `PCC_GITHUB_TOKEN`, un token salvato dalla tray
+  (protetto con DPAPI) oppure il login GitHub già memorizzato da git sul PC, senza mai mostrare richieste.
+- Agent: notifica nella tray quando l'aggiornamento è pronto; clic (o *Install update* nel menu, o il pulsante
+  nell'app) → conferma amministratore → l'installer chiude l'agent, aggiorna e lo riavvia. Le impostazioni restano.
+  Nel menu anche *Check for updates* e *GitHub token for updates…*.
+- App: se il PC ha un APK più nuovo, all'avvio compare «Aggiornamento x.y.z»; l'APK viene scaricato dal PC sulla
+  connessione già associata (il telefono non serve l'accesso a GitHub) e si apre l'installer di Android. Se l'APK è
+  firmato con un'altra chiave l'app lo spiega invece del generico «App non installata». Nuova scheda
+  Impostazioni → Aggiornamenti con versioni, *Controlla ora* e aggiornamento dell'agent.
+- API: `GET /api/v1/update`, `POST /api/v1/update/check`, `GET /api/v1/update/apk`, `POST /api/v1/update/agent/install`.
+- **Dashboard modulare** (app). La Home è una griglia libera come quella di un launcher: 4 colonne sul telefono, 6, 8
+  o 12 su tablet e finestre larghe; righe da 80 dp, quindi testi leggibili con ogni risoluzione e scala DPI.
+  - *Personalizza dashboard* (icona in alto o pressione prolungata su un widget): i widget mostrano maniglia di
+    spostamento, impostazioni, rimozione e maniglie di ridimensionamento sul bordo destro, inferiore e nell'angolo.
+  - Trascinamento con anteprima tratteggiata della destinazione: gli altri widget si spostano con animazioni a molla
+    per fare spazio (scambio con il widget sotto il dito), senza sovrapposizioni; scorrimento automatico vicino ai bordi.
+  - Ridimensionamento libero in larghezza e altezza entro i limiti di ogni widget (es. CPU da 2×2 a 6×4, Sonar da
+    2×4 a 8×6); il contenuto si adatta (layout esteso, più righe di app/processi, scorciatoie 2×2 se stretto) e, se non
+    entra, scorre dentro la card invece di essere tagliato. Lo spazio libero viene riempito automaticamente.
+  - *Aggiungi widget*: libreria con anteprima, descrizione, dimensioni disponibili e impostazioni; il widget va nel
+    primo spazio libero. La rimozione riguarda solo la dashboard (con *Annulla*).
+  - Impostazioni per widget: dimensione (preset e +/−), grafico e temperatura per singolo widget, oltre alle
+    preferenze generali. Azioni di accessibilità per spostare e ridimensionare senza trascinare.
+  - Salvataggio automatico al rilascio (scrittura atomica di `settings.json`): posizioni, dimensioni, widget e
+    opzioni, con un layout separato per ogni numero di colonne. Il layout precedente (elenco + taglie S/L) viene
+    convertito alla prima apertura.
+### Changed
+- Installer: chiude l'agent in esecuzione prima di copiare i file, lo riavvia dopo un'installazione silenziosa e non
+  duplica più le regole firewall a ogni aggiornamento.
+
+## [2.4.0] - 2026-11-25
+### Removed
+- **JARVIS** non c'è più, né nell'agent Windows né nell'app: assistente vocale, wake word, riconoscimento vocale
+  (Whisper e riconoscitori Windows), voci Piper/Kokoro/Azure/Windows, client AI (FreeLLMAPI/Ollama), endpoint
+  `/api/v1/jarvis`, eventi `jarvis`, schermata e widget JARVIS, servizio di apertura automatica sul tablet e i relativi
+  permessi (notifiche, overlay, servizio in primo piano), `BenchmarkRunner`.
+### Changed
+- RAM dell'agent: era oltre 1 GB con la voce attiva. La causa principale era Kokoro: con le impostazioni predefinite di
+  ONNX Runtime la memoria cresceva a ogni frase fino a 1,3 GB misurati (modello 325 MB caricato, 18 frasi), più Whisper
+  e i riconoscitori vocali sempre attivi. Senza JARVIS l'agent avviato e inattivo occupa circa 85 MB (misurato sul
+  build Linux); l'eseguibile è anche più piccolo (niente Whisper, ONNX Runtime, NAudio).
+- La pagina Diagnostica dell'app legge le prestazioni del PC dal nuovo `GET /api/v1/diagnostics`.
+- Le cartelle `whisper`, `kokoro`, `piper` e `jarvis` in `%LOCALAPPDATA%\PcControlCenter` non vengono più usate e si
+  possono eliminare.
+
 ## [2.3.3] - 2026-11-25
 ### Fixed
 - Se FreeLLMAPI non ha una chiave API utilizzabile per il modello scelto («No candidate model has a configured, usable

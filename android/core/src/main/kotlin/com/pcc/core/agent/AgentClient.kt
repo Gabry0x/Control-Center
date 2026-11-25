@@ -35,6 +35,31 @@ data class PairedPc(
 @Serializable
 data class AgentInfo(val name: String, val agentId: String, val apiVersion: String, val version: String, val platform: String, val certificateSha256: String? = null)
 
+/** Updates downloaded by the agent from the GitHub releases (GET /api/v1/update). */
+@Serializable
+data class UpdateStatus(
+    val currentVersion: String = "", val latestVersion: String? = null, val releaseUrl: String? = null, val releaseNotes: String? = null,
+    val agentUpdateReady: Boolean = false, val apkVersion: String? = null, val apkSize: Long? = null,
+    val lastCheck: String? = null, val lastError: String? = null, val checking: Boolean = false,
+)
+
+/** Semantic versions "MAJOR.MINOR.PATCH[-pre]": true when [candidate] is newer than [current]. Unparseable → false. */
+fun isNewerVersion(candidate: String?, current: String?): Boolean {
+    fun parse(v: String?): Pair<List<Int>, String?>? {
+        val m = Regex("""^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$""").matchEntire(v?.trim() ?: return null) ?: return null
+        return listOf(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt()) to m.groupValues[4].ifEmpty { null }
+    }
+    val (a, preA) = parse(candidate) ?: return false
+    val (b, preB) = parse(current) ?: return false
+    for (i in 0..2) if (a[i] != b[i]) return a[i] > b[i]
+    return when {
+        preA == preB -> false
+        preA == null -> true // 2.5.0 > 2.5.0-beta
+        preB == null -> false
+        else -> preA > preB
+    }
+}
+
 @Serializable
 data class PluginDependency(val id: String, val version: String? = null)
 
@@ -121,25 +146,16 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun security(): SecurityOptions = call("GET", "/security", SecurityOptions.serializer())
     suspend fun updateSecurity(o: SecurityOptions): SecurityOptions = call("PUT", "/security", SecurityOptions.serializer(), json.encodeToString(SecurityOptions.serializer(), o))
 
-    // ---- JARVIS (assistant running on the PC) ------------------------------------------------
-    private suspend fun jarvis(method: String, path: String, body: JsonObject? = null, timeoutMs: Long = 30_000): JsonElement =
-        call(method, "/jarvis$path", JsonElement.serializer(), body?.toString() ?: if (method == "GET" || method == "DELETE") null else "{}", timeoutMs = timeoutMs)
+    // ---- Diagnostics ------------------------------------------------------------------------
+    /** Measured RAM/CPU of the Windows agent: {"process": {"agent": {...}, "children": [...], "otherInstances": [...]}}. */
+    suspend fun diagnostics(): JsonElement = call("GET", "/diagnostics", JsonElement.serializer(), null, timeoutMs = 15_000)
 
-    suspend fun jarvisState(): JsonElement = jarvis("GET", "/state")
-    /** A typed request. Long timeout: the AI may chain several tools. */
-    suspend fun jarvisAsk(text: String): JsonElement = jarvis("POST", "/ask", buildJsonObject { put("text", text) }, timeoutMs = 240_000)
-    suspend fun jarvisListen(): JsonElement = jarvis("POST", "/listen")
-    suspend fun jarvisStop(): JsonElement = jarvis("POST", "/stop")
-    suspend fun jarvisClear(): JsonElement = jarvis("POST", "/clear")
-    suspend fun jarvisClearMemory(): JsonElement = jarvis("DELETE", "/memory")
-    suspend fun jarvisConfirm(id: String, approve: Boolean): JsonElement = jarvis("POST", "/confirm/$id", buildJsonObject { put("approve", approve) })
-    suspend fun jarvisDiagnostics(): JsonElement = jarvis("GET", "/diagnostics")
-    suspend fun jarvisSettings(): JsonElement = jarvis("GET", "/settings")
-    suspend fun jarvisUpdateSettings(changes: JsonObject): JsonElement = jarvis("PUT", "/settings", changes)
-    suspend fun jarvisTest(): JsonElement = jarvis("POST", "/test", timeoutMs = 20_000)
-    /** Comparative test of models on the PC (real requests: can take minutes with local models). */
-    suspend fun jarvisEvaluate(models: List<String>): JsonElement =
-        jarvis("POST", "/eval", buildJsonObject { put("models", kotlinx.serialization.json.JsonArray(models.map { kotlinx.serialization.json.JsonPrimitive(it) })) }, timeoutMs = 900_000)
-    /** Last tool executions (tool, arguments, status, duration). */
-    suspend fun jarvisTrace(): JsonElement = jarvis("GET", "/trace")
+    // ---- Updates ----------------------------------------------------------------------------
+    suspend fun updateStatus(): UpdateStatus = call("GET", "/update", UpdateStatus.serializer(), timeoutMs = 10_000)
+    /** Asks the agent to check GitHub now (downloads included, so it can take a while). */
+    suspend fun checkUpdates(): UpdateStatus = call("POST", "/update/check", UpdateStatus.serializer(), "{}", timeoutMs = 600_000)
+    /** Starts the agent installer on the PC: Windows asks for administrator rights there. */
+    suspend fun installAgentUpdate(): JsonElement = call("POST", "/update/agent/install", JsonElement.serializer(), "{}")
+    /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
+    val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }

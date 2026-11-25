@@ -4,7 +4,6 @@ using System.Threading.RateLimiting;
 using PcControlCenter.Agent.Api;
 using PcControlCenter.Agent.Services;
 using PcControlCenter.Core.Actions;
-using PcControlCenter.Core.Jarvis;
 using PcControlCenter.Core.Plugins;
 using PcControlCenter.Core.Security;
 using PcControlCenter.Platform.Windows;
@@ -64,41 +63,11 @@ builder.Services.AddSingleton(platform.SystemInfo);
 builder.Services.AddSingleton(platform.NowPlaying);
 builder.Services.AddSingleton(platform.Mixer);
 
-// JARVIS: LLM (FreeLLMAPI or any OpenAI-compatible endpoint) + the Action Engine as its tool runner.
-var jarvisSettings = new PcControlCenter.Agent.Services.JarvisSettingsStore(options.DataDirectory);
-builder.Services.AddSingleton(jarvisSettings);
-builder.Services.AddSingleton(new PcControlCenter.Core.Jarvis.JarvisMemory(Path.Combine(options.DataDirectory, "jarvis", "memory.json")));
-builder.Services.AddSingleton<PcControlCenter.Agent.Services.JarvisConfirmations>();
-var llmClient = new PcControlCenter.Core.Jarvis.OpenAiCompatibleClient(jarvisSettings.Llm);
-builder.Services.AddSingleton(llmClient);
-builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.ILlmClient>(llmClient);
-// JARVIS diagnostics: real pipeline timings, trace of tool calls, voice status (shared by text and voice).
-builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.JarvisDiagnostics>();
-builder.Services.AddSingleton(sp =>
-{
-    sp.GetRequiredService<PluginManager>(); // make sure every module's actions are registered before the tools are listed
-    var o = jarvisSettings.Options;
-    return new PcControlCenter.Core.Jarvis.JarvisAssistant(sp.GetRequiredService<ActionEngine>(), sp.GetRequiredService<PcControlCenter.Core.Jarvis.ILlmClient>(),
-        sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisMemory>(), sp.GetRequiredService<PcControlCenter.Agent.Services.JarvisConfirmations>(),
-        () => options.AgentName, diagnostics: sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisDiagnostics>())
-    {
-        UseLocalIntents = o.LocalIntents,
-        SmartToolSelection = o.SmartToolSelection,
-        FastModel = () => string.IsNullOrWhiteSpace(jarvisSettings.Options.FastModel) ? null : jarvisSettings.Options.FastModel.Trim(),
-    };
-});
 builder.Services.AddSingleton<HardwareHub>();
 builder.Services.AddSingleton<ProcessMetrics>();
-#if WINDOWS_DESKTOP
-builder.Services.AddSingleton<PcControlCenter.Agent.Desktop.Voice.Benchmarks.JarvisBenchmark>();
-// Voice: wake word, local speech-to-text, progressive speech with barge-in, voice confirmations.
-builder.Services.AddSingleton<PcControlCenter.Agent.Desktop.Voice.JarvisVoiceService>();
-builder.Services.AddSingleton<PcControlCenter.Agent.Services.IJarvisVoice>(sp => sp.GetRequiredService<PcControlCenter.Agent.Desktop.Voice.JarvisVoiceService>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<PcControlCenter.Agent.Desktop.Voice.JarvisVoiceService>());
-#else
-builder.Services.AddSingleton<PcControlCenter.Agent.Services.IJarvisVoice, PcControlCenter.Agent.Services.NoJarvisVoice>();
-#endif
 builder.Services.AddHostedService<AutoCommitService>();
+builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 builder.Services.AddHostedService<DiscoveryResponder>();
 #if WINDOWS_DESKTOP
 builder.Services.AddHostedService<PcControlCenter.Agent.Desktop.TrayIcon>();

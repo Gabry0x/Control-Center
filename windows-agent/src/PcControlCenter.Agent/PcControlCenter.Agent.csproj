@@ -15,8 +15,7 @@
   <ItemGroup>
     <!-- The GC sizes the gen0 budget from the CPU cache: measured 136 MB on a server CPU, i.e. the working set grows by
          up to 136 MB of garbage before a collection, although the live managed heap is 10-35 MB. A hard limit on the
-         MANAGED heap (models such as Whisper and Kokoro live in native memory and are not counted) makes the GC pick a
-         small budget: measured 41 MB with 512 MB. Override with the DOTNET_GCHeapHardLimit environment variable. -->
+         MANAGED heap makes the GC pick a small budget: measured 41 MB with 512 MB. Override with the DOTNET_GCHeapHardLimit environment variable. -->
     <RuntimeHostConfigurationOption Include="System.GC.HeapHardLimit" Value="536870912" />
   </ItemGroup>
   <ItemGroup>
@@ -40,17 +39,6 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(WindowsDesktop)' == 'true'">
     <PackageReference Include="QRCoder" Version="1.6.0" />
-    <!-- JARVIS voice: microphone/playback and local speech-to-text (whisper.cpp, CPU) -->
-    <PackageReference Include="NAudio" Version="2.2.1" />
-    <PackageReference Include="Whisper.net" Version="1.9.1" />
-    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
-    <PackageReference Include="KokoroSharp" Version="0.8.5" GeneratePathProperty="true" />
-    <PackageReference Include="KokoroSharp.CPU" Version="0.8.5" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(WindowsDesktop)' == 'true'">
-    <Content Include="$(PkgKokoroSharp)\content\voices\im_nicola.npy" Link="voices\im_nicola.npy" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="$(PkgKokoroSharp)\content\voices\LICENSE" Link="Kokoro-Apache-2.0.txt" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <Content Include="Kokoro-ThirdPartyNotices.txt" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup Condition="'$(WindowsDesktop)' != 'true'">
     <Compile Remove="Desktop\**" />

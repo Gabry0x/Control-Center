@@ -10,21 +10,9 @@ Legenda: ✅ implementato e coperto da test automatici · 🧪 implementato, ver
   (`.github/workflows/ci.yml`): l'ambiente di sviluppo usato non poteva scaricare l'Android SDK né il Windows Desktop SDK.
   Il codice SMTC è stato compilato contro le proiezioni WinRT; la tray WinForms no.
 
-## JARVIS 2.3 (revisione: [JARVIS-REVIEW.md](JARVIS-REVIEW.md))
-| Funzione | Stato | Note |
-|---|---|---|
-| Comprensione locale richieste italiane (app, ricerche, siti, messaggi, volume, media, finestre) | ✅ | `IntentRouter`, test con le frasi richieste. |
-| Tool calling in streaming (frammenti per indice), cronologia coerente, riparazione argomenti, traccia | ✅ | Test con stream SSE frammentato reale. |
-| Selezione strumenti, `/no_think` Qwen3, modello veloce | ✅ | Schema −64 % misurato. Effetto sulla qualità del modello: 🧪 (`jarvis-model-eval`). |
-| Rilevamento app (Start, desktop, Store/MSIX, App Paths, registro), focus e verifica finestra | 🟡 | Logica testata con fake; scansione reale solo su Windows 🧪. |
-| WhatsApp: apertura, rubrica, bozza, invio con conferma | 🟡 | Logica e conferma testate; invio reale 🧪. Nessuna API per rubrica/consegna (⛔). |
-| Ricerca web reale con fallback, apertura risultati, lettura pagine | ✅ | Parser e fallback testati; dipende dalla disponibilità dei motori. |
-| Personalità con frasi variate e contestuali | ✅ | 30+ interazioni testate. |
-| Wake word it+en con varianti, fallback Whisper | 🟡 | Matcher testato; riconoscimento reale 🧪. |
-| Barge-in con soppressione eco adattiva, stato INTERRUPTED | 🟡 | Rilevatore testato su segnali sintetici; casse/cuffie reali 🧪. |
-| Voce progressiva, lessico di pronuncia, Piper persistente | 🟡 | Segmentazione e lessico testati; ascolto 🧪. |
-| Diagnostica prestazioni | ✅ | Valori misurati, mai stimati. |
-| Campionatore hardware condiviso e tollerante (fix widget) | ✅ | Test con sensore che fallisce. |
+## JARVIS — rimosso in 2.4.0
+L'assistente vocale (wake word, Whisper, Piper/Kokoro, client LLM) è stato rimosso per ridurre la RAM dell'agent;
+il codice resta nella cronologia git (fino alla 2.3.3).
 
 ## Fase 1 — Architettura & setup ✅
 Analisi conflitti, architettura, contratti (`shared/Contracts`, `shared/Protocol/api.md`), struttura repo, CI.

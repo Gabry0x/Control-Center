@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- APKs downloaded from the agent for self-update (AppUpdater), shared only with the Android package installer. -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

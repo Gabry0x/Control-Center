@@ -90,7 +90,7 @@ public sealed class AppCatalog(IApplicationService apps)
         {
             var max = key.Length >= 8 ? 2 : 1;
             var close = custom.Concat(WellKnown).Concat(installed)
-                .Select(a => (a, d: Math.Min(PcControlCenter.Core.Jarvis.VoiceCommands.Distance(key, a.Id), PcControlCenter.Core.Jarvis.VoiceCommands.Distance(key, Normalize(a.Name)))))
+                .Select(a => (a, d: Math.Min(PcControlCenter.Core.Text.TextMatch.Distance(key, a.Id), PcControlCenter.Core.Text.TextMatch.Distance(key, Normalize(a.Name)))))
                 .Where(x => x.d <= max).OrderBy(x => x.d).ThenBy(x => x.a.Name.Length).Select(x => x.a).FirstOrDefault();
             if (close is not null) return close;
         }
