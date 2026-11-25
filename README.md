@@ -60,8 +60,17 @@ inviare il testo al cloud; il modello non è incluso nell'agent. La voce Nicola 
 Kokoro e le sue voci sono distribuiti sotto licenza Apache 2.0; KokoroSharp è sotto licenza MIT.
 
 Il pulsante microfono e la frase di attivazione usano il microfono predefinito del PC; anche
-la voce viene riprodotta dal PC. Con la wake word attiva, puoi dire «Jarvis sveglia» o
-«Jarvis svegliati».
+la voce viene riprodotta dal PC. Con la wake word attiva puoi dire «Jarvis, svegliati», «Jarvis, wake up»,
+«Ehi Jarvis» o «Hey Jarvis». Se parli mentre JARVIS risponde si interrompe e ti ascolta (anche «Jarvis, basta»).
+Per «Jarvis, wake up» conviene installare anche il riconoscimento vocale inglese di Windows; senza riconoscitori
+Windows si può scegliere il riconoscimento locale con Whisper.
+
+**WhatsApp**: in *Moduli → WhatsApp → contacts* inserisci la rubrica (`{"Marco": "+39 333 1234567"}`). «Scrivi a
+Marco che arrivo tra dieci minuti» prepara il messaggio e chiede conferma; l'invio avviene solo dopo «Confermo».
+
+Dettagli della revisione JARVIS 2.3 (cause, misure, cosa verificare): [documentation/JARVIS-REVIEW.md](documentation/JARVIS-REVIEW.md).
+Confronto dei modelli sul proprio FreeLLMAPI:
+`dotnet run --project windows-agent/src/PcControlCenter.BenchmarkRunner -- --models "qwen3.5:4b,auto"`.
 
 Per aprire la chat sul tablet quando il PC riconosce la frase, in **Settings → Apertura
 automatica JARVIS** autorizza overlay e notifiche, poi attiva il servizio. La notifica

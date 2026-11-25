@@ -98,7 +98,7 @@ public sealed class ActionEngine : IActionDispatcher
                     {
                         Status = ActionStatus.ConfirmationRequired,
                         Risk = risk,
-                        Message = $"'{action.Name ?? d.Title}' requires confirmation ({risk.ToString().ToLowerInvariant()} action)",
+                        Message = handler.DescribeConfirmation(action) ?? $"'{action.Name ?? d.Title}' requires confirmation ({risk.ToString().ToLowerInvariant()} action)",
                         ConfirmationToken = _confirmations.Issue(action),
                     });
                 }

@@ -11,34 +11,29 @@ public sealed class WindowsApplicationService : IApplicationService
     private IReadOnlyList<AppEntry>? _installed;
     private DateTimeOffset _scannedAt;
 
+    private static readonly string[] SourceOrder = { "startmenu", "store", "desktop", "apppaths", "registry" };
+    private readonly object _scanLock = new();
+
+    /// <summary>Last scan errors per source (diagnostics); a failing source never hides the others.</summary>
+    public IReadOnlyDictionary<string, string> ScanErrors { get; private set; } = new Dictionary<string, string>();
+
     public IReadOnlyList<AppEntry> GetInstalledApplications(bool refresh = false)
     {
-        if (!refresh && _installed is not null && DateTimeOffset.UtcNow - _scannedAt < TimeSpan.FromMinutes(10)) return _installed;
-        var roots = new[]
+        lock (_scanLock)
         {
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
-            Environment.GetFolderPath(Environment.SpecialFolder.StartMenu),
-        };
-        var list = new List<AppEntry>();
-        foreach (var root in roots.Where(Directory.Exists))
-        {
-            foreach (var lnk in SafeEnumerate(root, "*.lnk"))
-            {
-                var name = Path.GetFileNameWithoutExtension(lnk);
-                if (name.Contains("uninstall", StringComparison.OrdinalIgnoreCase) || name.Contains("readme", StringComparison.OrdinalIgnoreCase)) continue;
-                var id = new string(name.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
-                list.Add(new AppEntry(id, name, lnk, ProcessName: null, Source: "startmenu"));
-            }
+            if (!refresh && _installed is not null && DateTimeOffset.UtcNow - _scannedAt < TimeSpan.FromMinutes(10)) return _installed;
+            // A forced refresh within a few seconds of the last one would scan the same state again.
+            if (refresh && _installed is not null && DateTimeOffset.UtcNow - _scannedAt < TimeSpan.FromSeconds(5)) return _installed;
+            var errors = new Dictionary<string, string>();
+            var all = AppDiscovery.Scan((source, e) => errors[source] = e.Message);
+            ScanErrors = errors;
+            _installed = all
+                .OrderBy(a => Array.IndexOf(SourceOrder, a.Source) is var i && i >= 0 ? i : 99)
+                .GroupBy(a => a.Id).Select(g => g.First())
+                .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            _scannedAt = DateTimeOffset.UtcNow;
+            return _installed;
         }
-        _installed = list.GroupBy(a => a.Id).Select(g => g.First()).OrderBy(a => a.Name).ToList();
-        _scannedAt = DateTimeOffset.UtcNow;
-        return _installed;
-    }
-
-    private static IEnumerable<string> SafeEnumerate(string root, string pattern)
-    {
-        try { return Directory.EnumerateFiles(root, pattern, new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, MaxRecursionDepth = 4 }).ToList(); }
-        catch (IOException) { return Array.Empty<string>(); }
     }
 
     public void Launch(AppEntry app)
@@ -100,6 +95,43 @@ public static class ProcessSampler
         }
         return result;
     }
+}
+
+/// <summary>Keyboard input through SendInput (Enter), used by the WhatsApp integration after the user confirmed.</summary>
+[SupportedOSPlatform("windows")]
+public sealed class WindowsInputService : IInputService
+{
+    public bool IsSupported => true;
+
+    public long ForegroundWindow() => GetForegroundWindow().ToInt64();
+
+    public bool PressEnter()
+    {
+        var inputs = new[]
+        {
+            new INPUT { type = 1, ki = new KEYBDINPUT { wVk = 0x0D } },
+            new INPUT { type = 1, ki = new KEYBDINPUT { wVk = 0x0D, dwFlags = 0x0002 } },
+        };
+        return SendInput((uint)inputs.Length, inputs, System.Runtime.InteropServices.Marshal.SizeOf<INPUT>()) == inputs.Length;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct KEYBDINPUT { public ushort wVk; public ushort wScan; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+
+    // INPUT is a union; the keyboard variant is padded to the size of the mouse variant (the largest).
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
+    private struct INPUT
+    {
+        [System.Runtime.InteropServices.FieldOffset(0)] public uint type;
+        [System.Runtime.InteropServices.FieldOffset(8)] public KEYBDINPUT ki;
+        [System.Runtime.InteropServices.FieldOffset(8)] private MOUSEINPUT mi;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MOUSEINPUT { public int dx; public int dy; public uint mouseData; public uint dwFlags; public uint time; public IntPtr dwExtraInfo; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, INPUT[] inputs, int size);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
 }
 
 public sealed class ShellOpener : IShellOpener

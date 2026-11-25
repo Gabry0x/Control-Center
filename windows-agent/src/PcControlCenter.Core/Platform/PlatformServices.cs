@@ -153,6 +153,23 @@ public interface IWindowService
     bool Apply(long handle, WindowCommand command);
 }
 
+/// <summary>Synthetic keyboard input to the foreground window (user32 SendInput). Used only after a confirmed action.</summary>
+public interface IInputService
+{
+    bool IsSupported { get; }
+    /// <summary>Presses Enter in the foreground window.</summary>
+    bool PressEnter();
+    /// <summary>Handle of the foreground window (0 if unknown), to check that keys go where intended.</summary>
+    long ForegroundWindow();
+}
+
+public sealed class UnsupportedInput : IInputService
+{
+    public bool IsSupported => false;
+    public bool PressEnter() => false;
+    public long ForegroundWindow() => 0;
+}
+
 public sealed class UnsupportedWindows : IWindowService
 {
     public bool IsSupported => false;

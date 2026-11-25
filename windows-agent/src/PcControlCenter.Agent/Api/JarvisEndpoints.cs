@@ -3,14 +3,18 @@ using System.Text.Json.Nodes;
 using PcControlCenter.Agent.Desktop.Voice.Benchmarks;
 #endif
 using PcControlCenter.Agent.Services;
+using PcControlCenter.Core.Actions;
 using PcControlCenter.Core.Jarvis;
 
 namespace PcControlCenter.Agent.Api;
 
 public sealed record JarvisAskRequest(string Text);
 public sealed record JarvisConfirmRequest(bool Approve);
+public sealed record JarvisEvalRequest(List<string>? Models);
 public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, string? Model, List<string>? FallbackModels, int? TimeoutSeconds, string? ApiKey, bool ClearApiKey = false,
-    bool? VoiceEnabled = null, bool? WakeWordEnabled = null, string? VoiceName = null, int? SpeechVolume = null, string? WhisperModel = null, int? SilenceMs = null, int? ListenTimeoutSeconds = null, string? TtsProvider = null, string? AzureRegion = null, string? AzureSpeechKey = null, bool ClearAzureSpeechKey = false, string? AzureVoice = null, int? SpeechRatePercent = null, bool? LowResourceMode = null, int? IdleUnloadDelaySeconds = null, int? PersonalityIrony = null, bool? DynamicSpokenResponses = null);
+    bool? VoiceEnabled = null, bool? WakeWordEnabled = null, string? VoiceName = null, int? SpeechVolume = null, string? WhisperModel = null, int? SilenceMs = null, int? ListenTimeoutSeconds = null, string? TtsProvider = null, string? AzureRegion = null, string? AzureSpeechKey = null, bool ClearAzureSpeechKey = false, string? AzureVoice = null, int? SpeechRatePercent = null, bool? LowResourceMode = null, int? IdleUnloadDelaySeconds = null, int? PersonalityIrony = null, bool? DynamicSpokenResponses = null,
+    string? FastModel = null, bool? LocalIntents = null, bool? SmartToolSelection = null, bool? DisableThinking = null,
+    string? WakeEngine = null, bool? BargeInEnabled = null, int? BargeInSensitivity = null, bool? PhoneticLexicon = null);
 
 /// <summary>
 /// /api/v1/jarvis — the phone talks to JARVIS (text), reads its state and history, approves risky actions and edits
@@ -84,6 +88,14 @@ public static class JarvisEndpoints
                 IdleUnloadDelaySeconds = req.IdleUnloadDelaySeconds is { } unload ? Math.Clamp(unload, 0, 900) : o.IdleUnloadDelaySeconds,
                 PersonalityIrony = req.PersonalityIrony is { } irony ? Math.Clamp(irony, 0, 50) : o.PersonalityIrony,
                 DynamicSpokenResponses = req.DynamicSpokenResponses ?? o.DynamicSpokenResponses,
+                FastModel = req.FastModel is { } fm ? fm.Trim()[..Math.Min(fm.Trim().Length, 80)] : o.FastModel,
+                LocalIntents = req.LocalIntents ?? o.LocalIntents,
+                SmartToolSelection = req.SmartToolSelection ?? o.SmartToolSelection,
+                DisableThinking = req.DisableThinking ?? o.DisableThinking,
+                WakeEngine = req.WakeEngine is "auto" or "windows" or "whisper" ? req.WakeEngine : o.WakeEngine,
+                BargeInEnabled = req.BargeInEnabled ?? o.BargeInEnabled,
+                BargeInSensitivity = req.BargeInSensitivity is { } bs ? Math.Clamp(bs, 1, 10) : o.BargeInSensitivity,
+                PhoneticLexicon = req.PhoneticLexicon ?? o.PhoneticLexicon,
             };
             if (!Uri.TryCreate(next.BaseUrl, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https"))
                 return Results.BadRequest(new { error = "baseUrl must be an http(s) URL, e.g. http://localhost:3001/v1" });
@@ -138,44 +150,81 @@ public static class JarvisEndpoints
         });
 #endif
 
-        // Diagnostics endpoints for real-time metrics UI
-        j.MapGet("/diagnostics", (JarvisDiagnostics diagnostics) =>
+        // Diagnostics: real measurements of the pipeline, the agent process and the voice loop.
+        j.MapGet("/diagnostics", (JarvisDiagnostics diagnostics, ProcessMetrics process, JarvisSettingsStore settings, HardwareHub hub, IJarvisVoice voice, OpenAiCompatibleClient llm) =>
         {
             var snapshot = diagnostics.GetSnapshot();
+            var proc = process.Snapshot();
+            var v = diagnostics.Voice;
+            var o = settings.Options;
             return Results.Ok(new JsonObject
             {
                 ["totalRequests"] = snapshot.TotalRequests,
                 ["successfulRequests"] = snapshot.SuccessfulRequests,
                 ["failedRequests"] = snapshot.FailedRequests,
+                ["localRequests"] = snapshot.LocalRequests,
+                ["aiRequests"] = snapshot.AiRequests,
                 ["successRate"] = snapshot.TotalRequests > 0 ? (double)snapshot.SuccessfulRequests / snapshot.TotalRequests : 0,
                 ["averageLatencyMs"] = Math.Round(snapshot.AverageLatencyMs, 1),
-                ["currentRamMB"] = snapshot.CurrentRamMB,
-                ["currentCpuPercent"] = Math.Round(snapshot.CurrentCpuPercent, 1),
+                ["lastLatencyMs"] = snapshot.LastLatencyMs is double l ? Math.Round(l, 1) : null,
+                ["currentRamMB"] = proc["agent"]!["workingSetMB"]!.DeepClone(),
+                ["currentCpuPercent"] = proc["agent"]!["cpuPercent"]!.DeepClone(),
+                ["process"] = proc,
+                ["ai"] = new JsonObject
+                {
+                    ["endpoint"] = o.BaseUrl, ["model"] = o.Model, ["fastModel"] = o.FastModel, ["lastServedModel"] = llm.LastModel,
+                    ["localIntents"] = o.LocalIntents, ["smartToolSelection"] = o.SmartToolSelection, ["invalidToolCalls"] = snapshot.InvalidToolCalls,
+                },
+                ["voice"] = new JsonObject
+                {
+                    ["available"] = voice.Available, ["status"] = voice.Status, ["state"] = v.State,
+                    ["wakeEngine"] = v.WakeEngine, ["wakeStatus"] = v.WakeStatus, ["wakeDetections"] = snapshot.WakeDetections, ["wakeRejected"] = snapshot.WakeRejected,
+                    ["stt"] = v.SttEngine, ["tts"] = v.TtsEngine, ["vad"] = v.VadStatus, ["echoControl"] = v.EchoControl, ["echoCoupling"] = v.EchoCoupling,
+                    ["bargeIns"] = snapshot.BargeIns, ["stopCommands"] = snapshot.StopCommands, ["error"] = v.Error,
+                },
+                ["connection"] = new JsonObject
+                {
+                    ["dashboards"] = hub.Subscribers, ["lastHardwareSample"] = hub.LastSampleAt?.ToString("O"), ["hardwareError"] = hub.LastError,
+                },
                 ["stateBreakdown"] = new JsonObject(snapshot.StateBreakdown.Select(kv =>
-                    KeyValuePair.Create(kv.Key, (JsonNode)new JsonObject
+                    KeyValuePair.Create(kv.Key, (JsonNode?)new JsonObject
                     {
                         ["count"] = kv.Value.Count,
                         ["avgMs"] = Math.Round(kv.Value.AvgMs, 1),
                         ["minMs"] = Math.Round(kv.Value.MinMs, 1),
                         ["maxMs"] = Math.Round(kv.Value.MaxMs, 1)
                     })).ToArray()),
-                ["recentMetrics"] = new JsonArray(snapshot.RecentMetrics.Select(m => (JsonNode)new JsonObject
+                ["recentMetrics"] = new JsonArray(snapshot.RecentMetrics.TakeLast(30).Select(m => (JsonNode)new JsonObject
                 {
                     ["stage"] = m.Stage,
                     ["durationMs"] = Math.Round(m.DurationMs, 1),
                     ["success"] = m.Success,
-                    ["totalLatencyMs"] = Math.Round(m.TotalLatencyMs, 1),
                     ["timestamp"] = m.Timestamp.ToString("O")
                 }).ToArray()),
                 ["timestamp"] = DateTimeOffset.UtcNow.ToString("O")
             });
         });
 
-        j.MapGet("/diagnostics/memory", (JarvisDiagnostics diagnostics) =>
+        // The last tool executions (what was called, with which arguments, result, duration).
+        j.MapGet("/trace", (JarvisDiagnostics diagnostics) => Results.Ok(diagnostics.Trace.Reverse().Select(t => new
         {
-            var snapshot = diagnostics.GetSnapshot();
-            return Results.Ok(new { currentRamMB = snapshot.CurrentRamMB, timestamp = DateTimeOffset.UtcNow.ToString("O") });
+            at = t.At.ToString("O"), t.Tool, t.Args, t.Status, t.Message, t.DurationMs, t.Origin,
+        })));
+
+        // Comparative test of models on JARVIS's real tool schema (tool choice, arguments, JSON, latency). Real requests.
+        j.MapPost("/eval", async (JarvisEvalRequest req, ActionEngine engine, OpenAiCompatibleClient llm, JarvisSettingsStore settings, CancellationToken ct) =>
+        {
+            var models = (req.Models is { Count: > 0 } m ? m : new List<string> { settings.Options.Model }).Select(x => x.Trim()).Where(x => x.Length > 0).Distinct().Take(6).ToList();
+            var tools = PcControlCenter.Core.Ai.ToolCatalog.Build(engine.GetDescriptors());
+            var reports = new List<ModelReport>();
+            foreach (var model in models) reports.Add(await ModelEvaluator.RunAsync(llm, model, tools, ct: ct));
+            return Results.Ok(reports.OrderByDescending(r => r.Score).ThenBy(r => r.AvgLatencyMs).Select(r => new
+            {
+                r.Model, r.Score, r.Cases, r.ToolCorrect, r.ArgsCorrect, r.ValidJson, r.AvgLatencyMs, r.P90LatencyMs, r.Results,
+            }));
         });
+
+        j.MapGet("/diagnostics/memory", (ProcessMetrics process) => Results.Ok(process.Snapshot()));
 
         j.MapGet("/diagnostics/latency", (JarvisDiagnostics diagnostics) =>
         {

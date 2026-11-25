@@ -15,11 +15,11 @@ public sealed class JarvisBenchmark
     private readonly ILogger<JarvisBenchmark> _log;
     private readonly JarvisAssistant _jarvis;
     private readonly JarvisSettingsStore _settings;
-    private readonly JarvisVoiceServiceOptimized? _voice;
+    private readonly JarvisVoiceService? _voice;
     private readonly JarvisDiagnostics? _diagnostics;
 
     public JarvisBenchmark(JarvisAssistant jarvis, JarvisSettingsStore settings, AgentOptions agent,
-        ILogger<JarvisBenchmark> log, JarvisVoiceServiceOptimized? voice = null, JarvisDiagnostics? diagnostics = null)
+        ILogger<JarvisBenchmark> log, JarvisVoiceService? voice = null, JarvisDiagnostics? diagnostics = null)
     {
         _jarvis = jarvis;
         _settings = settings;

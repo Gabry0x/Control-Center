@@ -13,8 +13,12 @@ public sealed class FakeApps : IApplicationService
     public List<string> Launched { get; } = new();
     public List<string> Closed { get; } = new();
     public List<AppEntry> Installed { get; } = new() { new AppEntry("matlabr2024a", "MATLAB R2024a", @"C:\menu\MATLAB R2024a.lnk", Source: "startmenu") };
-    public IReadOnlyList<AppEntry> GetInstalledApplications(bool refresh = false) => Installed;
-    public void Launch(AppEntry app) => Launched.Add(app.Id);
+    public int Scans { get; private set; }
+    /// <summary>Called on launch (e.g. to make a window appear in <see cref="FakeWindows"/>).</summary>
+    public Action<AppEntry>? OnLaunch { get; set; }
+    public List<AppEntry> LaunchedEntries { get; } = new();
+    public IReadOnlyList<AppEntry> GetInstalledApplications(bool refresh = false) { Scans++; return Installed; }
+    public void Launch(AppEntry app) { Launched.Add(app.Id); LaunchedEntries.Add(app); OnLaunch?.Invoke(app); }
     public int Close(string processName, bool force) { Closed.Add(processName); return 1; }
     public IReadOnlyList<ProcessSnapshot> GetProcesses() => new[]
     {
@@ -22,6 +26,25 @@ public sealed class FakeApps : IApplicationService
         new ProcessSnapshot(2, "Discord", 400L * 1024 * 1024, 1, null),
         new ProcessSnapshot(3, "game", 3000L * 1024 * 1024, 60, "Game"),
     };
+}
+
+public sealed class FakeWindows : IWindowService
+{
+    public List<WindowInfo> Windows { get; } = new();
+    public List<(long Handle, WindowCommand Command)> Applied { get; } = new();
+    public bool IsSupported => true;
+    public IReadOnlyList<WindowInfo> List() { lock (Windows) return Windows.ToList(); }
+    public bool Apply(long handle, WindowCommand command) { Applied.Add((handle, command)); Foreground = handle; return true; }
+    public long Foreground { get; set; }
+    public void Add(string process, string title) { lock (Windows) Windows.Add(new WindowInfo(Windows.Count + 100, Windows.Count + 1000, process, title, false, false)); }
+}
+
+public sealed class FakeInput(FakeWindows windows) : IInputService
+{
+    public int Enters { get; private set; }
+    public bool IsSupported => true;
+    public bool PressEnter() { Enters++; return true; }
+    public long ForegroundWindow() => windows.Foreground;
 }
 
 public sealed class FakeShell : IShellOpener { public List<string> Opened { get; } = new(); public void Open(string target) => Opened.Add(target); }
@@ -101,14 +124,14 @@ public sealed class TestHost
     public PluginManager Plugins { get; }
 
     public TestHost(bool builtins = true, PcControlCenter.Plugins.Audio.ISonarApi? sonar = null, IAppIconService? appIcons = null,
-        PcControlCenter.Plugins.Web.IWebSearch? webSearch = null)
+        PcControlCenter.Plugins.Web.IWebSearch? webSearch = null, IWindowService? windows = null, IInputService? input = null, PcControlCenter.Plugins.Web.IPageReader? pageReader = null)
     {
         EqDir = Directory.CreateDirectory(Path.Combine(DataDir, "eqapo")).FullName;
         Engine = new ActionEngine(new DefaultSourcePolicy(Security), new ConfirmationService(), Audit);
         Plugins = new PluginManager(Engine, Store, platform: "windows");
         if (builtins)
             foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git,
-                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch }, DataDir))
+                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader }, DataDir))
                 Plugins.AddBuiltIn(p);
         Plugins.Initialize();
     }

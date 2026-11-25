@@ -22,24 +22,62 @@ public sealed class WindowsHardwareMonitor : IHardwareMonitor
     private readonly Lazy<string?> _cpuName = new(() =>
         Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", null)?.ToString()?.Trim());
 
+    // Expensive sources are throttled: a missing source (no nvidia-smi, LibreHardwareMonitor not running, ACPI denied)
+    // is retried every few minutes instead of being spawned/queried on every sample.
+    private readonly Lazy<string?> _videoController = new(VideoControllerName);
+    private NvidiaReading? _nvidiaCache;
+    private DateTimeOffset _nvidiaAt = DateTimeOffset.MinValue, _nvidiaRetryAfter = DateTimeOffset.MinValue;
+    private HwmValues _lhmCache = new(null, null, null, null, null);
+    private DateTimeOffset _lhmAt = DateTimeOffset.MinValue;
+    private double? _acpiCache;
+    private DateTimeOffset _acpiAt = DateTimeOffset.MinValue;
+    private readonly SemaphoreSlim _sampleLock = new(1, 1);
+
     public async Task<HardwareSnapshot> GetSnapshotAsync(CancellationToken ct)
     {
+        await _sampleLock.WaitAsync(ct);
+        try { return await SampleAsync(ct); }
+        finally { _sampleLock.Release(); }
+    }
+
+    private async Task<HardwareSnapshot> SampleAsync(CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
         var cpuUsage = await CpuUsageAsync(ct);
         var (ramUsed, ramTotal, ramUsage) = Memory();
-        var lhm = ReadHardwareMonitorWmi();
-        var nvidia = await NvidiaSmiAsync(ct);
+        if (now - _lhmAt > (_lhmCache.Source is null ? TimeSpan.FromSeconds(60) : TimeSpan.FromSeconds(2)))
+        {
+            _lhmCache = Try(ReadHardwareMonitorWmi, new HwmValues(null, null, null, null, null));
+            _lhmAt = now;
+        }
+        var lhm = _lhmCache;
+        if (now >= _nvidiaRetryAfter && now - _nvidiaAt > TimeSpan.FromSeconds(2))
+        {
+            try { _nvidiaCache = await NvidiaSmiAsync(ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { _nvidiaCache = null; }
+            _nvidiaAt = now;
+            if (_nvidiaCache is null) _nvidiaRetryAfter = now.AddMinutes(5);
+        }
+        var nvidia = _nvidiaCache;
+        if (lhm.CpuTemp is null && now - _acpiAt > TimeSpan.FromSeconds(_acpiCache is null ? 300 : 10))
+        {
+            _acpiCache = Try(AcpiTemperature, null);
+            _acpiAt = now;
+        }
 
         var cpuTemp = lhm.CpuTemp is double ct1 ? new SensorReading(ct1, "°C", Source: lhm.Source)
-            : AcpiTemperature() is double acpi ? new SensorReading(acpi, "°C", Source: "ACPI thermal zone (approximate)")
+            : _acpiCache is double acpi ? new SensorReading(acpi, "°C", Source: "ACPI thermal zone (approximate)")
             : SensorReading.Missing("°C", "Windows exposes no CPU temperature API. Run LibreHardwareMonitor to enable this sensor.");
 
         SensorReading gpuUsage, gpuTemp, gpuMem;
-        string? gpuName = nvidia?.Name ?? lhm.GpuName ?? VideoControllerName();
+        string? gpuName = nvidia?.Name ?? lhm.GpuName ?? Try(() => _videoController.Value, null);
         if (nvidia is not null)
         {
-            gpuUsage = new(nvidia.Usage, "%", Source: "nvidia-smi");
-            gpuTemp = new(nvidia.Temp, "°C", Source: "nvidia-smi");
-            gpuMem = new(nvidia.MemMb, "MB", Source: "nvidia-smi");
+            // NaN must never reach the JSON serializer (it throws): unreported fields are "unavailable".
+            static SensorReading R(double v, string unit) => double.IsFinite(v) ? new(v, unit, Source: "nvidia-smi") : SensorReading.Missing(unit, "nvidia-smi does not report this value on this GPU");
+            gpuUsage = R(nvidia.Usage, "%");
+            gpuTemp = R(nvidia.Temp, "°C");
+            gpuMem = R(nvidia.MemMb, "MB");
         }
         else
         {
@@ -50,6 +88,12 @@ public sealed class WindowsHardwareMonitor : IHardwareMonitor
         }
 
         return new HardwareSnapshot(DateTimeOffset.UtcNow, cpuUsage, cpuTemp, gpuUsage, gpuTemp, gpuMem, ramUsed, ramTotal, ramUsage, _cpuName.Value, gpuName);
+    }
+
+    private static T Try<T>(Func<T> read, T fallback)
+    {
+        try { return read(); }
+        catch (Exception) { return fallback; } // a broken sensor source must never stop the sampling
     }
 
     private async Task<SensorReading> CpuUsageAsync(CancellationToken ct)
@@ -145,10 +189,11 @@ public sealed class WindowsHardwareMonitor : IHardwareMonitor
             var line = (await p.StandardOutput.ReadLineAsync(ct))?.Split(',').Select(s => s.Trim()).ToArray();
             await p.WaitForExitAsync(ct);
             if (p.ExitCode != 0 || line is not { Length: 4 }) return null;
+            // Laptops and some drivers print "[N/A]" for fields they do not expose.
             return new NvidiaReading(line[0], Parse(line[1]), Parse(line[2]), Parse(line[3]));
         }
         catch (System.ComponentModel.Win32Exception) { return null; } // not installed
     }
 
-    private static double Parse(string s) => double.Parse(s, CultureInfo.InvariantCulture);
+    private static double Parse(string s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : double.NaN;
 }

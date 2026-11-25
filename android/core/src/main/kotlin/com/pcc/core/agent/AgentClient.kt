@@ -137,4 +137,9 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun jarvisSettings(): JsonElement = jarvis("GET", "/settings")
     suspend fun jarvisUpdateSettings(changes: JsonObject): JsonElement = jarvis("PUT", "/settings", changes)
     suspend fun jarvisTest(): JsonElement = jarvis("POST", "/test", timeoutMs = 20_000)
+    /** Comparative test of models on the PC (real requests: can take minutes with local models). */
+    suspend fun jarvisEvaluate(models: List<String>): JsonElement =
+        jarvis("POST", "/eval", buildJsonObject { put("models", kotlinx.serialization.json.JsonArray(models.map { kotlinx.serialization.json.JsonPrimitive(it) })) }, timeoutMs = 900_000)
+    /** Last tool executions (tool, arguments, status, duration). */
+    suspend fun jarvisTrace(): JsonElement = jarvis("GET", "/trace")
 }

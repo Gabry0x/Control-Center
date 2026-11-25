@@ -36,6 +36,7 @@ internal fun JarvisPhase.color(): Color = when (this) {
     JarvisPhase.THINKING -> Tokens.violetLight
     JarvisPhase.EXECUTING -> Tokens.cyanLight
     JarvisPhase.SPEAKING -> Tokens.violet
+    JarvisPhase.INTERRUPTED -> Tokens.cyan
     JarvisPhase.ERROR -> Tokens.danger
 }
 
@@ -45,6 +46,7 @@ internal fun JarvisPhase.label(): String = when (this) {
     JarvisPhase.THINKING -> "Sto pensando…"
     JarvisPhase.EXECUTING -> "Sto eseguendo…"
     JarvisPhase.SPEAKING -> "Sto parlando…"
+    JarvisPhase.INTERRUPTED -> "Interrotto, ti ascolto…"
     JarvisPhase.ERROR -> "Si è verificato un problema"
 }
 
@@ -72,7 +74,7 @@ fun JarvisOrb(phase: JarvisPhase, modifier: Modifier = Modifier, size: Dp = 220.
         drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.35f), Color.Transparent), c, r), r, c)
 
         when (phase) {
-            JarvisPhase.LISTENING -> for (i in 0 until 3) {                 // ripples moving outwards
+            JarvisPhase.LISTENING, JarvisPhase.INTERRUPTED -> for (i in 0 until 3) {                 // ripples moving outwards
                 val p = (phaseT + i / 3f) % 1f
                 drawCircle(color.copy(alpha = (1f - p) * 0.6f), core + (r * 0.95f - core) * p, c, style = Stroke(3.dp.toPx()))
             }

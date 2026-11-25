@@ -54,7 +54,8 @@ public sealed class HardwarePlugin(IHardwareMonitor monitor, IApplicationService
 
     public static JsonObject ToJson(HardwareSnapshot s)
     {
-        JsonNode R(SensorReading r) => r.Value is double v
+        // Non-finite values (NaN/∞ from a misbehaving sensor) would make the JSON serializer throw and break the stream.
+        JsonNode R(SensorReading r) => r.Value is double v && double.IsFinite(v)
             ? new JsonObject { ["value"] = Math.Round(v, 1), ["unit"] = r.Unit, ["source"] = r.Source }
             : new JsonObject { ["value"] = null, ["unit"] = r.Unit, ["unavailable"] = r.Unavailable ?? "not supported" };
         return new JsonObject
@@ -74,15 +75,17 @@ public sealed class HardwarePlugin(IHardwareMonitor monitor, IApplicationService
         ["logicalProcessors"] = i.LogicalProcessors,
         ["disks"] = new JsonArray(i.Disks.Select(d => (JsonNode)new JsonObject
         {
-            ["name"] = d.Name, ["label"] = d.Label, ["totalGB"] = d.TotalGb, ["freeGB"] = d.FreeGb,
-            ["usedPercent"] = d.TotalGb > 0 ? Math.Round(100 * (1 - d.FreeGb / d.TotalGb), 1) : null, ["ready"] = d.IsReady,
+            ["name"] = d.Name, ["label"] = d.Label, ["totalGB"] = Finite(d.TotalGb), ["freeGB"] = Finite(d.FreeGb),
+            ["usedPercent"] = d.TotalGb > 0 ? Finite(Math.Round(100 * (1 - d.FreeGb / d.TotalGb), 1)) : null, ["ready"] = d.IsReady,
         }).ToArray()),
         ["network"] = new JsonArray(i.Networks.Select(n => (JsonNode)new JsonObject
         {
             ["name"] = n.Name, ["type"] = n.Type, ["addresses"] = new JsonArray(n.Addresses.Select(a => (JsonNode)a!).ToArray()),
-            ["downloadKBps"] = n.DownloadKBps, ["uploadKBps"] = n.UploadKBps,
+            ["downloadKBps"] = Finite(n.DownloadKBps), ["uploadKBps"] = Finite(n.UploadKBps),
         }).ToArray()),
     };
+
+    private static double? Finite(double? v) => v is double d && double.IsFinite(d) ? d : null;
 
     private static string Summary(HardwareSnapshot s)
     {

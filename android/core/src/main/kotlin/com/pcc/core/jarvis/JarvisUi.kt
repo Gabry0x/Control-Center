@@ -8,7 +8,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 /** The six visual states of the JARVIS screen. */
-enum class JarvisPhase { STANDBY, LISTENING, THINKING, EXECUTING, SPEAKING, ERROR;
+enum class JarvisPhase { STANDBY, LISTENING, THINKING, EXECUTING, SPEAKING, INTERRUPTED, ERROR;
     companion object { fun of(s: String?) = entries.firstOrNull { it.name.equals(s, ignoreCase = true) } ?: STANDBY }
 }
 
@@ -84,7 +84,14 @@ object JarvisReducer {
     /** Italian label for a tool, for the "action in progress" chip. */
     fun describe(tool: String): String = when (tool) {
         "search_web" -> "Cerco sul web"
-        "open_website" -> "Apro il sito"
+        "search_browser" -> "Apro la ricerca nel browser"
+        "open_website", "open_url" -> "Apro il sito"
+        "open_search_result" -> "Apro il risultato"
+        "get_page_content" -> "Leggo la pagina"
+        "whatsapp_open", "whatsapp_status" -> "Apro WhatsApp"
+        "whatsapp_send_message" -> "Invio il messaggio"
+        "whatsapp_prepare_message" -> "Preparo il messaggio"
+        "change_system_volume", "set_mute" -> "Regolo il volume"
         "launch_application" -> "Apro l'applicazione"
         "close_application" -> "Chiudo l'applicazione"
         "manage_window", "list_windows" -> "Gestisco le finestre"

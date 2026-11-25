@@ -14,14 +14,15 @@ namespace PcControlCenter.Agent.Api;
 
 /// <summary>
 /// WebSocket /api/v1/events: pushes "hardware" snapshots (interval chosen by the client, 1–60 s, separate
-/// slower cadence for system/disks), "media" (Spotify now playing, on change) and "action" events from the audit log.
+/// slower cadence for system/disks; sampled once for all clients by <see cref="HardwareHub"/>), "media" (Spotify now
+/// playing, on change), "jarvis" and "action" events from the audit log.
 /// Authenticated like REST.
 /// </summary>
 public static class EventStream
 {
     public static void Map(WebApplication app)
     {
-        app.Map("/api/v1/events", async (HttpContext ctx, DeviceRegistry devices, IHardwareMonitor hardware, ISystemInfoProvider system, INowPlayingService media, IAudioMixer mixer,
+        app.Map("/api/v1/events", async (HttpContext ctx, DeviceRegistry devices, HardwareHub hub, INowPlayingService media, IAudioMixer mixer,
             PcControlCenter.Core.Jarvis.JarvisAssistant jarvis, JarvisConfirmations confirmations,
             ActionEngine engine, IAuditLog audit, ILogger<WebSocketManager> log) =>
         {
@@ -55,21 +56,8 @@ public static class EventStream
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
             try
             {
-                var producer = Task.Run(async () =>
-                {
-                    var nextSystem = DateTimeOffset.MinValue;
-                    while (!cts.IsCancellationRequested)
-                    {
-                        var snap = await hardware.GetSnapshotAsync(cts.Token);
-                        outbox.Writer.TryWrite(new JsonObject { ["event"] = "hardware", ["data"] = HardwarePlugin.ToJson(snap) });
-                        if (DateTimeOffset.UtcNow >= nextSystem)
-                        {
-                            outbox.Writer.TryWrite(new JsonObject { ["event"] = "system", ["data"] = HardwarePlugin.ToJson(system.GetInfo()) });
-                            nextSystem = DateTimeOffset.UtcNow + sysInterval;
-                        }
-                        await Task.Delay(hwInterval, cts.Token);
-                    }
-                }, cts.Token);
+                // Shared, failure-tolerant sampler (one for all clients): see HardwareHub.
+                using var hwSubscription = hub.Subscribe(hwInterval, sysInterval, (type, data) => outbox.Writer.TryWrite(new JsonObject { ["event"] = type, ["data"] = data.DeepClone() }));
                 var mediaProducer = media.IsSupported ? Task.Run(() => MediaLoop(media, mixer, engine, outbox.Writer, log, cts.Token), cts.Token) : Task.CompletedTask;
                 var receiver = Task.Run(async () =>
                 {

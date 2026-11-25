@@ -19,6 +19,7 @@ public static class Permissions
     public const string GitWrite = "git.write";
     public const string WindowControl = "window.control";
     public const string WebSearch = "web.search";
+    public const string MessageSend = "message.send";
 
     public static readonly IReadOnlyDictionary<string, string> Descriptions = new Dictionary<string, string>
     {
@@ -38,5 +39,6 @@ public static class Permissions
         [GitWrite] = "Create commits, branches and push to remotes",
         [WindowControl] = "List, focus, minimize, maximize and close application windows",
         [WebSearch] = "Search the web (the query is sent to the search engine) and read the result titles and links",
+        [MessageSend] = "Prepare and send messages (WhatsApp) — every send needs your explicit confirmation",
     };
 }

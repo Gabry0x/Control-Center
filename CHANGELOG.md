@@ -4,6 +4,42 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-11-25
+Revisione completa di JARVIS: cause e misure in [documentation/JARVIS-REVIEW.md](documentation/JARVIS-REVIEW.md).
+
+### Fixed
+- **Widget fermi**: il campionamento hardware di ogni connessione si interrompeva in silenzio alla prima eccezione
+  (`nvidia-smi` con `[N/A]`, errori WMI, valori NaN); ora un unico campionatore condiviso, tollerante agli errori.
+- **Tool calling in streaming**: le chiamate agli strumenti arrivano a frammenti e venivano eseguite con argomenti vuoti;
+  dopo l'esecuzione i risultati non tornavano al modello e la cronologia diventava invalida.
+- Il router dei comandi rapidi eseguiva azioni con tipo e parametri inesistenti e reagiva a sottostringhe («ok», «avanti»).
+- WhatsApp (app dello Store/MSIX) risultava «non installato»: il rilevamento leggeva solo i collegamenti del menu Start.
+- La ricerca web restituiva 0 risultati senza errore quando DuckDuckGo bloccava la richiesta (HTTP 202).
+- «Metti in pausa» poteva far ripartire la musica (comando toggle): ora pausa/play espliciti.
+- Kokoro restava in memoria dopo l'inattività; Piper ricaricava il modello a ogni frase.
+- Il servizio vocale bloccava l'avvio dell'host; rimossi i servizi vocali duplicati.
+
+### Added
+- Comprensione locale delle richieste italiane (app, ricerche, siti, messaggi, volume, media, finestre) senza chiamate AI.
+- Rilevamento app da menu Start, desktop, Microsoft Store (`shell:AppsFolder`), App Paths e registro; focus delle app già
+  aperte e verifica che la finestra sia comparsa.
+- Modulo WhatsApp: apertura, stato, rubrica, bozza e invio con conferma obbligatoria (a voce o sul telefono).
+- Strumenti web `search_web`, `search_browser`, `open_url`, `open_search_result`, `get_page_content`, fallback Bing.
+- Barge-in: JARVIS smette subito di parlare quando l'utente parla, con soppressione adattiva dell'eco; comandi
+  «Jarvis basta/fermati/stop/aspetta/interrompi»; stato INTERRUPTED.
+- Wake word italiano + inglese con varianti fonetiche e fallback locale Whisper.
+- Risposta vocale progressiva (si parla mentre l'AI scrive), lessico di pronuncia, motore TTS «Migliore disponibile».
+- Personalità con frasi variate e contestuali, memoria delle formulazioni recenti.
+- Selezione degli strumenti pertinenti (−64 % di schema), `/no_think` per Qwen3, riparazione argomenti, traccia delle
+  operazioni, modello veloce opzionale.
+- Diagnostica prestazioni (RAM app/agent/processi, CPU, STT/TTS, wake word, VAD, eco, interruzioni, latenze).
+- Test comparativo dei modelli: `jarvis-model-eval` e `POST /api/v1/jarvis/eval`.
+
+### Changed
+- `search_web` non apre più il browser di default (usa `openInBrowser` o `search_browser`); lo strumento `open_website`
+  si chiama ora `open_url`.
+- L'agent usa il Workstation GC.
+
 ## [2.2.6] - 2026-11-25
 ### Fixed
 - Corretto lo streaming JARVIS verso endpoint AI HTTP/1.1, incluso FreeLLMAPI locale.

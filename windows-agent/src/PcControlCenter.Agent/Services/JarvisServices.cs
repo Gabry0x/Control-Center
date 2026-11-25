@@ -38,6 +38,26 @@ public sealed class JarvisOptions
     public int IdleUnloadDelaySeconds { get; set; } = 180;
     public int PersonalityIrony { get; set; } = 15;
     public bool DynamicSpokenResponses { get; set; } = true;
+
+    // ---- intelligence & latency
+    /// <summary>Model for short requests that still need the AI (e.g. "auto:fast"); empty = always <see cref="Model"/>.</summary>
+    public string FastModel { get; set; } = "";
+    /// <summary>Resolve everyday requests locally (open apps, search, volume, messages) without an AI call.</summary>
+    public bool LocalIntents { get; set; } = true;
+    /// <summary>Offer the model only the tools relevant to the request (strongly recommended for 3–8 B models).</summary>
+    public bool SmartToolSelection { get; set; } = true;
+    /// <summary>Send "/no_think" to Qwen3-family models (no hidden reasoning: 2–3× faster, nothing to strip).</summary>
+    public bool DisableThinking { get; set; } = true;
+
+    // ---- voice: wake word, barge-in, pronunciation
+    /// <summary>"auto" = Windows grammar recognizers (it + en) with the Whisper fallback when they are unavailable; "windows"; "whisper".</summary>
+    public string WakeEngine { get; set; } = "auto";
+    /// <summary>Stop speaking as soon as the user talks over JARVIS.</summary>
+    public bool BargeInEnabled { get; set; } = true;
+    /// <summary>1 (only clear, loud speech) … 10 (very sensitive). 5 = default.</summary>
+    public int BargeInSensitivity { get; set; } = 5;
+    /// <summary>Rewrite English/technical words phonetically for the Italian voices (WhatsApp, ESP32, KiCad…).</summary>
+    public bool PhoneticLexicon { get; set; } = true;
 }
 
 /// <summary>jarvis.json + jarvis-key.bin (DPAPI, current user). The key never leaves the PC: the phone can only set it.</summary>
@@ -108,7 +128,7 @@ public sealed class JarvisSettingsStore(string dataDirectory)
         var o = Options;
         string? key;
         lock (_lock) key = ApiKey;
-        return new LlmSettings(o.BaseUrl, key, o.Model, o.FallbackModels, TimeSpan.FromSeconds(Math.Clamp(o.TimeoutSeconds, 10, 300)));
+        return new LlmSettings(o.BaseUrl, key, o.Model, o.FallbackModels, TimeSpan.FromSeconds(Math.Clamp(o.TimeoutSeconds, 10, 300))) { DisableThinking = o.DisableThinking };
     }
 
     public JsonObject ToJson()
@@ -125,13 +145,16 @@ public sealed class JarvisSettingsStore(string dataDirectory)
             ["azureVoice"] = o.AzureVoice, ["speechRatePercent"] = o.SpeechRatePercent, ["lowResourceMode"] = o.LowResourceMode,
             ["idleUnloadDelaySeconds"] = o.IdleUnloadDelaySeconds, ["personalityIrony"] = o.PersonalityIrony,
             ["dynamicSpokenResponses"] = o.DynamicSpokenResponses,
+            ["fastModel"] = o.FastModel, ["localIntents"] = o.LocalIntents, ["smartToolSelection"] = o.SmartToolSelection, ["disableThinking"] = o.DisableThinking,
+            ["wakeEngine"] = o.WakeEngine, ["bargeInEnabled"] = o.BargeInEnabled, ["bargeInSensitivity"] = o.BargeInSensitivity, ["phoneticLexicon"] = o.PhoneticLexicon,
         };
     }
 }
 
 /// <summary>
-/// Risky actions requested by JARVIS wait here for the user's decision on the phone ("jarvis" confirm event →
-/// POST /api/v1/jarvis/confirm/{id}). Unanswered requests are refused after <see cref="Timeout"/>.
+/// Risky actions requested by JARVIS wait here for the user's decision: on the phone ("jarvis" confirm event →
+/// POST /api/v1/jarvis/confirm/{id}) or by voice (the voice loop listens to the <see cref="Requested"/> event, asks
+/// aloud and calls <see cref="Answer"/>). The first answer wins. Unanswered requests are refused after <see cref="Timeout"/>.
 /// </summary>
 public sealed class JarvisConfirmations : IConfirmationBroker
 {
