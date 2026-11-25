@@ -174,13 +174,18 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         return body;
     }
 
-    /// <summary>Adds the "/no_think" switch to the system prompt of thinking models (Qwen3 family).</summary>
-    internal static IEnumerable<JsonObject> PrepareMessages(LlmSettings s, string model, IReadOnlyList<JsonObject> messages)
+    /// <summary>
+    /// Adds the "/no_think" switch to the system prompt of thinking models (Qwen3 family) and sends an empty string
+    /// instead of a null content (assistant turns with only tool calls): Ollama rejects null with
+    /// "400 invalid message content type: nil".
+    /// </summary>
+    public static IEnumerable<JsonObject> PrepareMessages(LlmSettings s, string model, IReadOnlyList<JsonObject> messages)
     {
         var noThink = s.DisableThinking && IsThinkingModel(model);
         for (var i = 0; i < messages.Count; i++)
         {
             var m = messages[i].DeepClone().AsObject();
+            if (m["content"] is null) m["content"] = "";
             if (noThink && i == 0 && m["role"]?.ToString() == "system" && m["content"] is JsonValue v && v.TryGetValue<string>(out var text) && !text.Contains("/no_think"))
                 m["content"] = text + "\n/no_think";
             yield return m;

@@ -416,6 +416,21 @@ public class AiToolCallingTests
     }
 
     [Fact]
+    public void Assistant_tool_call_turns_never_send_null_content()
+    {
+        var messages = new List<JsonObject>
+        {
+            new() { ["role"] = "user", ["content"] = "scrivi a Marco su WhatsApp" },
+            new() { ["role"] = "assistant", ["content"] = null, ["tool_calls"] = new JsonArray() },
+            new() { ["role"] = "assistant", ["tool_calls"] = new JsonArray() },
+        };
+        var prepared = OpenAiCompatibleClient.PrepareMessages(LlmSettings.Default, "lfm2:1.2b", messages).ToList();
+        Assert.All(prepared, m => Assert.Equal(System.Text.Json.JsonValueKind.String, m["content"]!.GetValueKind()));
+        Assert.Equal("", prepared[1]["content"]!.GetValue<string>());
+        Assert.Null(messages[1]["content"]);                                       // the history itself is not changed
+    }
+
+    [Fact]
     public void Text_tool_calls_from_small_models_are_recognized()
     {
         var reply = OpenAiCompatibleClient.Parse("""{"choices":[{"message":{"role":"assistant","content":"<tool_call>{\"name\":\"launch_application\",\"arguments\":{\"application\":\"chrome\"}}</tool_call>"}}]}""", "m", null);
