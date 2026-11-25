@@ -9,6 +9,7 @@ import com.pcc.core.model.Executor
 import com.pcc.core.model.RiskLevel
 import com.pcc.core.security.AiPolicy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -82,24 +83,35 @@ class ActionEngine(
 
     fun registerAll(handlers: Iterable<LocalActionHandler>) = handlers.forEach(::register)
 
-    /** Reloads the action types published by the agent's modules. */
-    suspend fun refreshRemote(): Result<List<ActionTypeDescriptor>> = runCatching {
-        lastRemoteRefresh = clock()
+    /** Reloads the action types published by the agent's modules. Concurrent calls are serialized. */
+    suspend fun refreshRemote(): Result<List<ActionTypeDescriptor>> = refreshLock.withLock { loadRemote() }
+
+    private suspend fun loadRemote(): Result<List<ActionTypeDescriptor>> = runCatching {
         (remote ?: error("No PC paired")).descriptors().also { _remoteDescriptors.value = it }
     }.onFailure { if (it is CancellationException) throw it }
+        .also { lastRemoteRefresh = clock() }
 
+    private val refreshLock = kotlinx.coroutines.sync.Mutex()
+    /** Time the last load of the PC's action types ended (successfully or not). */
     private var lastRemoteRefresh = Long.MIN_VALUE / 2
 
     /**
      * An action type that is not known yet may simply not have been loaded: the list is fetched when the app connects,
      * and if the PC was not reachable at that moment (agent starting, Wi-Fi reconnecting) it stayed empty while the
-     * live connection recovered on its own — widgets then failed with "'sonar.status' is not available". The list is
-     * reloaded (at most every 5 s) before giving up.
+     * live connection recovered on its own — widgets then failed with "'sonar.status' is not available". Here a missing
+     * type waits for a load already in progress (widgets start at the same moment as the reload on connection) or
+     * triggers one, at most every 5 s while the list is not empty.
      */
     private suspend fun descriptorOrRefresh(type: String): ActionTypeDescriptor? {
         descriptor(type)?.let { return it }
-        if (remote == null || clock() - lastRemoteRefresh < 5_000) return null
-        refreshRemote()
+        if (remote == null) return null
+        val asked = clock()
+        refreshLock.withLock {
+            descriptor(type)?.let { return it }                       // a concurrent load just brought it
+            if (lastRemoteRefresh >= asked) return null               // a load ended after we asked: really unknown
+            if (_remoteDescriptors.value.isNotEmpty() && clock() - lastRemoteRefresh < 5_000) return null
+            loadRemote()
+        }
         return descriptor(type)
     }
 

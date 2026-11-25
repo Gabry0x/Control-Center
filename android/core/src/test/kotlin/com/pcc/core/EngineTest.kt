@@ -7,12 +7,31 @@ import com.pcc.core.model.Actions
 import com.pcc.core.model.jsonObjectOf
 import com.pcc.core.security.AiMode
 import com.pcc.core.security.AiPolicy
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class EngineTest {
+    @Test fun `a widget starting together with the reload waits for it instead of failing`() = runTest {
+        val agent = FakeAgent()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val remote = object : com.pcc.core.engine.RemoteExecutor {
+            override suspend fun descriptors(): List<com.pcc.core.model.ActionTypeDescriptor> { gate.await(); return agent.types }
+            override suspend fun execute(action: ActionDefinition, source: ActionSource, confirmationToken: String?) = agent.execute(action, source, confirmationToken)
+        }
+        val engine = com.pcc.core.engine.ActionEngine(remote, RecordingConfirmer(), clock = { 1_000 })
+        val reload = async { engine.refreshRemote() }           // reload on connection…
+        val widget = async { engine.execute(Actions.of("hardware.status", "Hardware")) } // …and a widget at the same moment
+        kotlinx.coroutines.yield()
+        gate.complete(Unit)
+        assertTrue(reload.await().isSuccess)
+        val r = widget.await()
+        assertTrue(r.isSuccess, r.message)
+        assertEquals(1, agent.executed.size)
+    }
+
     @Test fun `action types are reloaded when the first load failed while the PC was unreachable`() = runTest {
         val agent = FakeAgent()
         var reachable = false
