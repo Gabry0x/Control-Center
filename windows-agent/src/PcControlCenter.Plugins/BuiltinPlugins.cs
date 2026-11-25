@@ -6,6 +6,7 @@ using PcControlCenter.Plugins.Integrations.Git;
 using PcControlCenter.Plugins.Media;
 using PcControlCenter.Plugins.Messaging;
 using PcControlCenter.Plugins.Power;
+using PcControlCenter.Plugins.SmartHome;
 using PcControlCenter.Plugins.Web;
 using PcControlCenter.Plugins.WindowManagement;
 
@@ -26,6 +27,8 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public IPageReader? PageReader { get; init; } = new HttpPageReader();
     /// <summary>Web result lists for search_web; null = only open the results page.</summary>
     public IWebSearch? WebSearch { get; init; } = new FallbackWebSearch(new DuckDuckGoSearch(), new BingSearch());
+    /// <summary>Smart-home devices and their secrets; null = in-memory (tests), created from the data directory.</summary>
+    public SmartHomeService? SmartHome { get; init; }
 }
 
 public static class BuiltinPlugins
@@ -45,5 +48,6 @@ public static class BuiltinPlugins
         new SystemPlugin(p.Power),
         new HardwarePlugin(p.Hardware, p.Apps, p.Audio, p.SystemInfo),
         new GitPlugin(p.Git),
+        new SmartHomePlugin(p.SmartHome ?? SmartHomeService.CreateDefault(dataDirectory, new InMemorySecretVault())),
     };
 }
