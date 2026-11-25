@@ -1,0 +1,149 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using PcControlCenter.Core.Ai;
+
+namespace PcControlCenter.Core.Jarvis;
+
+/// <summary>
+/// Chooses which tools the model sees for a request. Small models (3–8 B parameters) pick the wrong tool far more often
+/// when they get the full catalogue (~50 tools, several kB of schema): a core set plus the categories the request
+/// mentions keeps the prompt short and the choice easy. Tools already used in the conversation stay available.
+/// </summary>
+public static class ToolSelector
+{
+    /// <summary>Always offered: the everyday actions.</summary>
+    public static readonly HashSet<string> Core = new(StringComparer.Ordinal)
+    {
+        "launch_application", "manage_window", "list_windows", "close_application", "list_applications",
+        "search_web", "search_browser", "open_url", "open_website", "open_search_result", "get_page_content",
+        "set_system_volume", "change_system_volume", "set_mute",
+        "spotify_play_pause", "spotify_pause", "spotify_play", "spotify_next_track", "spotify_previous_track", "spotify_now_playing",
+        "whatsapp_open", "whatsapp_send_message", "whatsapp_status", "whatsapp_save_contact",
+        "get_hardware_status", "remember_preference", "forget_preference",
+    };
+
+    private static readonly (Regex Pattern, string[] Categories, string[] Tools)[] Topics =
+    {
+        (Rx(@"spegn|riavvi|ibern|sospend|blocca|bloccare|disconnett|shutdown|restart"), new[] { "system" }, Array.Empty<string>()),
+        (Rx(@"cartell|file|document|apri .*\\|desktop|download"), new[] { "files" }, Array.Empty<string>()),
+        (Rx(@"process|memoria|ram|cpu|gpu|temperatur|ventol|prestazion|lento|carico"), new[] { "hardware" }, new[] { "get_running_processes", "get_pc_context", "get_system_info" }),
+        (Rx(@"git|commit|branch|repository|repo|push|pull"), new[] { "git" }, Array.Empty<string>()),
+        (Rx(@"equalizz|bassi|alti|eq\b|preset"), new[] { "equalizer" }, Array.Empty<string>()),
+        (Rx(@"sonar|chat ?mix|gaming|microfono|cuffie|casse|altoparlant|dispositiv|uscita audio"), new[] { "audio", "sonar" }, Array.Empty<string>()),
+        (Rx(@"spotify|canzon|brano|musica|playlist|shuffle|casuale|ripeti|traccia"), new[] { "media" }, Array.Empty<string>()),
+        (Rx(@"volume|audio|muto"), new[] { "audio" }, Array.Empty<string>()),
+        (Rx(@"finestr|schermo|minimizz|massimizz|primo piano"), new[] { "windows" }, Array.Empty<string>()),
+        (Rx(@"dashboard|macro|pulsant|widget"), new[] { "dashboard", "macro" }, Array.Empty<string>()),
+    };
+
+    private static Regex Rx(string p) => new(p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    public static IReadOnlyList<AiToolDefinition> Select(IReadOnlyList<AiToolDefinition> all, string request, IEnumerable<string> usedRecently, int max = 30)
+    {
+        var text = IntentRouter.Norm(request);
+        var categories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var extra = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (pattern, cats, tools) in Topics)
+            if (pattern.IsMatch(text)) { categories.UnionWith(cats); extra.UnionWith(tools); }
+        var used = usedRecently.ToHashSet(StringComparer.Ordinal);
+
+        var chosen = all.Where(t => Core.Contains(t.Name) || extra.Contains(t.Name) || used.Contains(t.Name) || categories.Contains(t.Category)).ToList();
+        if (chosen.Count > max)
+            // What the request is about comes first; the everyday core fills the remaining slots.
+            chosen = chosen.OrderByDescending(t => categories.Contains(t.Category) || extra.Contains(t.Name) ? 3 : used.Contains(t.Name) ? 2 : 1).Take(max).ToList();
+        return chosen;
+    }
+}
+
+/// <summary>
+/// Fixes the argument mistakes small models make before the Action Engine validates them: numbers and booleans sent as
+/// strings, the parameter called "name"/"app" instead of "application", nulls for optional values. Every change is
+/// reported back to the model in the tool result, so it learns the right shape within the conversation.
+/// </summary>
+public static class ArgumentRepair
+{
+    private static readonly Dictionary<string, string[]> Aliases = new(StringComparer.Ordinal)
+    {
+        ["application"] = new[] { "name", "app", "app_name", "appName", "program", "application_name", "target", "process" },
+        ["query"] = new[] { "q", "search", "text", "search_query", "keywords", "term" },
+        ["url"] = new[] { "link", "website", "site", "address", "uri" },
+        ["level"] = new[] { "volume", "value", "percent", "percentage" },
+        ["delta"] = new[] { "change", "amount", "step", "by" },
+        ["command"] = new[] { "action", "operation", "mode" },
+        ["contact"] = new[] { "to", "recipient", "name", "person", "destinatario" },
+        ["message"] = new[] { "text", "body", "content", "msg", "messaggio" },
+        ["n"] = new[] { "index", "number", "result", "position", "rank" },
+    };
+
+    public static (JsonObject Args, List<string> Notes) Repair(JsonObject args, JsonObject schema)
+    {
+        var notes = new List<string>();
+        var result = new JsonObject();
+        var props = schema["properties"] as JsonObject ?? new JsonObject();
+        foreach (var (k, v) in args) if (v is not null) result[k] = v.DeepClone();
+
+        // Renamed parameters.
+        foreach (var (name, aliases) in Aliases)
+        {
+            if (!props.ContainsKey(name) || result.ContainsKey(name)) continue;
+            var alias = aliases.FirstOrDefault(a => result.ContainsKey(a) && !props.ContainsKey(a));
+            if (alias is null) continue;
+            result[name] = result[alias]!.DeepClone();
+            result.Remove(alias);
+            notes.Add($"'{alias}' renamed to '{name}'");
+        }
+
+        // Types.
+        foreach (var (name, specNode) in props)
+        {
+            if (specNode is not JsonObject spec || !result.TryGetPropertyValue(name, out var value) || value is null) continue;
+            var type = spec["type"]?.ToString();
+            if (value is JsonValue jv && jv.TryGetValue<string>(out var s))
+            {
+                s = s.Trim();
+                if (type is "integer" && double.TryParse(s.TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) { result[name] = (int)Math.Round(d); notes.Add($"'{name}' converted to a number"); }
+                else if (type is "number" && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d2)) { result[name] = d2; notes.Add($"'{name}' converted to a number"); }
+                else if (type is "boolean" && bool.TryParse(s, out var b)) { result[name] = b; notes.Add($"'{name}' converted to a boolean"); }
+                else if (spec["enum"] is JsonArray values)
+                {
+                    var match = values.Select(x => x?.ToString()).FirstOrDefault(x => string.Equals(x, s, StringComparison.OrdinalIgnoreCase));
+                    if (match is not null && match != s) { result[name] = match; notes.Add($"'{name}' normalized to '{match}'"); }
+                }
+                else if (spec["format"]?.ToString() == "uri" && !s.Contains("://") && Regex.IsMatch(s, @"^[\w-]+(\.[\w-]+)+(/.*)?$")) { result[name] = "https://" + s; notes.Add($"'{name}' completed with https://"); }
+            }
+            else if (type is "string" && value is JsonValue nv && (nv.TryGetValue<double>(out _) || nv.TryGetValue<int>(out _))) { result[name] = nv.ToString(); notes.Add($"'{name}' converted to text"); }
+            else if (type is "integer" && value is JsonValue dv && dv.TryGetValue<double>(out var dd) && dd % 1 != 0) { result[name] = (int)Math.Round(dd); notes.Add($"'{name}' rounded"); }
+        }
+
+        // Unknown parameters: drop them only when everything required is present (otherwise let validation explain).
+        if (schema["additionalProperties"] is JsonValue ap && ap.TryGetValue<bool>(out var allowed) && !allowed)
+        {
+            var required = (schema["required"] as JsonArray)?.Select(r => r?.ToString()).Where(r => r is not null).ToList() ?? new();
+            var unknown = result.Select(p => p.Key).Where(k => !props.ContainsKey(k)).ToList();
+            if (unknown.Count > 0 && required.All(r => result.ContainsKey(r!)))
+                foreach (var k in unknown) { result.Remove(k); notes.Add($"unknown parameter '{k}' ignored"); }
+        }
+        return (result, notes);
+    }
+
+    private static readonly Dictionary<string, string[]> Synonyms = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["app"] = new[] { "application" }, ["apps"] = new[] { "application" }, ["program"] = new[] { "application" }, ["programma"] = new[] { "application" },
+        ["open"] = new[] { "launch", "open" }, ["start"] = new[] { "launch" }, ["run"] = new[] { "launch" }, ["apri"] = new[] { "launch", "open" },
+        ["site"] = new[] { "url" }, ["website"] = new[] { "url" }, ["link"] = new[] { "url" }, ["page"] = new[] { "page", "url" },
+        ["sound"] = new[] { "volume" }, ["audio"] = new[] { "volume", "mute" }, ["music"] = new[] { "spotify" }, ["song"] = new[] { "spotify", "track" },
+        ["find"] = new[] { "search" }, ["google"] = new[] { "search" }, ["message"] = new[] { "whatsapp", "send", "message" }, ["msg"] = new[] { "whatsapp", "message" },
+        ["window"] = new[] { "window" }, ["focus"] = new[] { "window" }, ["close"] = new[] { "close" }, ["kill"] = new[] { "close" },
+    };
+
+    /// <summary>Closest tool names to a wrong one ("open_app" → launch_application…), for the error message.</summary>
+    public static IReadOnlyList<string> Suggest(string wrong, IEnumerable<string> names)
+    {
+        var w = wrong.ToLowerInvariant();
+        var words = w.Split('_', '-', '.', ' ').Where(x => x.Length > 0).SelectMany(x => Synonyms.TryGetValue(x, out var syn) ? syn.Append(x) : new[] { x }).ToHashSet();
+        return names
+            .Select(n => (n, overlap: n.Split('_').Count(part => words.Contains(part) || words.Any(x => x.Length > 3 && part.StartsWith(x))), distance: VoiceCommands.Distance(w, n)))
+            .OrderByDescending(x => x.overlap).ThenBy(x => x.distance).Take(3).Select(x => x.n).ToList();
+    }
+}

@@ -52,7 +52,7 @@ public static class PlatformFactory
     public static PcControlCenter.Plugins.PlatformBundle Create() => OperatingSystem.IsWindows()
         ? new(new WindowsApplicationService(), new ShellOpener(), new Audio.WindowsAudioService(), new WindowsMediaKeyService(),
             new WindowsPowerService(), new Hardware.WindowsHardwareMonitor(), new GitRunner(),
-            new Info.SystemInfoProvider(), new Audio.WindowsAudioMixer(), new Audio.EqualizerApoBackend()) { Windows = new WindowsWindowService() }
+            new Info.SystemInfoProvider(), new Audio.WindowsAudioMixer(), new Audio.EqualizerApoBackend()) { Windows = new WindowsWindowService(), Input = new WindowsInputService() }
         : new(new CrossPlatformApplicationService(), new ShellOpener(), new UnsupportedAudioService(), new UnsupportedMediaKeys(),
             new UnsupportedPower(), new BasicHardwareMonitor(), new GitRunner(),
             new Info.SystemInfoProvider(), new UnsupportedAudioMixer(), new Audio.EqualizerApoBackend());

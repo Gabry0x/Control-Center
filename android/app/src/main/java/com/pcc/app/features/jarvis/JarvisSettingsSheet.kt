@@ -85,6 +85,15 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
     var silence by remember { mutableFloatStateOf(1000f) }
     var listen by remember { mutableFloatStateOf(8f) }
     var testResult by remember { mutableStateOf<String?>(null) }
+    var fastModel by remember { mutableStateOf("") }
+    var localIntents by remember { mutableStateOf(true) }
+    var smartTools by remember { mutableStateOf(true) }
+    var noThink by remember { mutableStateOf(true) }
+    var wakeEngine by remember { mutableStateOf("auto") }
+    var bargeIn by remember { mutableStateOf(true) }
+    var bargeSensitivity by remember { mutableFloatStateOf(5f) }
+    var phonetic by remember { mutableStateOf(true) }
+    var evalResult by remember { mutableStateOf<String?>(null) }
 
     fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
     fun JsonObject.b(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull
@@ -104,6 +113,9 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             speechRate = (o.i("speechRatePercent") ?: 100).toFloat(); lowResource = o.b("lowResourceMode") != false
             idleUnload = (o.i("idleUnloadDelaySeconds") ?: 180).toFloat(); irony = (o.i("personalityIrony") ?: 15).toFloat()
             dynamicSpeech = o.b("dynamicSpokenResponses") != false
+            fastModel = o.s("fastModel").orEmpty(); localIntents = o.b("localIntents") != false; smartTools = o.b("smartToolSelection") != false
+            noThink = o.b("disableThinking") != false; wakeEngine = o.s("wakeEngine") ?: "auto"; bargeIn = o.b("bargeInEnabled") != false
+            bargeSensitivity = (o.i("bargeInSensitivity") ?: 5).toFloat(); phonetic = o.b("phoneticLexicon") != false
         }.onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Impostazioni non disponibili")); onDismiss() }
     }
 
@@ -144,11 +156,37 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                 }) { Text("Prova connessione") }
             }
             testResult?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("✓")) Tokens.ok else MaterialTheme.colorScheme.onSurfaceVariant) }
+            OutlinedTextField(fastModel, { fastModel = it.trim() }, label = { Text("Modello veloce per richieste brevi (es. auto:fast, vuoto = no)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Toggle("Comandi comuni senza AI", "Apri app, ricerche, volume, messaggi: eseguiti subito, senza attendere il modello", localIntents) { localIntents = it }
+            Toggle("Solo strumenti pertinenti", "Il modello riceve ~25 strumenti invece di tutti: più preciso e veloce con modelli piccoli", smartTools) { smartTools = it }
+            Toggle("Niente ragionamento nascosto (Qwen3)", "Invia /no_think: risposte 2–3 volte più rapide", noThink) { noThink = it }
+            OutlinedButton(onClick = {
+                evalResult = "Test dei modelli in corso (14 richieste per modello)…"
+                scope.launch {
+                    val models = (listOf(model) + fallbacks.split(',') + listOf(fastModel)).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    evalResult = c.jarvis.evaluate(models).fold({ r ->
+                        (r as? JsonArray)?.joinToString("\n") { e ->
+                            val o = e as? JsonObject
+                            "${o?.s("model")}: ${o?.s("score")}% · strumenti ${o?.s("toolCorrect")}/${o?.s("cases")} · parametri ${o?.s("argsCorrect")}/${o?.s("cases")} · ${o?.s("avgLatencyMs")} ms"
+                        } ?: "Nessun risultato"
+                    }, { "✗ " + it.message })
+                }
+            }) { Text("Confronta i modelli configurati") }
+            evalResult?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             Text("Voce (sul PC)", style = MaterialTheme.typography.titleMedium)
             Toggle("Voce attiva", "Microfono, riconoscimento e risposta parlata", voice) { voice = it }
-            Toggle("\"Jarvis, wake up\"", "Ascolto della parola di attivazione in background (locale, nessun audio inviato)", wake) { wake = it }
+            Toggle("\"Jarvis, svegliati\" / \"Jarvis, wake up\"", "Ascolto della parola di attivazione in background (locale, nessun audio inviato)", wake) { wake = it }
+            Text("Riconoscimento parola di attivazione", style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("auto" to "Automatico", "windows" to "Windows", "whisper" to "Whisper locale").forEach { (id, label) -> FilterChip(wakeEngine == id, { wakeEngine = id }, { Text(label) }) }
+            }
+            Toggle("Interrompi quando parlo", "Se parli mentre JARVIS risponde, si ferma subito e ti ascolta", bargeIn) { bargeIn = it }
+            if (bargeIn) {
+                Text("Sensibilità interruzione: ${bargeSensitivity.roundToInt()} / 10 (bassa con altoparlanti, alta con cuffie)", style = MaterialTheme.typography.labelMedium)
+                NeonSlider((bargeSensitivity - 1f) / 9f, { bargeSensitivity = 1f + it * 9f }, {}, "Sensibilità interruzione")
+            }
             OutlinedTextField(voiceName, { voiceName = it }, label = { Text("Voce (es. Elsa, Cosimo; vuoto = automatica)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Text("Volume voce: ${volume.roundToInt()}%", style = MaterialTheme.typography.labelMedium)
             NeonSlider(volume / 100f, { volume = it * 100f }, {}, "Volume voce")
@@ -169,8 +207,12 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                 listOf("windows" to "Windows", "piper" to "Piper").forEach { (id, label) -> FilterChip(ttsProvider == id, { ttsProvider = id }, { Text(label) }) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("kokoro" to "Kokoro", "azure" to "Azure").forEach { (id, label) -> FilterChip(ttsProvider == id, { ttsProvider = id }, { Text(label) }) }
+                listOf("kokoro" to "Kokoro", "azure" to "Azure", "auto" to "Migliore disponibile").forEach { (id, label) -> FilterChip(ttsProvider == id, { ttsProvider = id }, { Text(label) }) }
             }
+            if (ttsProvider == "auto") {
+                Text("Usa Azure se configurato, altrimenti Kokoro, Piper o la voce di Windows, in quest'ordine.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Toggle("Pronuncia termini tecnici", "Legge correttamente WhatsApp, ESP32, KiCad, YouTube…", phonetic) { phonetic = it }
             if (ttsProvider == "piper") {
                 Text("Voce italiana Riccardo: sintesi offline. Richiede Piper e il modello installati sul PC.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -206,6 +248,8 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                         if (azureKey.isNotBlank()) put("azureSpeechKey", azureKey.trim())
                         put("speechRatePercent", speechRate.roundToInt()); put("lowResourceMode", lowResource)
                         put("idleUnloadDelaySeconds", idleUnload.roundToInt()); put("personalityIrony", irony.roundToInt()); put("dynamicSpokenResponses", dynamicSpeech)
+                        put("fastModel", fastModel); put("localIntents", localIntents); put("smartToolSelection", smartTools); put("disableThinking", noThink)
+                        put("wakeEngine", wakeEngine); put("bargeInEnabled", bargeIn); put("bargeInSensitivity", bargeSensitivity.roundToInt()); put("phoneticLexicon", phonetic)
                     }
                     c.jarvis.updateSettings(changes)
                         .onSuccess { apiKey = ""; azureKey = ""; hasKey = it.b("hasApiKey") == true; hasAzureKey = it.b("hasAzureSpeechKey") == true; snackbar.showSnackbar("✓ Impostazioni JARVIS salvate"); onDismiss() }

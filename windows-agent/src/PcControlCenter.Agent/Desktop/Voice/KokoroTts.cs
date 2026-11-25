@@ -1,60 +1,46 @@
 using KokoroSharp.Core;
 using KokoroSharp.Processing;
 using NAudio.Wave;
+using PcControlCenter.Agent.Services;
 
 namespace PcControlCenter.Agent.Desktop.Voice;
 
-public sealed class KokoroTts(string dataDirectory) : IStreamingTts
+/// <summary>
+/// Kokoro (local neural TTS on the CPU) with the Italian male voice Nicola. The ONNX model is ~300 MB in memory: it is
+/// loaded on first use and released by <see cref="Release"/> when JARVIS has been idle (low-resource mode).
+/// </summary>
+public sealed class KokoroTts(string dataDirectory) : ISpeechSynthesizer
 {
     private readonly string _modelPath = Path.Combine(dataDirectory, "kokoro", "kokoro.onnx");
     private readonly string _voicePath = Path.Combine(AppContext.BaseDirectory, "voices", "im_nicola.npy");
-    private readonly SemaphoreSlim _speakLock = new(1, 1);
-    private readonly object _gate = new();
+    private readonly SemaphoreSlim _lock = new(1, 1);
     private KokoroModel? _model;
     private KokoroVoice? _voice;
-    private CancellationTokenSource? _active;
-    private WaveOutEvent? _output;
-    private float _volume = .85f;
     private float _speed = 1f;
 
-    public void Configure(string voiceName, int volume, int ratePercent = 100)
-    {
-        lock (_gate)
-        {
-            _volume = Math.Clamp(volume, 0, 100) / 100f;
-            _speed = Math.Clamp(ratePercent, 50, 200) / 100f;
-        }
-    }
+    public string Name => "kokoro:im_nicola";
 
-    public async Task SpeakStreamAsync(IAsyncEnumerable<string> sentences, CancellationToken ct)
+    public void Configure(JarvisOptions o) => _speed = Math.Clamp(o.SpeechRatePercent, 50, 200) / 100f;
+
+    public async Task<AudioClip> SynthesizeAsync(string text, CancellationToken ct)
     {
-        await _speakLock.WaitAsync(ct);
+        await _lock.WaitAsync(ct);
         try
         {
-            using var active = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            lock (_gate) _active = active;
-            try
+            var segments = await Task.Run(() => Prepare(text), ct);
+            var all = new List<float>();
+            foreach (var segment in segments)
             {
-                await foreach (var sentence in sentences.WithCancellation(active.Token))
-                {
-                    if (string.IsNullOrWhiteSpace(sentence)) continue;
-                    active.Token.ThrowIfCancellationRequested();
-                    var segments = await Task.Run(() => Prepare(sentence), active.Token);
-                    foreach (var segment in segments)
-                    {
-                        active.Token.ThrowIfCancellationRequested();
-                        float volume, speed;
-                        lock (_gate) { volume = _volume; speed = _speed; }
-                        var samples = await Task.Run(() => _model!.Infer(segment, _voice!.Features, speed), active.Token);
-                        active.Token.ThrowIfCancellationRequested();
-                        if (samples.Length == 0) throw new InvalidOperationException("Kokoro non ha prodotto audio.");
-                        await PlayAsync(samples, volume, active.Token);
-                    }
-                }
+                ct.ThrowIfCancellationRequested();
+                var samples = await Task.Run(() => _model!.Infer(segment, _voice!.Features, _speed), ct);
+                all.AddRange(samples);
             }
-            finally { lock (_gate) _active = null; }
+            if (all.Count == 0) throw new InvalidOperationException("Kokoro non ha prodotto audio.");
+            var bytes = new byte[all.Count * sizeof(float)];
+            Buffer.BlockCopy(all.ToArray(), 0, bytes, 0, bytes.Length);
+            return new AudioClip(WaveFormat.CreateIeeeFloatWaveFormat(24000, 1), bytes);
         }
-        finally { _speakLock.Release(); }
+        finally { _lock.Release(); }
     }
 
     private List<int[]> Prepare(string text)
@@ -96,47 +82,17 @@ public sealed class KokoroTts(string dataDirectory) : IStreamingTts
         return segments;
     }
 
-    private async Task PlayAsync(float[] samples, float volume, CancellationToken ct)
+    public void Release()
     {
-        var bytes = new byte[samples.Length * sizeof(float)];
-        Buffer.BlockCopy(samples, 0, bytes, 0, bytes.Length);
-        using var audio = new MemoryStream(bytes, writable: false);
-        using var source = new RawSourceWaveStream(audio, WaveFormat.CreateIeeeFloatWaveFormat(24000, 1));
-        using var output = new WaveOutEvent();
-        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        output.PlaybackStopped += (_, e) =>
-        {
-            if (e.Exception is not null) finished.TrySetException(e.Exception);
-            else finished.TrySetResult();
-        };
-        output.Init(source);
-        output.Volume = volume;
-        lock (_gate) _output = output;
-        try
-        {
-            using var registration = ct.Register(output.Stop);
-            ct.ThrowIfCancellationRequested();
-            output.Play();
-            await finished.Task;
-            ct.ThrowIfCancellationRequested();
-        }
-        finally { lock (_gate) _output = null; }
-    }
-
-    public void Stop()
-    {
-        lock (_gate)
-        {
-            _active?.Cancel();
-            _output?.Stop();
-        }
+        if (!_lock.Wait(0)) return;
+        try { _model?.Dispose(); _model = null; }
+        finally { _lock.Release(); }
     }
 
     public void Dispose()
     {
-        Stop();
-        _speakLock.Wait();
-        try { _model?.Dispose(); }
-        finally { _speakLock.Release(); _speakLock.Dispose(); }
+        _lock.Wait();
+        try { _model?.Dispose(); _model = null; }
+        finally { _lock.Release(); _lock.Dispose(); }
     }
 }

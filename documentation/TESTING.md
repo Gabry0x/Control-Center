@@ -6,6 +6,19 @@ scripts/test-all.sh            # agent (xUnit) + android core (JUnit) — nessun
 cd android && ./gradlew :app:assembleDebug :app:lintDebug   # richiede Android SDK (CI)
 ```
 
+## JARVIS (2.3)
+```bash
+cd windows-agent && dotnet test                                   # include IntentRouter, tool calling in streaming, app,
+                                                                  # WhatsApp, web, personalità, voce, hub hardware
+dotnet run --project src/PcControlCenter.BenchmarkRunner -- --models "qwen3.5:4b,auto" --url http://localhost:3001/v1
+```
+Risultati misurati durante lo sviluppo e cosa resta da verificare sul PC: [JARVIS-REVIEW.md](JARVIS-REVIEW.md).
+
+Checklist vocale sul PC: «Jarvis, svegliati» / «Jarvis, wake up» / «Ehi Jarvis» / «Hey Jarvis» con voce normale e bassa,
+a 1 e 3 metri, con musica di sottofondo; interrompere una risposta lunga parlando e con «Jarvis, basta», sia con le
+cuffie sia con gli altoparlanti (nessuna autointerruzione); «Aprimi WhatsApp» con WhatsApp chiuso e già aperto;
+«Scrivi a Marco che arrivo tra dieci minuti» → «Confermo»; pannello Diagnostica → Prestazioni dopo 30–60 minuti.
+
 ## Checklist manuale (Windows 10 e 11, Android 8+)
 1. Installare l'agent, verificare l'icona nella tray e il QR (doppio clic).
 2. Scansionare il QR con la fotocamera del telefono → si apre l'app → pairing.

@@ -92,6 +92,14 @@ class AppContainer(context: Context) {
         engine.registerAll(localHandlers.all())
         engine.registerAll(PluginHandlers { client }.all())
         localHandlers.aiRunner = com.pcc.core.engine.AiPromptRunner { prompt -> ActionResult.ok(assistant.send(prompt)) }
+        // Every (re)connection of the live channel reloads the PC's action types: the first load may have failed while
+        // the PC was unreachable, and modules may have been enabled or updated in the meantime.
+        scope.launch {
+            events.state.collect { state ->
+                if (state == ConnectionState.CONNECTED) engine.refreshRemote()
+                    .onFailure { diagnostics.info("connection", "Cannot load the PC actions: ${it.message}") }
+            }
+        }
     }
 
     suspend fun start() {

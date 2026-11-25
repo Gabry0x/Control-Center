@@ -27,7 +27,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pcc.app.LocalContainer
@@ -76,13 +79,32 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
             KeyValue("Action types", "${c.engine.descriptors().size} (${c.engine.remoteDescriptors.value.size} from PC)")
         }
         PccCard {
-            Text("Metriche JARVIS (aggiornamento ogni 3 s)", style = MaterialTheme.typography.titleMedium)
+            Text("Prestazioni (aggiornamento ogni 3 s)", style = MaterialTheme.typography.titleMedium)
             val m = jarvisMetrics
+            fun JsonElement?.at(vararg path: String): String {
+                var e: JsonElement? = this
+                for (k in path) e = (e as? JsonObject)?.get(k)
+                return (e as? JsonPrimitive)?.contentOrNull ?: "—"
+            }
+            // This app's own memory (proportional set size of the process), measured on this device.
+            KeyValue("RAM app (questo dispositivo)", "${android.os.Debug.getPss() / 1024} MB")
             if (m != null) {
-                KeyValue("Richieste", "${m["totalRequests"]?.jsonPrimitive?.content ?: "0"} · riuscite ${m["successfulRequests"]?.jsonPrimitive?.content ?: "0"} · fallite ${m["failedRequests"]?.jsonPrimitive?.content ?: "0"}")
-                KeyValue("Successo", "${((m["successRate"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0) * 100).toInt()}%")
-                KeyValue("Latenza media", "${m["averageLatencyMs"]?.jsonPrimitive?.content ?: "—"} ms")
-                KeyValue("CPU / RAM PC", "${m["currentCpuPercent"]?.jsonPrimitive?.content ?: "—"}% / ${m["currentRamMB"]?.jsonPrimitive?.content ?: "—"} MB")
+                val agentRam = "${m.at("process", "agent", "workingSetMB")} MB (privata ${m.at("process", "agent", "privateMB")} · gestita ${m.at("process", "agent", "managedHeapMB")})"
+                KeyValue("RAM Windows Agent", agentRam)
+                KeyValue("RAM processi collegati", "${m.at("process", "totalWorkingSetMB")} MB · ${m.at("process", "processCount")} processi")
+                if (m.at("process", "duplicateAgent") == "true") Text("⚠ Più istanze dell'agent sono in esecuzione: chiudine una (raddoppiano RAM e microfono).", color = Tokens.danger)
+                KeyValue("CPU agent", "${m.at("process", "agent", "cpuPercent")}% · ${m.at("process", "agent", "threads")} thread · GC ${m.at("process", "agent", "gcMode")}")
+                KeyValue("Modello AI", "${m.at("ai", "model")} (ultimo servito: ${m.at("ai", "lastServedModel")})")
+                KeyValue("Connessione", "${state.name.lowercase()} · ${m.at("connection", "dashboards")} dashboard · ultimo campione ${m.at("connection", "lastHardwareSample").take(19)}")
+                KeyValue("Richieste", "${m.at("totalRequests")} (locali ${m.at("localRequests")}, AI ${m.at("aiRequests")}) · fallite ${m.at("failedRequests")} · tool non validi ${m.at("ai", "invalidToolCalls")}")
+                KeyValue("Latenza", "media ${m.at("averageLatencyMs")} ms · ultima ${m.at("lastLatencyMs")} ms")
+                KeyValue("Motore STT", m.at("voice", "stt"))
+                KeyValue("Motore TTS", m.at("voice", "tts"))
+                KeyValue("Wake word", "${m.at("voice", "wakeEngine")} · ${m.at("voice", "wakeStatus")} · rilevate ${m.at("voice", "wakeDetections")}")
+                KeyValue("VAD / stato voce", m.at("voice", "vad"))
+                KeyValue("Eco", "${m.at("voice", "echoControl")} · accoppiamento ${m.at("voice", "echoCoupling")}")
+                KeyValue("Interruzioni vocali", "${m.at("voice", "bargeIns")} (comandi stop ${m.at("voice", "stopCommands")})")
+                m.at("connection", "hardwareError").takeIf { it != "—" }?.let { Text("Sensori: $it", color = Tokens.muted) }
             } else Text(diagnosticsError ?: "Caricamento metriche…", color = Tokens.muted)
         }
         Row(Modifier.padding(vertical = 8.dp)) {

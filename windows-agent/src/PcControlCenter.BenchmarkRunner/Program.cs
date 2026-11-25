@@ -1,118 +1,57 @@
 using System.Text.Json;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using PcControlCenter.Agent.Desktop.Voice.Benchmarks;
-using PcControlCenter.Agent.Services;
-using PcControlCenter.Core.Jarvis;
 using PcControlCenter.Core.Actions;
+using PcControlCenter.Core.Ai;
+using PcControlCenter.Core.Jarvis;
+using PcControlCenter.Core.Plugins;
+using PcControlCenter.Core.Security;
+using PcControlCenter.Platform.Windows;
+using PcControlCenter.Plugins;
 
-namespace PcControlCenter.BenchmarkRunner;
+// Compares LLMs on the requests JARVIS must handle, with JARVIS's real tool schema (no action is executed: only the
+// model's tool choice and arguments are scored). Every number comes from a real request to the endpoint.
+//
+//   dotnet run --project src/PcControlCenter.BenchmarkRunner -- --models "qwen3.5:4b,qwen3:8b,auto" [--url http://localhost:3001/v1] [--key KEY] [--out report.json]
+//
+// The same suite is available inside the agent: POST /api/v1/jarvis/eval {"models":[...]}.
 
-/// <summary>
-/// Standalone benchmark runner for JARVIS voice pipeline.
-/// Run this to measure baseline performance before and after optimizations.
-/// </summary>
-public static class Program
+string Arg(string name, string fallback) => args.SkipWhile(a => a != name).Skip(1).FirstOrDefault() ?? fallback;
+var url = Arg("--url", "http://localhost:3001/v1");
+var key = Arg("--key", Environment.GetEnvironmentVariable("FREELLMAPI_KEY") ?? "");
+var models = Arg("--models", "auto").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+var output = Arg("--out", $"jarvis-model-eval-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.json");
+
+var dataDir = Directory.CreateTempSubdirectory("pcc-eval-").FullName;
+var engine = new ActionEngine(new DefaultSourcePolicy(new SecurityOptions()), new ConfirmationService(), new InMemoryAuditLog());
+var plugins = new PluginManager(engine, new InMemoryPluginStateStore(), platform: "windows");
+foreach (var p in BuiltinPlugins.Create(PlatformFactory.Create(), dataDir)) plugins.AddBuiltIn(p);
+plugins.Initialize();
+var tools = ToolCatalog.Build(engine.GetDescriptors());
+var client = new OpenAiCompatibleClient(() => new LlmSettings(url, string.IsNullOrEmpty(key) ? null : key, models[0], Array.Empty<string>(), TimeSpan.FromSeconds(90)));
+
+int SchemaBytes(IEnumerable<AiToolDefinition> t) => t.Sum(x => x.Name.Length + x.Description.Length + x.InputSchema.ToJsonString().Length + 60);
+var selectedSizes = ModelEvaluator.Cases.Select(c => ToolSelector.Select(tools, c.Request, Array.Empty<string>())).ToList();
+Console.WriteLine($"Tool schema sent to the model: all {tools.Count} tools = {SchemaBytes(tools) / 1024.0:0.0} kB; " +
+                  $"with smart selection avg {selectedSizes.Average(s => s.Count):0} tools = {selectedSizes.Average(s => SchemaBytes(s)) / 1024.0:0.0} kB");
+var sw = System.Diagnostics.Stopwatch.StartNew();
+var routed = 0;
+for (var i = 0; i < 1000; i++) foreach (var c in ModelEvaluator.Cases) if (IntentRouter.Route(c.Request) is not null && i == 0) routed++;
+var perRoute = sw.Elapsed.TotalMilliseconds / (1000.0 * ModelEvaluator.Cases.Count);
+var composer = new ResponseComposer();
+sw.Restart();
+for (var i = 0; i < 10000; i++) composer.Say(Situation.AppOpened, Slots.Of(("app", "Chrome")));
+Console.WriteLine($"Local understanding: {routed}/{ModelEvaluator.Cases.Count} eval requests resolved without the AI, {perRoute:0.000} ms per request; " +
+                  $"varied local reply {sw.Elapsed.TotalMilliseconds / 10000:0.000} ms");
+Console.WriteLine($"Endpoint {url} · {tools.Count} tools · {ModelEvaluator.Cases.Count} cases · models: {string.Join(", ", models)}\n");
+var reports = new List<ModelReport>();
+foreach (var model in models)
 {
-    public static async Task<int> Main(string[] args)
-    {
-        Console.WriteLine("========================================================");
-        Console.WriteLine("  JARVIS Voice Pipeline Benchmark Runner");
-        Console.WriteLine("========================================================\n");
-
-        // Setup DI similar to the agent
-        var dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PcControlCenter", "agent");
-        Directory.CreateDirectory(dataDir);
-
-        var services = new ServiceCollection();
-
-        // Core services
-        services.AddSingleton(new AgentOptions { DataDirectory = dataDir, AgentName = "ControlCenter" });
-        services.AddSingleton(new SecuritySettingsStore(dataDir));
-        services.AddSingleton<ISourcePolicy>(new DefaultSourcePolicy(new SecurityOptions()));
-        services.AddSingleton<ConfirmationService>();
-        services.AddSingleton<IAuditLog>(new JsonlAuditLog(Path.Combine(dataDir, "logs", "audit.jsonl")));
-        services.AddSingleton<ActionEngine>();
-        services.AddSingleton<IPluginStateStore>(new FilePluginStateStore(Path.Combine(dataDir, "plugins")));
-        services.AddSingleton(sp =>
-        {
-            var pm = new PluginManager(sp.GetRequiredService<ActionEngine>(), sp.GetRequiredService<IPluginStateStore>(), sp.GetRequiredService<ILogger<PluginManager>>());
-            // Note: No built-in plugins for benchmark runner
-            pm.Initialize();
-            return pm;
-        });
-
-        // JARVIS services
-        var jarvisSettings = new JarvisSettingsStore(dataDir);
-        services.AddSingleton(jarvisSettings);
-        services.AddSingleton(new JarvisMemory(Path.Combine(dataDir, "jarvis", "memory.json")));
-        services.AddSingleton<JarvisConfirmations>();
-        services.AddSingleton<ILlmClient>(new OpenAiCompatibleClient(jarvisSettings.Llm));
-        services.AddSingleton(sp =>
-        {
-            sp.GetRequiredService<PluginManager>(); // ensure plugins initialized
-            return new JarvisAssistant(sp.GetRequiredService<ActionEngine>(), sp.GetRequiredService<ILlmClient>(),
-                sp.GetRequiredService<JarvisMemory>(), sp.GetRequiredService<JarvisConfirmations>(),
-                () => "BenchmarkPC");
-        });
-        services.AddSingleton<JarvisBenchmark>();
-
-        // Logging
-        services.AddLogging(builder => builder.AddConsole().SetMinimumLevel(LogLevel.Information));
-
-        var provider = services.BuildServiceProvider();
-
-        // Get services
-        var benchmark = provider.GetRequiredService<JarvisBenchmark>();
-        var jarvis = provider.GetRequiredService<JarvisAssistant>();
-        var settings = provider.GetRequiredService<JarvisSettingsStore>();
-
-        Console.WriteLine($"Configuration:");
-        Console.WriteLine($"  Data Directory: {dataDir}");
-        Console.WriteLine($"  LLM Endpoint: {settings.Options.BaseUrl}");
-        Console.WriteLine($"  LLM Model: {settings.Options.Model}");
-        Console.WriteLine($"  Whisper Model: {settings.Options.WhisperModel}");
-        Console.WriteLine($"  Voice Enabled: {settings.Options.VoiceEnabled}");
-        Console.WriteLine($"  Wake Word Enabled: {settings.Options.WakeWordEnabled}");
-        Console.WriteLine();
-
-        // Check if quick or full benchmark requested
-        var runFull = args.Contains("--full") || args.Contains("-f");
-        var outputFile = args.FirstOrDefault(a => a.StartsWith("--output="))?.Split('=')[1]
-            ?? Path.Combine(dataDir, $"jarvis-benchmark-{(runFull ? "full" : "quick")}-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}.json");
-
-        Console.WriteLine($"Running {(runFull ? "FULL" : "QUICK")} benchmark...");
-        Console.WriteLine($"Output: {outputFile}\n");
-
-        BenchmarkReport report;
-        try
-        {
-            if (runFull)
-            {
-                report = await benchmark.RunFullBenchmarkAsync();
-            }
-            else
-            {
-                report = await benchmark.RunQuickBenchmarkAsync();
-            }
-
-            // Save report
-            report.SaveToFile(outputFile);
-
-            Console.WriteLine("\n========================================================");
-            Console.WriteLine("  BENCHMARK COMPLETE");
-            Console.WriteLine("========================================================\n");
-            Console.WriteLine(report.Summary);
-            Console.WriteLine($"\nFull report saved to: {outputFile}");
-
-            return 0;
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"\n[ERROR] Benchmark failed: {ex.Message}");
-            Console.WriteLine(ex.StackTrace);
-            return 1;
-        }
-    }
+    Console.Write($"{model,-28} ");
+    var report = await ModelEvaluator.RunAsync(client, model, tools);
+    reports.Add(report);
+    Console.WriteLine($"score {report.Score,5}%  tool {report.ToolCorrect}/{report.Cases}  args {report.ArgsCorrect}/{report.Cases}  json {report.ValidJson}/{report.Cases}  avg {report.AvgLatencyMs} ms  p90 {report.P90LatencyMs} ms");
+    foreach (var r in report.Results.Where(r => !r.ArgsCorrect))
+        Console.WriteLine($"    ✗ {r.Request} → {r.Tool ?? "(no tool)"} {r.Arguments} {r.Error}");
 }
+File.WriteAllText(output, JsonSerializer.Serialize(reports, new JsonSerializerOptions { WriteIndented = true }));
+Console.WriteLine($"\nReport: {Path.GetFullPath(output)}");
+try { Directory.Delete(dataDir, true); } catch (IOException) { }

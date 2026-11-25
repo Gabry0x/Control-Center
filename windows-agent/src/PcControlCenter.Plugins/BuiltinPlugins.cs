@@ -4,6 +4,7 @@ using PcControlCenter.Plugins.Files;
 using PcControlCenter.Plugins.Hardware;
 using PcControlCenter.Plugins.Integrations.Git;
 using PcControlCenter.Plugins.Media;
+using PcControlCenter.Plugins.Messaging;
 using PcControlCenter.Plugins.Power;
 using PcControlCenter.Plugins.Web;
 using PcControlCenter.Plugins.WindowManagement;
@@ -19,8 +20,12 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     /// <summary>Executable icons for the phone (desktop build).</summary>
     public IAppIconService AppIcons { get; init; } = new UnsupportedAppIcons();
     public IWindowService Windows { get; init; } = new UnsupportedWindows();
+    /// <summary>Keyboard input (WhatsApp send after confirmation).</summary>
+    public IInputService Input { get; init; } = new UnsupportedInput();
+    /// <summary>Reads web pages as text for get_page_content; null = not available.</summary>
+    public IPageReader? PageReader { get; init; } = new HttpPageReader();
     /// <summary>Web result lists for search_web; null = only open the results page.</summary>
-    public IWebSearch? WebSearch { get; init; } = new DuckDuckGoSearch();
+    public IWebSearch? WebSearch { get; init; } = new FallbackWebSearch(new DuckDuckGoSearch(), new BingSearch());
 }
 
 public static class BuiltinPlugins
@@ -28,8 +33,9 @@ public static class BuiltinPlugins
     /// <param name="dataDirectory">Where plugins that keep their own data (equalizer presets) store it.</param>
     public static IReadOnlyList<IPlugin> Create(PlatformBundle p, string dataDirectory, LaunchTracker? tracker = null) => new IPlugin[]
     {
-        new ApplicationsPlugin(p.Apps, tracker ?? new LaunchTracker(), p.AppIcons),
-        new WebPlugin(p.Shell, p.Apps, p.WebSearch),
+        new ApplicationsPlugin(p.Apps, tracker ?? new LaunchTracker(), p.AppIcons, p.Windows),
+        new Messaging.WhatsAppPlugin(p.Apps, p.Windows, p.Input, p.Shell),
+        new WebPlugin(p.Shell, p.Apps, p.WebSearch, p.PageReader),
         new WindowsPlugin(p.Windows),
         new FilesPlugin(p.Shell),
         new AudioPlugin(p.Audio, p.Mixer),

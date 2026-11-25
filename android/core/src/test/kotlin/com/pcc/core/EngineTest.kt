@@ -7,12 +7,48 @@ import com.pcc.core.model.Actions
 import com.pcc.core.model.jsonObjectOf
 import com.pcc.core.security.AiMode
 import com.pcc.core.security.AiPolicy
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class EngineTest {
+    @Test fun `a widget starting together with the reload waits for it instead of failing`() = runTest {
+        val agent = FakeAgent()
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val remote = object : com.pcc.core.engine.RemoteExecutor {
+            override suspend fun descriptors(): List<com.pcc.core.model.ActionTypeDescriptor> { gate.await(); return agent.types }
+            override suspend fun execute(action: ActionDefinition, source: ActionSource, confirmationToken: String?) = agent.execute(action, source, confirmationToken)
+        }
+        val engine = com.pcc.core.engine.ActionEngine(remote, RecordingConfirmer(), clock = { 1_000 })
+        val reload = async { engine.refreshRemote() }           // reload on connection…
+        val widget = async { engine.execute(Actions.of("hardware.status", "Hardware")) } // …and a widget at the same moment
+        kotlinx.coroutines.yield()
+        gate.complete(Unit)
+        assertTrue(reload.await().isSuccess)
+        val r = widget.await()
+        assertTrue(r.isSuccess, r.message)
+        assertEquals(1, agent.executed.size)
+    }
+
+    @Test fun `action types are reloaded when the first load failed while the PC was unreachable`() = runTest {
+        val agent = FakeAgent()
+        var reachable = false
+        val remote = object : com.pcc.core.engine.RemoteExecutor {
+            override suspend fun descriptors() = if (reachable) agent.types else error("PC unreachable")
+            override suspend fun execute(action: ActionDefinition, source: ActionSource, confirmationToken: String?) = agent.execute(action, source, confirmationToken)
+        }
+        var now = 0L
+        val engine = com.pcc.core.engine.ActionEngine(remote, RecordingConfirmer(), clock = { now })
+        assertTrue(engine.refreshRemote().isFailure)                 // app start: PC not reachable yet
+        reachable = true
+        now = 10_000
+        val r = engine.execute(Actions.of("hardware.status", "Hardware"))
+        assertTrue(r.isSuccess, r.message)                            // reloaded on demand instead of "not available"
+        assertEquals(ActionStatus.INVALID, engine.execute(Actions.of("sonar.unknown", null)).status) // unknown stays unknown
+    }
+
     @Test fun `button action runs on agent`() = runTest {
         val h = Harness(backgroundScope).init()
         val r = h.engine.execute(Actions.launch("discord"))

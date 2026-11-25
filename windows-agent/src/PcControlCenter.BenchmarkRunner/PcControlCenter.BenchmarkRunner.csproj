@@ -1,18 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Model comparison for JARVIS: runs the evaluation suite against FreeLLMAPI / any OpenAI-compatible endpoint. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
-    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
-    <UseWindowsForms>true</UseWindowsForms>
-    <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <DefineConstants>WINDOWS_DESKTOP</DefineConstants>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>jarvis-model-eval</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\PcControlCenter.Agent\PcControlCenter.Agent.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="NAudio" Version="2.2.1" />
-    <PackageReference Include="Whisper.net" Version="1.9.1" />
-    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <ProjectReference Include="..\PcControlCenter.Core\PcControlCenter.Core.csproj" />
+    <ProjectReference Include="..\PcControlCenter.Plugins\PcControlCenter.Plugins.csproj" />
+    <ProjectReference Include="..\PcControlCenter.Platform.Windows\PcControlCenter.Platform.Windows.csproj" />
   </ItemGroup>
 </Project>

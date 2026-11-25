@@ -57,6 +57,7 @@ class JarvisController(private val agent: () -> AgentClient?, events: EventsClie
     suspend fun settings(): Result<JsonObject> = runCatching { client().jarvisSettings() as JsonObject }
     suspend fun updateSettings(changes: JsonObject): Result<JsonObject> = runCatching { client().jarvisUpdateSettings(changes) as JsonObject }.also { refreshLater() }
     suspend fun test(): Result<JsonElement> = runCatching { client().jarvisTest() }
+    suspend fun evaluate(models: List<String>): Result<JsonElement> = runCatching { client().jarvisEvaluate(models) }
 
     private fun refreshLater() { scope.launch { refresh() } }
 }

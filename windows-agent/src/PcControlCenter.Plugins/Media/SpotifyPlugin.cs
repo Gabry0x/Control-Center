@@ -20,6 +20,8 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
         yield return Key("spotify.next", "Next track", "spotify_next_track", MediaKey.Next);
         yield return Key("spotify.previous", "Previous track", "spotify_previous_track", MediaKey.Previous);
         yield return Key("spotify.stop", "Stop", "spotify_stop", MediaKey.Stop);
+        yield return Explicit("spotify.pause", "Pause", "spotify_pause", "pause");
+        yield return Explicit("spotify.play", "Play", "spotify_play", "play");
         foreach (var h in SmtcHandlers()) yield return h;
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
         {
@@ -47,6 +49,21 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
         if (media is { IsSupported: true } && await media.CommandAsync("Spotify", command, null, ct)) return ActionResult.Ok(title);
         keys.Send(key); // fallback: the player with media focus receives the key
         return ActionResult.Ok(title + " (media key)");
+    });
+
+    /// <summary>
+    /// Pause / play as explicit commands (not a toggle): "metti in pausa" must never restart the music. Needs the media
+    /// session (SMTC); without it the request fails instead of pressing the play/pause key blindly.
+    /// </summary>
+    private IActionHandler Explicit(string type, string title, string tool, string command) => new DelegateActionHandler(new ActionTypeDescriptor
+    {
+        Type = type, Title = title, Category = "media",
+        Description = $"{title} Spotify (explicit, not a toggle).",
+        RequiredPermissions = new[] { P.MediaControl }, AiToolName = tool,
+    }, async (_, ct) =>
+    {
+        if (media is not { IsSupported: true }) return ActionResult.Fail("The Spotify media session is not available on this agent");
+        return await media.CommandAsync("Spotify", command, null, ct) ? ActionResult.Ok(title) : ActionResult.Fail("Spotify is not open or did not accept the command");
     });
 
     /// <summary>

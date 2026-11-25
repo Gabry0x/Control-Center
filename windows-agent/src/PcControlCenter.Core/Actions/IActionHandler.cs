@@ -8,6 +8,9 @@ public interface IActionHandler
     /// <summary>Risk for a concrete invocation. Composite handlers (sequences) return the highest risk of their steps.</summary>
     RiskLevel EvaluateRisk(ActionDefinition action, IActionDispatcher dispatcher) => Descriptor.Risk;
 
+    /// <summary>What exactly the user is asked to approve (e.g. the text of a message), or null for the generic wording.</summary>
+    string? DescribeConfirmation(ActionDefinition action) => null;
+
     /// <summary>Extra semantic validation beyond the declarative parameter specs.</summary>
     IEnumerable<string> Validate(ActionDefinition action) => Array.Empty<string>();
 

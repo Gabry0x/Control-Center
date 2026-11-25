@@ -1,9 +1,11 @@
 namespace PcControlCenter.Plugins.Applications;
 
-public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker tracker, IAppIconService? icons = null) : BuiltinPlugin
+public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker tracker, IAppIconService? icons = null, IWindowService? windows = null) : BuiltinPlugin
 {
     public const string PluginId = "com.pcc.applications";
     private readonly AppCatalog _catalog = new(apps);
+    private AppLauncher Launcher => _launcher ??= new AppLauncher(apps, windows ?? new UnsupportedWindows(), _catalog, tracker);
+    private AppLauncher? _launcher;
 
     protected override string Id => PluginId;
     protected override string Name => "Applications";
@@ -17,20 +19,28 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
 
     protected override IEnumerable<IActionHandler> Build()
     {
-        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "application.launch", Title = "Launch application", Category = "applications",
-            Description = "Starts an application by name or alias (e.g. discord, steam, spotify, valorant, matlab). Only applications from the catalog, the installed apps list or user-defined aliases can be started.",
+            Description = "Opens an application by name (e.g. WhatsApp, Discord, Chrome, Spotify, Steam, KiCad, blocco note). If it is already open " +
+                          "its window is brought to the front instead. Finds Start-menu, desktop, Microsoft Store and registry apps, and checks that the window appeared.",
             RequiredPermissions = new[] { P.AppLaunch }, AiToolName = "launch_application",
             Parameters = new[] { Builtin.Str("application", "Application name or alias", maxLength: 120) },
+        }, async (ctx, ct) => (await Launcher.OpenAsync(ctx.RequireString("application"), ctx.PluginConfiguration, ct)).ToResult());
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "application.status", Title = "Is the application open", Category = "applications", ReadOnly = true,
+            Description = "Tells whether an application is open (has a window) and whether it is installed.",
+            RequiredPermissions = new[] { P.ProcessRead }, AiToolName = "get_application_status",
+            Parameters = new[] { Builtin.Str("application", "Application name", maxLength: 120) },
         }, ctx =>
         {
             var query = ctx.RequireString("application");
-            var app = _catalog.Resolve(query, ctx.PluginConfiguration);
-            if (app is null) return ActionResult.Fail($"Application '{query}' was not found. Add it as a custom alias in the Applications module settings.");
-            apps.Launch(app);
-            tracker.Record(app);
-            return ActionResult.Ok($"{app.Name} started", new JsonObject { ["id"] = app.Id, ["name"] = app.Name });
+            var entry = _catalog.Resolve(query, ctx.PluginConfiguration);
+            var window = Launcher.FindWindow(entry, query);
+            return ActionResult.Ok(window is not null ? $"{entry?.Name ?? query} is open" : entry is not null ? $"{entry.Name} is installed but not open" : $"'{query}' is not open and was not found among installed apps",
+                new JsonObject { ["open"] = window is not null, ["installed"] = entry is not null, ["name"] = entry?.Name ?? query, ["window"] = window?.Title });
         });
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor

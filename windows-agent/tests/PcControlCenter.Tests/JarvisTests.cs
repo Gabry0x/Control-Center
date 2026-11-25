@@ -79,7 +79,8 @@ public class JarvisAssistantTests
         var host = new TestHost();
         var llm = new ScriptedLlm();
         var confirm = new AutoConfirm(approve);
-        var jarvis = new JarvisAssistant(host.Engine, llm, new JarvisMemory(), confirm, () => "TestPC");
+        // These tests exercise the AI path: local intents off, so every request reaches the scripted model.
+        var jarvis = new JarvisAssistant(host.Engine, llm, new JarvisMemory(), confirm, () => "TestPC") { UseLocalIntents = false };
         var events = new List<JarvisEvent>();
         jarvis.Event += events.Add;
         return (jarvis, llm, host, confirm, events);
@@ -162,7 +163,7 @@ public class JarvisAssistantTests
         var memory = new JarvisMemory();
         var host = new TestHost();
         var llm = new ScriptedLlm();
-        var jarvis = new JarvisAssistant(host.Engine, llm, memory, new AutoConfirm(true));
+        var jarvis = new JarvisAssistant(host.Engine, llm, memory, new AutoConfirm(true)) { UseLocalIntents = false };
         llm.Call(("remember_preference", """{"key":"browser","value":"Chrome"}""")).Say("Ok, userò Chrome.");
         await jarvis.AskAsync("ricorda che uso Chrome");
         Assert.Equal("Chrome", memory.All()["browser"]);
@@ -176,7 +177,7 @@ public class JarvisAssistantTests
     public async Task A_failing_ai_endpoint_is_explained_and_sets_the_error_state()
     {
         var host = new TestHost();
-        var jarvis = new JarvisAssistant(host.Engine, new FailingLlm(), new JarvisMemory(), new AutoConfirm(true));
+        var jarvis = new JarvisAssistant(host.Engine, new FailingLlm(), new JarvisMemory(), new AutoConfirm(true)) { UseLocalIntents = false };
         var answer = await jarvis.AskAsync("ciao");
         Assert.Contains("FreeLLMAPI", answer);
         Assert.Equal(JarvisState.Error, jarvis.State);
@@ -186,7 +187,7 @@ public class JarvisAssistantTests
     public async Task Streaming_failure_reports_error_and_releases_the_turn()
     {
         var host = new TestHost();
-        var jarvis = new JarvisAssistant(host.Engine, new FailingLlm(), new JarvisMemory(), new AutoConfirm(true));
+        var jarvis = new JarvisAssistant(host.Engine, new FailingLlm(), new JarvisMemory(), new AutoConfirm(true)) { UseLocalIntents = false };
         var chunks = new List<string>();
         await foreach (var chunk in jarvis.AskStreamAsync("ciao")) chunks.Add(chunk);
 
@@ -212,7 +213,7 @@ public class JarvisAssistantTests
     public async Task Streaming_failure_after_a_chunk_is_reported_without_losing_the_chunk()
     {
         var host = new TestHost();
-        var jarvis = new JarvisAssistant(host.Engine, new FailingStreamLlm(), new JarvisMemory(), new AutoConfirm(true));
+        var jarvis = new JarvisAssistant(host.Engine, new FailingStreamLlm(), new JarvisMemory(), new AutoConfirm(true)) { UseLocalIntents = false };
         var chunks = new List<string>();
         await foreach (var chunk in jarvis.AskStreamAsync("ciao")) chunks.Add(chunk);
 
@@ -320,7 +321,7 @@ public class WebAndWindowToolTests
     public async Task Search_opens_the_engine_in_chrome_and_returns_numbered_results()
     {
         var host = new TestHost(webSearch: new FakeSearch());
-        var res = await host.Run("web.search", O(("query", "Arduino IDE"), ("browser", "chrome")));
+        var res = await host.Run("web.search", O(("query", "Arduino IDE"), ("browser", "chrome"), ("openInBrowser", true)));
         Assert.True(res.IsSuccess, res.Message);
         Assert.Contains("chrome", host.Apps.Launched);
         var results = res.Data!["results"]!.AsArray();

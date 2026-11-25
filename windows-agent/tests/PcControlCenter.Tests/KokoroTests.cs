@@ -19,14 +19,8 @@ public class KokoroTests
     public async Task Missing_model_is_reported()
     {
         using var tts = new KokoroTts(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
-        var error = await Assert.ThrowsAsync<FileNotFoundException>(() => tts.SpeakStreamAsync(Sentence(), CancellationToken.None));
+        var error = await Assert.ThrowsAsync<FileNotFoundException>(() => tts.SynthesizeAsync("Buonasera.", CancellationToken.None));
         Assert.Contains("Kokoro", error.Message);
-    }
-
-    private static async IAsyncEnumerable<string> Sentence()
-    {
-        yield return "Buonasera.";
-        await Task.CompletedTask;
     }
 }
 #endif
