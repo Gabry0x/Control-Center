@@ -29,6 +29,11 @@ import com.pcc.app.features.home.HoloMapCard
 import com.pcc.app.features.home.MapStatus
 import com.pcc.app.features.home.MapViewState
 import com.pcc.app.ui.components.AppBackdrop
+import com.pcc.app.ui.components.MixerLevels
+import com.pcc.app.ui.components.MixerMeter
+import com.pcc.app.ui.components.WaveMeter
+import com.pcc.app.features.home.FitToCell
+import androidx.compose.ui.platform.testTag
 import com.pcc.app.ui.components.HudTab
 import com.pcc.app.ui.components.HudTopBar
 import com.pcc.app.ui.components.LocalLiveClocks
@@ -75,13 +80,13 @@ class HoloUiTest {
 
     private val milazzo = MapViewState("IT", "Italia", "Sicilia", "Milazzo", 38.22, 15.24, MapStatus.LIVE, "Aggiornata 5 min fa")
 
-    @Test fun `large map shows the country, place, coordinates and actions`() = runDesktopComposeUiTest(width = 1000, height = 520) {
+    @Test fun `large map shows the country, place and actions, without coordinates`() = runDesktopComposeUiTest(width = 1000, height = 520) {
         var refreshed = 0; var picked = 0
         setContent { Holo { HoloMapCard(milazzo, italy, large = true, onRefresh = { refreshed++ }, onChooseCountry = { picked++ }, onAutomatic = null, onGrant = null,
             modifier = Modifier.fillMaxSize().padding(16.dp)) } }
         onNodeWithText("Italia").assertExists()
         onNodeWithText("Milazzo, Sicilia").assertExists()
-        onNodeWithText("38,22° N · 15,24° E").assertExists()
+        onNodeWithText("38,22° N · 15,24° E").assertDoesNotExist()
         onNodeWithText("Posizione rilevata").assertExists()
         onNodeWithContentDescription("Mappa di Italia").assertExists()
         onNodeWithText("Aggiorna").performClick()
@@ -127,13 +132,16 @@ class HoloUiTest {
             HudTab("plugins", "Plugin", Icons.Rounded.Extension), HudTab("settings", "Impostazioni", Icons.Rounded.Settings))
         val selected = mutableStateOf("home")
         setContent { Holo { Column {
-            HudTopBar(tabs, selected.value, { selected.value = it }, "DESKTOP-TLS16C4", "online", Tokens.ok)
+            HudTopBar(tabs, selected.value, { selected.value = it }, "DESKTOP-TLS16C4", "online", Tokens.ok,
+                weather = com.pcc.core.weather.WeatherNow(17.6, 2, isDay = true, place = "Milazzo"))
             Row(Modifier.padding(16.dp)) {
                 ClockCard("Milazzo, Italia", Modifier.width(300.dp).height(280.dp))
                 ClockCard("Milazzo, Italia", Modifier.padding(start = 16.dp).width(200.dp).height(180.dp))
             }
         } } }
         onNodeWithText("PC CONTROL CENTER").assertExists()
+        onNodeWithText("18°", useUnmergedTree = true).assertExists()
+        onNodeWithText("POCO NUVOLOSO · MILAZZO", useUnmergedTree = true).assertExists()
         onNodeWithText("SEZIONI").performClick()
         assertTrue(selected.value == "workspace")
         onAllNodesWithText("Milazzo, Italia").assertCountEquals(1) // the small clock shows it as a caption (uppercase)
@@ -152,5 +160,32 @@ class HoloUiTest {
         // Symmetric columns: clock/Spotify on the left, hardware on the right, both 3 cells wide.
         assertTrue(abs(b("clock").width - b("cpu").width) < 1f)
         shot("24-default-tablet-dashboard")
+    }
+
+    @Test fun `mixer meters show level, peak and the recent wave`() = runDesktopComposeUiTest(width = 360, height = 260) {
+        val levels = MixerLevels(listOf("gaming", "chat"))
+        repeat(40) { k -> levels.push(mapOf("gaming" to (0.2f + 0.6f * ((k % 8) / 8f)), "chat" to 0.1f), now = k * 80L) }
+        setContent { Holo { Row(Modifier.padding(16.dp)) {
+            MixerMeter(levels, "gaming", Tokens.cyan, muted = false, modifier = Modifier.width(10.dp).height(200.dp))
+            MixerMeter(levels, "chat", Tokens.violet, muted = true, modifier = Modifier.padding(start = 12.dp).width(10.dp).height(200.dp))
+            WaveMeter(levels, "gaming", Tokens.cyan, muted = false, modifier = Modifier.padding(start = 16.dp).width(240.dp).height(40.dp))
+        } } }
+        assertTrue(levels.level("gaming") > 0.2f && levels.peak("gaming") >= levels.level("gaming"))
+        levels.push(emptyMap(), now = 40 * 80L)
+        assertTrue(levels.level("gaming") < levels.peak("gaming"), "the bar falls while the peak holds")
+        assertTrue(levels.history("gaming").last() == 0f)
+        shot("25-mixer-meters")
+    }
+
+    @Test fun `a widget taller than its cell is scaled to fit instead of scrolling`() = runDesktopComposeUiTest(width = 400, height = 400) {
+        setContent { Holo { Box(Modifier.padding(20.dp).width(200.dp).height(120.dp)) {
+            FitToCell { Column(Modifier.testTag("tall")) { repeat(5) { Box(Modifier.fillMaxWidth().height(40.dp)) } } }
+        } } }
+        waitForIdle(); mainClock.advanceTimeBy(500); waitForIdle()
+        val cell = onRoot().fetchSemanticsNode().boundsInRoot
+        val tall = onNodeWithTag("tall").fetchSemanticsNode().boundsInRoot
+        // 200 dp of content shown in a 120 dp cell: scaled to 0.6, fully inside the cell.
+        assertTrue(tall.height <= 120f * density.density + 2, "content not scaled: $tall in $cell")
+        assertTrue(tall.height >= 110f * density.density, "content scaled too much: $tall")
     }
 }

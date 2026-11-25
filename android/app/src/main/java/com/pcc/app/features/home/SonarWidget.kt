@@ -60,6 +60,11 @@ import com.pcc.app.ui.components.GlassCard
 import com.pcc.app.ui.components.IconBadge
 import com.pcc.app.ui.components.SkeletonLine
 import com.pcc.app.ui.components.NeonFader
+import com.pcc.app.ui.components.MixerLevels
+import com.pcc.app.ui.components.MixerMeter
+import com.pcc.app.ui.components.WaveMeter
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.foundation.layout.heightIn
 import com.pcc.app.ui.theme.Tokens
 import com.pcc.app.ui.theme.readableAccent
 import androidx.compose.foundation.background
@@ -123,6 +128,15 @@ internal fun SonarWidget(large: Boolean) {
     val pcActions by c.engine.remoteDescriptors.collectAsStateWithLifecycle()
     val sonarKnown = pcActions.any { it.type == "sonar.status" }
     LaunchedEffect(connection, sonarKnown) { if (connection == ConnectionState.CONNECTED) load() }
+    // Live levels for the meters, only while the widget is on screen and the app is visible.
+    val levels = remember { MixerLevels(sonarChannels.map { it.id }) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(connection, sonarKnown) {
+        if (connection != ConnectionState.CONNECTED || !sonarKnown) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            try { c.audioLevels().collect { levels.push(it) } } finally { levels.push(emptyMap()) }
+        }
+    }
 
     GlassCard(tint = Tokens.violetLight) {
         CardHeader("SteelSeries Sonar", Icons.Rounded.GraphicEq, Tokens.violetLight) {
@@ -136,12 +150,12 @@ internal fun SonarWidget(large: Boolean) {
             s == null -> repeat(3) { SkeletonLine(Modifier.fillMaxWidth(0.85f).padding(vertical = 10.dp)) }
             else -> {
                 val shown = if (large) sonarChannels else sonarChannels.filter { it.id in setOf("master", "gaming", "chat") }
-                // Mixer faders side by side, like the reference equalizer.
-                Row(Modifier.fillMaxWidth().height(if (large) 210.dp else 180.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                // Mixer channel strips side by side; they take the height the widget has.
+                Row(Modifier.fillMaxWidth().weight(1f).heightIn(min = 170.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     shown.forEach { ch ->
                         val st = s.channels[ch.id]
                         if (st == null || st.unavailable || st.volume == null) return@forEach
-                        ChannelFader(ch, st.volume, st.muted,
+                        ChannelFader(ch, st.volume, st.muted, levels,
                             onVolume = { v -> exec("sonar.set_volume", "Sonar ${ch.label}", "channel" to ch.id, "level" to v) },
                             onMute = { exec("sonar.mute", "Sonar ${ch.label}", "channel" to ch.id, "mute" to !st.muted) })
                     }
@@ -159,15 +173,18 @@ internal fun SonarWidget(large: Boolean) {
 }
 
 @Composable
-/** One mixer channel: value on top, vertical neon fader, channel icon and name, mute toggle at the bottom. */
-private fun ChannelFader(ch: SonarChannel, volume: Int, muted: Boolean, onVolume: (Int) -> Unit, onMute: () -> Unit) {
+/**
+ * One mixer channel strip: value on top, LED level meter beside the fader, a wave meter of the recent level, then
+ * the channel icon and name and the mute toggle.
+ */
+private fun ChannelFader(ch: SonarChannel, volume: Int, muted: Boolean, levels: MixerLevels, onVolume: (Int) -> Unit, onMute: () -> Unit) {
     var local by remember(volume) { mutableStateOf<Float?>(null) }
     val value = local ?: (volume / 100f)
     val color = if (muted) Tokens.muted else ch.color
     // Each channel is a small glass strip with its color on the top edge, as on a hardware mixer.
     val strip = RoundedCornerShape(12.dp)
     Column(
-        Modifier.fillMaxHeight().width(54.dp).clip(strip)
+        Modifier.fillMaxHeight().width(66.dp).clip(strip)
             .background(Brush.verticalGradient(listOf(color.copy(alpha = 0.14f), MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))))
             .border(1.dp, Brush.verticalGradient(listOf(color.copy(alpha = 0.7f), color.copy(alpha = 0.12f))), strip)
             .padding(top = 6.dp),
@@ -175,10 +192,14 @@ private fun ChannelFader(ch: SonarChannel, volume: Int, muted: Boolean, onVolume
     ) {
         Text("${(value * 100).roundToInt()}", style = MaterialTheme.typography.labelLarge,
             color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else readableAccent(ch.color))
-        NeonFader(
-            value = value, onValueChange = { local = it }, onValueChangeFinished = { local?.let { onVolume((it * 100).roundToInt()) } },
-            label = "Volume ${ch.label}", color = ch.color, muted = muted, modifier = Modifier.weight(1f),
-        )
+        Row(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            MixerMeter(levels, ch.id, ch.color, muted, Modifier.width(6.dp).fillMaxHeight().padding(vertical = 6.dp))
+            NeonFader(
+                value = value, onValueChange = { local = it }, onValueChangeFinished = { local?.let { onVolume((it * 100).roundToInt()) } },
+                label = "Volume ${ch.label}", color = ch.color, muted = muted, modifier = Modifier.weight(1f).fillMaxHeight(),
+            )
+        }
+        WaveMeter(levels, ch.id, ch.color, muted, Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 6.dp))
         Icon(ch.icon, null, tint = color, modifier = Modifier.size(18.dp))
         Text(ch.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         IconButton(onClick = onMute, modifier = Modifier.size(32.dp)) {

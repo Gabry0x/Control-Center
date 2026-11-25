@@ -108,6 +108,11 @@ public interface IAudioMixer
     /// <summary>Sets the volume of every audio session of the processes with this name. Returns the count changed.</summary>
     int SetSessionVolume(string processName, int percent);
     int SetSessionMute(string processName, bool mute);
+    /// <summary>
+    /// Current peak level (0–1) of each endpoint, as the Windows volume meters show it. Ids that cannot be read
+    /// are left out. Cheap enough to call several times a second.
+    /// </summary>
+    IReadOnlyDictionary<string, float> GetPeakLevels(IReadOnlyCollection<string> endpointIds) => new Dictionary<string, float>();
 }
 
 public sealed record EqualizerStatus(bool Available, string Backend, string? ConfigDirectory, string? Reason, IReadOnlyList<double>? ActiveGains);

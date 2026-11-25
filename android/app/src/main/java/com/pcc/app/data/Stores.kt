@@ -65,6 +65,8 @@ data class AppSettings(
     val hudEffects: Boolean = true,
     /** The location permission was asked once automatically; after that only from the map's button. */
     val locationPermissionAsked: Boolean = false,
+    /** Last weather shown next to the clock (Open-Meteo), so it appears at once at start-up. */
+    val weather: com.pcc.core.weather.WeatherNow? = null,
     /** Settings layout version, for one-time migrations in [SettingsStore.load]. Files written before it existed read as 0. */
     val uiVersion: Int = 0,
 ) {

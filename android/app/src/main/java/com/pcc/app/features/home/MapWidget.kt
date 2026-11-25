@@ -1,6 +1,12 @@
 package com.pcc.app.features.home
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -36,6 +42,7 @@ internal fun MapWidget(large: Boolean) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         scope.launch { c.geo.onPermissionResult(granted) }
     }
+    val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(Unit) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -59,14 +66,16 @@ internal fun MapWidget(large: Boolean) {
         manual != null -> MapStatus.MANUAL
         locator is LocatorState.Locating -> MapStatus.LOCATING
         place == null -> MapStatus.NONE
+        place.source == LocationSource.ESTIMATED -> MapStatus.ESTIMATED
         locator is LocatorState.Failed || locator is LocatorState.NoPermission || now - place.timestamp > 2 * GeoPolicy.REFRESH_AFTER_MS -> MapStatus.LAST_KNOWN
         else -> MapStatus.LIVE
     }
     val detail = when {
         manual != null -> "Posizione automatica disattivata."
-        locator is LocatorState.Failed -> (locator as LocatorState.Failed).message
-        locator is LocatorState.NoPermission -> "Consenti la posizione approssimativa per mostrare il paese in cui ti trovi. " +
-            "Se la richiesta non compare, abilitala per l'app nelle impostazioni di Android."
+        locator is LocatorState.Failed -> (locator as LocatorState.Failed).message +
+            (if (place?.source == LocationSource.ESTIMATED) " Paese stimato dalla rete e dal fuso orario." else "")
+        locator is LocatorState.NoPermission -> (if (place != null) "Paese stimato dalla rete e dal fuso orario. " else "") +
+            "Consenti la posizione approssimativa per vedere la città."
         place != null && place.source == LocationSource.DEVICE -> "Aggiornata " + GeoPolicy.formatAge(now - place.timestamp) +
             (place.accuracyMeters?.let { a -> " · precisione ± " + if (a >= 1000) "%.0f km".format(a / 1000) else "%.0f m".format(a) } ?: "")
         else -> null
@@ -79,7 +88,15 @@ internal fun MapWidget(large: Boolean) {
         onRefresh = { scope.launch { c.geo.refresh(force = true) }; Unit },
         onChooseCountry = { picking = true },
         onAutomatic = if (manual != null) ({ scope.launch { c.geo.setManualCountry(null) }; Unit }) else null,
-        onGrant = if (manual == null && locator is LocatorState.NoPermission) ({ permission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }) else null,
+        onGrant = if (manual == null && locator is LocatorState.NoPermission) ({
+            // After a second "no" Android stops showing the request: the app's settings page is the only way left.
+            val activity = context as? Activity
+            if (settings.locationPermissionAsked && activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
+            } else permission.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            Unit
+        }) else null,
     )
     if (picking) CountryPickerDialog(countries, iso, onPick = { code -> picking = false; scope.launch { c.geo.setManualCountry(code) } }, onDismiss = { picking = false })
 }

@@ -65,6 +65,27 @@ public sealed class WindowsAudioMixer : IAudioMixer
     public void SetEndpointMute(string endpointId, bool mute) => Check(EndpointVolume(endpointId).SetMute(mute, ref _ctx));
     public bool TrySetDefaultEndpoint(string endpointId) => new WindowsAudioService().TrySetDefaultOutputDevice(endpointId);
 
+    // One meter per endpoint, kept between calls: the level stream reads them ~12 times a second.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IAudioMeterInformation> _meters = new();
+
+    public IReadOnlyDictionary<string, float> GetPeakLevels(IReadOnlyCollection<string> endpointIds)
+    {
+        var result = new Dictionary<string, float>();
+        foreach (var id in endpointIds)
+        {
+            try
+            {
+                var meter = _meters.GetOrAdd(id, key => { Check(Enumerator().GetDevice(key, out var d)); return Activate<IAudioMeterInformation>(d); });
+                if (meter.GetPeakValue(out var peak) == 0) result[id] = Math.Clamp(peak, 0f, 1f);
+                else _meters.TryRemove(id, out _);
+            }
+            catch (Exception e) when (e is COMException or InvalidCastException) { _meters.TryRemove(id, out _); }
+        }
+        // Forget meters of endpoints that are no longer asked for (device removed, Sonar closed).
+        foreach (var stale in _meters.Keys.Where(k => !endpointIds.Contains(k)).ToList()) _meters.TryRemove(stale, out _);
+        return result;
+    }
+
     private static IEnumerable<(IAudioSessionControl2 Control, int Pid)> Sessions()
     {
         foreach (var device in Devices(EDataFlow.eRender))

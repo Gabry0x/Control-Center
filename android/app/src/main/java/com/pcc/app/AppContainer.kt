@@ -33,6 +33,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -57,6 +58,7 @@ class AppContainer(context: Context) {
     val updater = com.pcc.app.data.AppUpdater(context.applicationContext, diagnostics)
     /** Phone position and country outlines for the holographic map. */
     val geo = com.pcc.app.data.GeoRepository(context.applicationContext, settings)
+    val weather = com.pcc.app.data.WeatherRepository(settings)
 
     private val _pending = MutableStateFlow<PendingConfirmation?>(null)
     /** The confirmation dialog currently waiting for the user (shown by the root composable). */
@@ -121,6 +123,19 @@ class AppContainer(context: Context) {
         workspace.load()
         assistant.restore()
         connect()
+    }
+
+    /**
+     * Live Sonar levels while collected: reopens the agent's level stream after a drop (every 10 s), and emits an
+     * empty map while it is unavailable (no PC, old agent, Sonar module off) so the meters fall to zero.
+     */
+    fun audioLevels(): kotlinx.coroutines.flow.Flow<Map<String, Float>> = kotlinx.coroutines.flow.flow {
+        while (true) {
+            val pc = clientPc; val token = clientToken
+            if (pc != null && token != null) emitAll(com.pcc.app.net.LevelsClient.stream(pc, token))
+            emit(emptyMap())
+            kotlinx.coroutines.delay(10_000)
+        }
     }
 
     fun connect() {

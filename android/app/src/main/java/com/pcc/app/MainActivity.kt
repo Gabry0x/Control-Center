@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -214,7 +215,15 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
                     connection == com.pcc.app.net.ConnectionState.CONNECTING -> "connessione…" to Tokens.warn
                     else -> "offline" to Tokens.danger
                 }
-                HudTopBar(hudTabs, route, ::openTab, pc?.name, status, color, Modifier.statusBarsPadding())
+                // Weather next to the clock: refreshed when the bar is visible, at most every 30 minutes or when the place changes.
+                val place = settingsState.location
+                val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+                androidx.compose.runtime.LaunchedEffect(place?.countryCode, place?.latitude, place?.longitude, settingsState.manualCountry) {
+                    lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                        while (true) { container.weather.refresh(); kotlinx.coroutines.delay(10 * 60_000L) }
+                    }
+                }
+                HudTopBar(hudTabs, route, ::openTab, pc?.name, status, color, Modifier.statusBarsPadding(), weather = settingsState.weather)
             }
         },
         contentWindowInsets = if (wide && showTabs) ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Vertical + WindowInsetsSides.End) else ScaffoldDefaults.contentWindowInsets,

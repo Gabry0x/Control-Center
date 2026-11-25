@@ -29,11 +29,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragIndicator
@@ -331,21 +329,56 @@ internal fun DashboardGridView(
 }
 
 /**
- * The widget itself. Its card fills the cell; if the content needs more room than the cell (a very small size, a
- * long list) it scrolls inside the card instead of being cut. In edit mode the content does not receive touches,
- * so a drag never presses a button by mistake.
+ * The widget itself. Its card fills the cell and never scrolls: when the content needs more height than the cell
+ * (a small size, a long list) the whole widget is laid out wider and scaled down until it fits, so it keeps its
+ * proportions and nothing is cut (down to [MIN_FIT_SCALE]; below that the bottom is clipped). In edit mode the
+ * content does not receive touches, so a drag never presses a button by mistake.
  */
 @Composable
 private fun WidgetFrame(editing: Boolean, onLongPress: () -> Unit, content: @Composable () -> Unit) {
-    val inner = rememberScrollState()
     val longPress by rememberUpdatedState(onLongPress)
     Box(
         Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.radiusM))
-            .then(if (!editing) Modifier.longPressToEdit { longPress() } else Modifier)
-            .verticalScroll(inner, enabled = !editing),
+            .then(if (!editing) Modifier.longPressToEdit { longPress() } else Modifier),
         propagateMinConstraints = true,
     ) {
-        CompositionLocalProvider(LocalFillRowHeight provides true) { content() }
+        FitToCell { CompositionLocalProvider(LocalFillRowHeight provides true) { content() } }
+    }
+}
+
+private const val MIN_FIT_SCALE = 0.55f
+
+/**
+ * Lays [content] out at the cell's size and, if it is taller, scales it to fit. The content is measured with the
+ * cell height as its minimum and no maximum (as inside a scrolling column), so a widget that fits fills the cell
+ * exactly and one that does not reports how much it needs. The scale is found in one or two extra layout passes
+ * (a narrower scale means a wider layout, which is usually shorter) and starts again from 1 when the cell changes.
+ */
+@Composable
+internal fun FitToCell(content: @Composable () -> Unit) {
+    val scale = remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    val cell = remember { IntArray(2) }
+    androidx.compose.ui.layout.Layout(content, Modifier.clipToBounds()) { measurables, c ->
+        val w = c.maxWidth; val h = c.maxHeight
+        if (!c.hasBoundedWidth || !c.hasBoundedHeight) {
+            val p = measurables.first().measure(c)
+            return@Layout layout(p.width, p.height) { p.place(0, 0) }
+        }
+        if (cell[0] != w || cell[1] != h) { cell[0] = w; cell[1] = h; if (scale.floatValue != 1f) scale.floatValue = 1f }
+        val s = scale.floatValue
+        val innerW = (w / s).roundToInt()
+        val p = measurables.first().measure(Constraints(innerW, innerW, (h / s).roundToInt(), Constraints.Infinity))
+        val shown = p.height * s
+        if (shown > h + 1f && s > MIN_FIT_SCALE) {
+            val next = (h / p.height.toFloat()).coerceIn(MIN_FIT_SCALE, s - 0.01f)
+            scale.floatValue = next // remeasured on the next pass at the new width
+        }
+        layout(w, h) {
+            p.placeWithLayer(0, 0) {
+                scaleX = s; scaleY = s
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+            }
+        }
     }
 }
 

@@ -4,9 +4,12 @@ import kotlinx.serialization.Serializable
 import java.util.Locale
 import kotlin.math.abs
 
-/** Where a saved position comes from. */
+/**
+ * Where a saved position comes from: the phone's location ([DEVICE]), the country chosen by hand ([MANUAL]), or a
+ * country guessed without the location service from the mobile network, the SIM or the time zone ([ESTIMATED]).
+ */
 @Serializable
-enum class LocationSource { DEVICE, MANUAL }
+enum class LocationSource { DEVICE, MANUAL, ESTIMATED }
 
 /**
  * The last position found by the phone (or the country chosen by hand), kept in the settings so the map shows it
@@ -45,6 +48,17 @@ object GeoPolicy {
             saved.copy(source = LocationSource.MANUAL) else SavedLocation(manualCountry.uppercase(), source = LocationSource.MANUAL)
         else -> saved
     }
+
+    /**
+     * Country guessed without the location service: the first valid ISO code among [candidates] (mobile network,
+     * SIM, time zone region, in that order) that is also one of the [known] countries, or null.
+     */
+    fun estimatedCountry(candidates: List<String?>, known: Set<String>): String? =
+        candidates.asSequence().mapNotNull { it?.trim()?.uppercase() }.firstOrNull { it.length == 2 && it in known }
+
+    /** City of a time zone id ("Europe/Rome" → "Rome", "America/Argentina/Buenos_Aires" → "Buenos Aires"), or null for "UTC" and the like. */
+    fun timeZoneCity(zoneId: String): String? =
+        zoneId.takeIf { '/' in it && !it.startsWith("Etc/") }?.substringAfterLast('/')?.replace('_', ' ')?.takeIf { it.isNotBlank() }
 
     /** "38,22° N · 15,24° E" */
     fun formatCoordinates(lat: Double, lon: Double): String =

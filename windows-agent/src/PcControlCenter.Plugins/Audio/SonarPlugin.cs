@@ -28,7 +28,10 @@ public sealed class SonarPlugin(IAudioMixer mixer, ISonarApi? api = null) : Buil
 
     // ---- Windows-device fallback (Sonar API unavailable)
 
-    public IReadOnlyDictionary<string, AudioEndpoint> FindChannels()
+    public IReadOnlyDictionary<string, AudioEndpoint> FindChannels() => FindChannels(mixer);
+
+    /// <summary>Sonar channel → its virtual Windows device (output devices, plus the microphone input).</summary>
+    public static IReadOnlyDictionary<string, AudioEndpoint> FindChannels(IAudioMixer mixer)
     {
         var result = new Dictionary<string, AudioEndpoint>();
         if (!mixer.IsSupported) return result;
@@ -40,6 +43,21 @@ public sealed class SonarPlugin(IAudioMixer mixer, ISonarApi? api = null) : Buil
                     result.TryAdd(ch, ep);
         }
         return result;
+    }
+
+    /// <summary>
+    /// Live level (0–1) of each Sonar channel, read from the meters of its Windows device. Master has no device of
+    /// its own: it is the loudest of the output channels.
+    /// </summary>
+    public static IReadOnlyDictionary<string, float> Levels(IAudioMixer mixer, IReadOnlyDictionary<string, AudioEndpoint> channels)
+    {
+        var peaks = mixer.GetPeakLevels(channels.Values.Select(e => e.Id).ToList());
+        var levels = new Dictionary<string, float>();
+        foreach (var (ch, ep) in channels)
+            if (peaks.TryGetValue(ep.Id, out var p)) levels[ch] = p;
+        var outputs = levels.Where(kv => kv.Key != "microphone").Select(kv => kv.Value).ToList();
+        if (outputs.Count > 0) levels["master"] = outputs.Max();
+        return levels;
     }
 
     private AudioEndpoint Require(string channel) =>

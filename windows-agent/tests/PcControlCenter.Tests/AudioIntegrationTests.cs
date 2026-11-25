@@ -103,4 +103,24 @@ public class AudioIntegrationTests
         Assert.Equal("Discord", h.Apps.Closed.Single());
         Assert.Equal("discord", h.Apps.Launched.Single());
     }
+
+    [Fact]
+    public void Sonar_levels_come_from_the_channel_meters_and_master_is_the_loudest_output()
+    {
+        var mixer = new FakeMixer();
+        mixer.Peaks["sg"] = 0.6f; mixer.Peaks["sc"] = 0.2f; mixer.Peaks["smic"] = 0.9f; mixer.Peaks["spk"] = 1f;
+        var levels = SonarPlugin.Levels(mixer, SonarPlugin.FindChannels(mixer));
+        Assert.Equal(0.6f, levels["gaming"]);
+        Assert.Equal(0.2f, levels["chat"]);
+        Assert.Equal(0.9f, levels["microphone"]);
+        Assert.Equal(0.6f, levels["master"]); // the microphone and non-Sonar speakers do not count
+        Assert.False(levels.ContainsKey("media"));
+    }
+
+    [Fact]
+    public void Sonar_levels_are_empty_without_meters()
+    {
+        var mixer = new FakeMixer();
+        Assert.Empty(SonarPlugin.Levels(mixer, SonarPlugin.FindChannels(mixer)));
+    }
 }

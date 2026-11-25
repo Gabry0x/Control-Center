@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Looper
+import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.pcc.core.geo.CountryOutlines
 import com.pcc.core.geo.CountryShape
@@ -62,20 +63,40 @@ class GeoRepository(private val context: Context, private val settings: Settings
         val s = settings.current
         if (s.manualCountry != null) { _state.value = LocatorState.Idle; return@withLock }
         if (!force && !GeoPolicy.shouldRefresh(s.location, null, System.currentTimeMillis())) return@withLock
-        if (!hasPermission()) { _state.value = LocatorState.NoPermission; return@withLock }
+        if (!hasPermission()) { saveEstimate(); _state.value = LocatorState.NoPermission; return@withLock }
         _state.value = LocatorState.Locating
-        val fix = runCatching { withTimeoutOrNull(25_000) { locate() } }.getOrNull()
-        if (fix == null) {
-            _state.value = LocatorState.Failed(
-                if (!locationEnabled()) "Localizzazione disattivata sul telefono: attivala o scegli il paese."
-                else "Posizione non disponibile al momento. Riprova più tardi o scegli il paese.",
-            )
+        val fix = runCatching { withTimeoutOrNull(30_000) { locate() } }.getOrNull()
+        val place = fix?.let { describe(it) }
+        if (place == null) {
+            saveEstimate()
+            _state.value = LocatorState.Failed(when {
+                !locationEnabled() -> "Localizzazione disattivata sul telefono: attivala nelle impostazioni rapide per vedere la città."
+                fix == null -> "Il telefono non ha dato una posizione. Riprova più tardi o scegli il paese."
+                else -> "Non riesco a capire in quale paese ti trovi. Scegli il paese a mano."
+            })
             return@withLock
         }
-        val place = describe(fix)
-        if (place == null) { _state.value = LocatorState.Failed("Non riesco a capire in quale paese ti trovi. Scegli il paese a mano."); return@withLock }
         settings.update { it.copy(location = place) }
         _state.value = LocatorState.Idle
+    }
+
+    /**
+     * Without a fix, the country is guessed from the mobile network, the SIM or the time zone, so the map is never
+     * empty. A real position (even an old one) is never replaced by a guess.
+     */
+    private suspend fun saveEstimate() {
+        val saved = settings.current.location
+        if (saved != null && saved.source == LocationSource.DEVICE) return
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        val zone = java.util.TimeZone.getDefault().id
+        val zoneRegion = runCatching { android.icu.util.TimeZone.getRegion(zone) }.getOrNull()
+        val known = withContext(Dispatchers.IO) {
+            runCatching { context.assets.open(OUTLINES).bufferedReader().useLines { CountryOutlines.codes(it) }.toSet() }.getOrDefault(emptySet())
+        }
+        val iso = GeoPolicy.estimatedCountry(listOf(runCatching { tm?.networkCountryIso }.getOrNull(), runCatching { tm?.simCountryIso }.getOrNull(), zoneRegion), known)
+            ?: return
+        if (saved != null && saved.countryCode == iso && saved.source == LocationSource.ESTIMATED) return
+        settings.update { it.copy(location = SavedLocation(iso, GeoPolicy.countryName(iso), timestamp = System.currentTimeMillis(), source = LocationSource.ESTIMATED)) }
     }
 
     suspend fun setManualCountry(iso: String?) {
@@ -90,23 +111,38 @@ class GeoRepository(private val context: Context, private val settings: Settings
 
     private fun locationEnabled(): Boolean {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
-        return runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) || lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)
+        return runCatching { androidx.core.location.LocationManagerCompat.isLocationEnabled(lm) }.getOrDefault(false)
+    }
+
+    /**
+     * Providers worth asking, best first. With only the approximate permission, Android 12+ lets the app use every
+     * provider (it blurs the result); older versions allow GPS only with the precise permission. The fused provider
+     * (Android 12+) works on Wi-Fi-only tablets where the plain network provider is often missing or off.
+     */
+    private fun providers(lm: LocationManager): List<String> {
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val all = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            if (fine || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.GPS_PROVIDER)
+        }
+        val present = runCatching { lm.allProviders }.getOrDefault(emptyList())
+        return all.filter { it in present && runCatching { lm.isProviderEnabled(it) }.getOrDefault(false) }
     }
 
     @SuppressLint("MissingPermission") // checked by hasPermission() before every call
     private suspend fun locate(): Location? {
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-        val last = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER, LocationManager.GPS_PROVIDER)
+        val candidates = providers(lm)
+        val last = (candidates + LocationManager.PASSIVE_PROVIDER).distinct()
             .mapNotNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
             .maxByOrNull { it.time }
         if (last != null && System.currentTimeMillis() - last.time < GeoPolicy.LAST_KNOWN_MAX_AGE_MS) return last
-        val provider = when {
-            runCatching { lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) }.getOrDefault(false) -> LocationManager.NETWORK_PROVIDER
-            runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED -> LocationManager.GPS_PROVIDER
-            else -> return last
+        // A provider that has nothing (e.g. GPS indoors) gives up after its share of time and the next one is tried.
+        for (provider in candidates) {
+            withTimeoutOrNull(12_000) { currentLocation(lm, provider) }?.let { return it }
         }
-        return currentLocation(lm, provider) ?: last
+        return last
     }
 
     /** One fresh fix; the request is cancelled if the caller gives up (timeout). */
