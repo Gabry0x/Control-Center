@@ -3,6 +3,8 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+
+## [2.6.0] - 2026-11-25
 ### Added
 - **Interfaccia olografica** (app). Nero profondo, viola neon per navigazione e luci, ciano per dati e interazioni:
   - pannelli in vetro traslucido sopra una griglia digitale discreta, bordo luminoso viola→ciano, staffe HUD agli
