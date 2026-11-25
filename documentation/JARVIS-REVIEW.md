@@ -167,16 +167,15 @@ JARVIS ogni 10 s, RSS campionato ogni 30 s):
 
 | Minuto | Originale (Server GC, 15 min) | Intermedia (Workstation GC) | Finale (+ limite heap) |
 |---|---|---|---|
-| 0 | 96,6 MB | 101,2 MB | 101,2 MB |
-| 4 | 133,5 MB | 122,9 MB | 121,9 MB |
-| 9 | 160,4 MB* | 149,8 MB | 142,6 MB |
-| 14 | 192,6 MB* | 167,3 MB | 155,7 MB |
+| 0 | 94,4 MB | 101,2 MB | 101,2 MB |
+| 4 | 135,7 MB | 122,9 MB | 121,9 MB |
+| 9 | 164,6 MB | 149,8 MB | 142,6 MB |
+| 14 | 188,1 MB | 167,3 MB | 155,7 MB |
 | 19 | — | 180,9 MB | 157,8 MB |
 | 24 | — | 193,6 MB | 158,0 MB |
 | 30 | — | 211,2 MB (heap gestito 92,6 MB) | **161,6 MB (heap gestito 8 MB)** |
 
-\* tempi dell'originale ricavati dal suo CSV con passo di richiesta diverso (in quella build le richieste andavano al
-modello irraggiungibile).
+Valori in MiB (RSS). Nell'originale le stesse richieste andavano al modello AI (irraggiungibile in questo ambiente).
 
 Build finale: RSS stabile tra 155 e 162 MB dal minuto 14 al 30, 18–21 thread, 180/180 richieste HTTP servite (le 51
 segnate come "fallite" sono «apri Chrome» e «volume al 30», non eseguibili su Linux e correttamente riportate come errori),
