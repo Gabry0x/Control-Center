@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -182,6 +183,8 @@ fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (Strin
             }
         },
         onDismiss = { preferences = false },
+        effects = settings.hudEffects,
+        onEffects = { on -> save { it.copy(hudEffects = on) } },
     )
 }
 
@@ -215,6 +218,8 @@ private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (St
     val id = item.id
     val large = item.w >= WIDE
     when (id) {
+        "map" -> MapWidget(large = item.w >= 5 && item.h >= 4)
+        "clock" -> ClockWidget()
         "spotify" -> SpotifyWidget(large && item.h >= 4)
         "cpu", "gpu", "ram", "cpu_temp", "gpu_temp" -> MetricWidget(id, large, settings.sparklineFor(id), settings.temperatureFor(id), settings.hardwareIntervalMs)
         "disk" -> DiskWidget(large)
@@ -232,12 +237,22 @@ private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (St
 
 @Composable
 private fun HomeHeader(pcName: String?, state: ConnectionState?, onEdit: () -> Unit, onSettings: () -> Unit) {
+    // With the HUD top bar (large tablets) the name, PC and status are already on screen: only a slim row here.
+    if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 960) {
+        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            com.pcc.app.ui.components.HudLabel("Centro di controllo // dashboard", color = Tokens.cyan, modifier = Modifier.weight(1f))
+            TextButton(onClick = onEdit) {
+                Icon(Icons.Rounded.DashboardCustomize, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Personalizza")
+            }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         LogoMark()
         Spacer(Modifier.width(12.dp))
         // As in the reference design: app name as the title, "● Connesso · <PC>" underneath.
         Column(Modifier.weight(1f)) {
-            Text("PC Control Center", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("PC CONTROL CENTER", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
             val (label, color) = when (state) {
                 null -> "Nessun PC associato" to Tokens.muted
@@ -261,7 +276,8 @@ private fun HomeHeader(pcName: String?, state: ConnectionState?, onEdit: () -> U
 @Composable
 private fun LogoMark() {
     Box(
-        Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(Brush.linearGradient(listOf(Tokens.violet, Tokens.cyan, Tokens.cyan))),
+        Modifier.size(44.dp).shadow(14.dp, RoundedCornerShape(12.dp), clip = false, ambientColor = Tokens.violet, spotColor = Tokens.violet)
+            .clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Tokens.violet, Tokens.cyan))),
         contentAlignment = Alignment.Center,
     ) { Icon(Icons.Rounded.Computer, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
 }

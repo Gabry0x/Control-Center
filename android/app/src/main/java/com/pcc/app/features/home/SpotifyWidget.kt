@@ -67,6 +67,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -87,6 +89,7 @@ import com.pcc.app.ui.components.GlassCard
 import com.pcc.app.ui.components.SkeletonLine
 import com.pcc.app.ui.components.NeonProgress
 import com.pcc.app.ui.components.NeonSlider
+import com.pcc.app.ui.components.flowingEdge
 import com.pcc.app.ui.theme.Tokens
 import com.pcc.core.media.HeldValue
 import com.pcc.core.media.NowPlaying
@@ -150,7 +153,10 @@ fun SpotifyWidget(large: Boolean) {
     }
     fun web(block: suspend () -> Unit) = scope.launch { runCatching { block() }.onFailure { snackbar.showSnackbar(it.message ?: "Spotify non ha risposto") } }
 
-    GlassCard(tint = Tokens.violet, glow = Tokens.violet, neonBorder = true, contentPadding = PaddingValues(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
+    val playing = (feed as? MediaFeed.Active)?.np?.isPlaying == true
+    val edgeClock = com.pcc.app.ui.components.rememberHudClock(enabled = playing)
+    GlassCard(Modifier.then(if (playing) Modifier.flowingEdge(edgeClock, Tokens.violetLight) else Modifier),
+        tint = Tokens.violet, glow = Tokens.violet, neonBorder = true, contentPadding = PaddingValues(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
         // The real Spotify icon from the PC (falls back to the initial while it loads).
         CardHeader("Spotify", leading = { AppIcon("spotify", 28.dp) }) {
             IconButton(onClick = openSpotify, modifier = Modifier.size(36.dp)) {
@@ -208,8 +214,8 @@ private class PlayerControls(
 private fun ExpandedPlayer(np: NowPlaying, controls: PlayerControls, mixerVolume: Boolean) {
     Column(Modifier.padding(end = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Cover(np.cover, 104.dp)
-            Spacer(Modifier.width(14.dp))
+            CoverRing(np, 104.dp)
+            Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(np.title.ifBlank { "Titolo sconosciuto" }, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(np.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -325,6 +331,41 @@ private fun VolumeRow(volume: Int, onChange: (Int) -> Unit, mixer: Boolean) {
     }
     if (mixer) Text("Volume di Spotify nel mixer di Windows. Collega Spotify nelle Impostazioni per usare quello dell'app.",
         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/**
+ * The cover inside a HUD dial: a ring that fills with the track's progress, tick marks and a soft glow. The ring
+ * is redrawn once a second while playing; the cover and marks are drawn once.
+ */
+@Composable
+private fun CoverRing(np: NowPlaying, size: Dp) {
+    val ringSpace = 12.dp
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(np) {
+        now = System.currentTimeMillis()
+        while (np.isPlaying) { delay(1000); now = System.currentTimeMillis() }
+    }
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    Box(Modifier.size(size + ringSpace * 2), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize()) {
+            val stroke = 3.dp.toPx()
+            val r = this.size.minDimension / 2 - stroke
+            val c = center
+            drawCircle(track, r, c, style = Stroke(stroke))
+            for (i in 0 until 48) {
+                val a = Math.toRadians(i * 7.5)
+                val inner = r - stroke * (if (i % 4 == 0) 2.2f else 1.4f)
+                drawLine(Tokens.cyan.copy(alpha = if (i % 4 == 0) 0.6f else 0.25f),
+                    c + androidx.compose.ui.geometry.Offset((kotlin.math.cos(a) * inner).toFloat(), (kotlin.math.sin(a) * inner).toFloat()),
+                    c + androidx.compose.ui.geometry.Offset((kotlin.math.cos(a) * (r - stroke)).toFloat(), (kotlin.math.sin(a) * (r - stroke)).toFloat()), 1.dp.toPx())
+            }
+            val sweep = 360f * np.progressAt(now)
+            val box = Size(r * 2, r * 2); val tl = c - androidx.compose.ui.geometry.Offset(r, r)
+            drawArc(Tokens.cyan, -90f, sweep, false, tl, box, alpha = 0.25f, style = Stroke(stroke * 2.6f, cap = StrokeCap.Round))
+            drawArc(androidx.compose.ui.graphics.Brush.sweepGradient(listOf(Tokens.violet, Tokens.cyan, Tokens.violet), c), -90f, sweep, false, tl, box, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+        Box(Modifier.clip(CircleShape)) { Cover(np.cover, size - 8.dp) }
+    }
 }
 
 /** Album art, decoded off the main thread and only when the cover changes. */
