@@ -3,6 +3,8 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+
+## [2.3.3] - 2026-11-25
 ### Fixed
 - Se FreeLLMAPI non ha una chiave API utilizzabile per il modello scelto («No candidate model has a configured, usable
   provider key»), JARVIS non riprova più a vuoto e spiega in italiano di aggiungere la chiave nella dashboard di
