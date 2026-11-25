@@ -56,3 +56,7 @@ A sensor that cannot be read always has `value: null` and an `unavailable` reaso
 | Metodo | Percorso | Descrizione |
 |---|---|---|
 | GET | `/api/v1/diagnostics` | prestazioni misurate: `process` (RAM agent/figli/istanze duplicate, CPU, thread), `connection` (dashboard collegate, ultimo campione hardware) |
+| GET | `/api/v1/update` | stato aggiornamenti: `currentVersion`, `latestVersion`, `agentUpdateReady`, `apkVersion`, `apkSize`, `releaseNotes`, `lastCheck`, `lastError` |
+| POST | `/api/v1/update/check` | controlla subito la release GitHub più recente e scarica installer e APK |
+| GET | `/api/v1/update/apk` | l'APK scaricato dall'agent (`application/vnd.android.package-archive`, supporta Range) |
+| POST | `/api/v1/update/agent/install` | avvia l'installer dell'agent in modalità silenziosa (Windows chiede la conferma amministratore sul PC) |

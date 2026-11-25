@@ -66,6 +66,8 @@ builder.Services.AddSingleton(platform.Mixer);
 builder.Services.AddSingleton<HardwareHub>();
 builder.Services.AddSingleton<ProcessMetrics>();
 builder.Services.AddHostedService<AutoCommitService>();
+builder.Services.AddSingleton<UpdateService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 builder.Services.AddHostedService<DiscoveryResponder>();
 #if WINDOWS_DESKTOP
 builder.Services.AddHostedService<PcControlCenter.Agent.Desktop.TrayIcon>();

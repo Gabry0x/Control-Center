@@ -4,6 +4,24 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-11-25
+### Added
+- **Aggiornamenti automatici.** L'agent controlla la release più recente su GitHub all'avvio (dopo un minuto) e
+  ogni 6 ore, scarica l'installer dell'agent e l'APK in `%LOCALAPPDATA%\PcControlCenter\updates` e ne verifica
+  dimensione e SHA-256. Il repository è privato: l'accesso usa `PCC_GITHUB_TOKEN`, un token salvato dalla tray
+  (protetto con DPAPI) oppure il login GitHub già memorizzato da git sul PC, senza mai mostrare richieste.
+- Agent: notifica nella tray quando l'aggiornamento è pronto; clic (o *Install update* nel menu, o il pulsante
+  nell'app) → conferma amministratore → l'installer chiude l'agent, aggiorna e lo riavvia. Le impostazioni restano.
+  Nel menu anche *Check for updates* e *GitHub token for updates…*.
+- App: se il PC ha un APK più nuovo, all'avvio compare «Aggiornamento x.y.z»; l'APK viene scaricato dal PC sulla
+  connessione già associata (il telefono non serve l'accesso a GitHub) e si apre l'installer di Android. Se l'APK è
+  firmato con un'altra chiave l'app lo spiega invece del generico «App non installata». Nuova scheda
+  Impostazioni → Aggiornamenti con versioni, *Controlla ora* e aggiornamento dell'agent.
+- API: `GET /api/v1/update`, `POST /api/v1/update/check`, `GET /api/v1/update/apk`, `POST /api/v1/update/agent/install`.
+### Changed
+- Installer: chiude l'agent in esecuzione prima di copiare i file, lo riavvia dopo un'installazione silenziosa e non
+  duplica più le regole firewall a ogni aggiornamento.
+
 ## [2.4.0] - 2026-11-25
 ### Removed
 - **JARVIS** non c'è più, né nell'agent Windows né nell'app: assistente vocale, wake word, riconoscimento vocale

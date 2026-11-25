@@ -6,11 +6,13 @@ using QRCoder;
 
 namespace PcControlCenter.Agent.Desktop;
 
-/// <summary>System tray icon: status, pairing QR code, paired devices, data folder, exit.</summary>
-public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceRegistry devices, IHostApplicationLifetime lifetime) : IHostedService
+/// <summary>System tray icon: status, pairing QR code, paired devices, updates, data folder, exit.</summary>
+public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceRegistry devices, UpdateService updates, IHostApplicationLifetime lifetime) : IHostedService
 {
     private Thread? _thread;
     private NotifyIcon? _icon;
+    private ToolStripMenuItem? _install;
+    private SynchronizationContext? _ui;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -33,6 +35,11 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
                 : string.Join(Environment.NewLine, list.Select(d => $"{d.Name}  (paired {d.PairedAt:g}, last seen {d.LastSeen:g})"));
             MessageBox.Show(text, "PC Control Center — devices");
         });
+        menu.Items.Add(new ToolStripSeparator());
+        _install = new ToolStripMenuItem("Install update", null, (_, _) => InstallUpdate()) { Visible = false };
+        menu.Items.Add(_install);
+        menu.Items.Add("Check for updates", null, (_, _) => _ = CheckUpdatesAsync());
+        menu.Items.Add("GitHub token for updates…", null, (_, _) => AskToken());
         menu.Items.Add("Open data folder", null, (_, _) => Process.Start(new ProcessStartInfo { FileName = options.DataDirectory, UseShellExecute = true }));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit agent", null, (_, _) => lifetime.StopApplication());
@@ -44,6 +51,10 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
             ContextMenuStrip = menu,
         };
         _icon.DoubleClick += (_, _) => ShowPairing();
+        _icon.BalloonTipClicked += (_, _) => { if (updates.Status.AgentUpdateReady) InstallUpdate(); };
+        _ui = SynchronizationContext.Current; // WinForms context, installed by the first control
+        updates.AgentUpdateReady += v => _ui?.Post(_ => ShowUpdateReady(v), null);
+        if (updates.Status.AgentUpdateReady) ShowUpdateReady(updates.Status.LatestVersion ?? "");
         Application.Run();
     }
 
@@ -63,6 +74,47 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
         form.Controls.Add(label);
         form.Controls.Add(picture);
         form.ShowDialog();
+    }
+
+    private void ShowUpdateReady(string version)
+    {
+        if (_install is null || _icon is null) return;
+        _install.Text = $"Install update {version}";
+        _install.Visible = true;
+        _icon.ShowBalloonTip(10000, "PC Control Center", $"Agent update {version} downloaded. Click to install (Windows asks for administrator rights).", ToolTipIcon.Info);
+    }
+
+    private void InstallUpdate()
+    {
+        try { updates.InstallAgentUpdate(); }
+        catch (InvalidOperationException ex) { MessageBox.Show(ex.Message, "PC Control Center — update"); }
+    }
+
+    private async Task CheckUpdatesAsync()
+    {
+        var s = await updates.CheckAsync(CancellationToken.None);
+        var ui = _ui;
+        void Show()
+        {
+            if (s.AgentUpdateReady) { ShowUpdateReady(s.LatestVersion ?? ""); return; }
+            MessageBox.Show(s.LastError ?? $"The agent is up to date ({s.CurrentVersion}).", "PC Control Center — update");
+        }
+        if (ui is null) Show(); else ui.Post(_ => Show(), null);
+    }
+
+    /// <summary>Optional: a fine-grained GitHub token (read-only "Contents" on the repository) when git has no stored login.</summary>
+    private void AskToken()
+    {
+        using var form = new Form { Text = "GitHub token for updates", Width = 520, Height = 210, StartPosition = FormStartPosition.CenterScreen, TopMost = true, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
+        var label = new Label { Dock = DockStyle.Top, Height = 70, Padding = new Padding(8),
+            Text = $"Needed only if git on this PC is not signed in to GitHub. Create a fine-grained token with read-only \"Contents\" access to {options.UpdateRepository}. Leave empty to remove it." + (updates.HasSavedToken ? "\n(A token is saved.)" : "") };
+        var box = new TextBox { Dock = DockStyle.Top, UseSystemPasswordChar = true };
+        var ok = new Button { Text = "Save", DialogResult = DialogResult.OK, Dock = DockStyle.Bottom };
+        form.Controls.Add(box); form.Controls.Add(label); form.Controls.Add(ok);
+        form.AcceptButton = ok;
+        if (form.ShowDialog() != DialogResult.OK) return;
+        updates.SaveToken(box.Text);
+        _ = CheckUpdatesAsync();
     }
 
     public Task StopAsync(CancellationToken cancellationToken)

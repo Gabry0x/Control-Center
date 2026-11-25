@@ -207,6 +207,8 @@ fun SettingsScreen(onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> U
             }
         }
 
+        UpdatesCard()
+
         PccCard {
             SectionTitle("Tools")
             TextButton(onClick = onDiagnostics) { Text("Diagnostics & logs") }

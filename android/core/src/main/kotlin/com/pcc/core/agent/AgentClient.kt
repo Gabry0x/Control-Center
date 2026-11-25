@@ -35,6 +35,31 @@ data class PairedPc(
 @Serializable
 data class AgentInfo(val name: String, val agentId: String, val apiVersion: String, val version: String, val platform: String, val certificateSha256: String? = null)
 
+/** Updates downloaded by the agent from the GitHub releases (GET /api/v1/update). */
+@Serializable
+data class UpdateStatus(
+    val currentVersion: String = "", val latestVersion: String? = null, val releaseUrl: String? = null, val releaseNotes: String? = null,
+    val agentUpdateReady: Boolean = false, val apkVersion: String? = null, val apkSize: Long? = null,
+    val lastCheck: String? = null, val lastError: String? = null, val checking: Boolean = false,
+)
+
+/** Semantic versions "MAJOR.MINOR.PATCH[-pre]": true when [candidate] is newer than [current]. Unparseable → false. */
+fun isNewerVersion(candidate: String?, current: String?): Boolean {
+    fun parse(v: String?): Pair<List<Int>, String?>? {
+        val m = Regex("""^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$""").matchEntire(v?.trim() ?: return null) ?: return null
+        return listOf(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3].toInt()) to m.groupValues[4].ifEmpty { null }
+    }
+    val (a, preA) = parse(candidate) ?: return false
+    val (b, preB) = parse(current) ?: return false
+    for (i in 0..2) if (a[i] != b[i]) return a[i] > b[i]
+    return when {
+        preA == preB -> false
+        preA == null -> true // 2.5.0 > 2.5.0-beta
+        preB == null -> false
+        else -> preA > preB
+    }
+}
+
 @Serializable
 data class PluginDependency(val id: String, val version: String? = null)
 
@@ -124,4 +149,13 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     // ---- Diagnostics ------------------------------------------------------------------------
     /** Measured RAM/CPU of the Windows agent: {"process": {"agent": {...}, "children": [...], "otherInstances": [...]}}. */
     suspend fun diagnostics(): JsonElement = call("GET", "/diagnostics", JsonElement.serializer(), null, timeoutMs = 15_000)
+
+    // ---- Updates ----------------------------------------------------------------------------
+    suspend fun updateStatus(): UpdateStatus = call("GET", "/update", UpdateStatus.serializer(), timeoutMs = 10_000)
+    /** Asks the agent to check GitHub now (downloads included, so it can take a while). */
+    suspend fun checkUpdates(): UpdateStatus = call("POST", "/update/check", UpdateStatus.serializer(), "{}", timeoutMs = 600_000)
+    /** Starts the agent installer on the PC: Windows asks for administrator rights there. */
+    suspend fun installAgentUpdate(): JsonElement = call("POST", "/update/agent/install", JsonElement.serializer(), "{}")
+    /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
+    val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }

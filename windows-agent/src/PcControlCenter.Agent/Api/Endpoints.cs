@@ -95,6 +95,15 @@ public static class Endpoints
             ["process"] = metrics.Snapshot(),
             ["connection"] = new JsonObject { ["dashboards"] = hub.Subscribers, ["lastHardwareSample"] = hub.LastSampleAt?.ToString("O"), ["hardwareError"] = hub.LastError },
         }));
+
+        // ---- Updates: the agent downloads the GitHub release, the app gets its APK from here ----
+        secured.MapGet("/update", (UpdateService updates) => Results.Ok(updates.Status));
+        secured.MapPost("/update/check", async (UpdateService updates, CancellationToken ct) => Results.Ok(await updates.CheckAsync(ct)));
+        secured.MapGet("/update/apk", (UpdateService updates) =>
+            updates.ApkPath is { } apk && File.Exists(apk)
+                ? Results.File(apk, "application/vnd.android.package-archive", Path.GetFileName(apk), enableRangeProcessing: true)
+                : Results.NotFound(new { error = "No APK downloaded yet" }));
+        secured.MapPost("/update/agent/install", (UpdateService updates) => Guard(() => new { installing = updates.InstallAgentUpdate() }));
     }
 
     private static IResult Guard<T>(Func<T> action)

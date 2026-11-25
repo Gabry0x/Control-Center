@@ -35,6 +35,14 @@ Doppio clic sull'icona nella tray → QR code di pairing.
 
 **Telefono (Android 8+)** — installare l'APK, inquadrare il QR con la fotocamera (oppure Impostazioni → PCs → Pair).
 
+**Aggiornamenti automatici** — l'agent controlla le release GitHub all'avvio e ogni 6 ore e scarica l'installer e
+l'APK in `%LOCALAPPDATA%\PcControlCenter\updates`. Il repository è privato: l'agent usa il login GitHub già salvato
+da git sul PC (Git Credential Manager) oppure un token impostato dall'icona nella tray (*GitHub token for updates…*,
+token fine-grained con permesso *Contents: read-only*). Agent: notifica nella tray → clic → conferma
+amministratore, l'agent si riavvia da solo con le impostazioni intatte. App: all'avvio, se il PC ha una versione
+più nuova, chiede di aggiornare e scarica l'APK dal PC (Android chiede di confermare l'installazione); anche da
+Impostazioni → Aggiornamenti. L'APK deve essere firmato con la stessa chiave (secret `ANDROID_KEYSTORE_*`).
+
 **AI** — Impostazioni → AI: provider (OpenAI, Anthropic, Gemini o Ollama locale), modello, endpoint, API key
 (salvata nel Keystore). Modalità: disabilitato, solo analisi, conferma ogni modifica, esecuzione azioni sicure.
 
