@@ -55,6 +55,7 @@ public sealed class JarvisVoiceService : BackgroundService, IJarvisVoice
     private string _wakeEngine = "off";
     private ISpeechSynthesizer? _synth;
     private string? _synthKey;
+    private string? _synthConfig;
 
     public bool IsRunning { get; private set; }
     public JarvisDiagnostics DiagnosticsService => _diagnostics;
@@ -186,8 +187,11 @@ public sealed class JarvisVoiceService : BackgroundService, IJarvisVoice
                     _ => new WindowsSynthesizer(),
                 };
                 _synthKey = provider;
+                _synthConfig = null;
             }
-            _synth.Configure(o);
+            // Reconfigure only when the voice settings changed (Piper restarts its process on a new configuration).
+            var config = string.Join('|', o.VoiceName, o.SpeechRatePercent, o.AzureRegion, o.AzureVoice);
+            if (config != _synthConfig) { _synth.Configure(o); _synthConfig = config; }
             _speech.Synthesizer = _synth;
             return _synth;
         }
@@ -270,7 +274,7 @@ public sealed class JarvisVoiceService : BackgroundService, IJarvisVoice
                 Publish("listening");
                 var vad = new VoiceActivityDetector { SilenceMs = o.SilenceMs, NoSpeechTimeoutMs = o.ListenTimeoutSeconds * 1000 };
                 var recSw = Stopwatch.StartNew();
-                var wav = await MicRecorder.RecordAsync(_mic, vad, ct, preRoll);
+                var wav = await MicRecorder.RecordAsync(_mic, vad, ct, preRoll, _bargeIn.NoiseFloor);
                 _diagnostics.Stage("record", recSw.Elapsed.TotalMilliseconds, wav is not null);
                 if (wav is null)
                 {

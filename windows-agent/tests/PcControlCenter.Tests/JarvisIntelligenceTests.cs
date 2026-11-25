@@ -524,6 +524,31 @@ public class PersonalityTests
     }
 
     [Fact]
+    public async Task Thirty_real_turns_through_the_assistant_vary_and_stay_correct()
+    {
+        var windows = new FakeWindows();
+        var host = new TestHost(webSearch: new FakeSearch(), windows: windows, input: new FakeInput(windows));
+        host.Apps.OnLaunch = app => windows.Add(app.ProcessName ?? app.Name, app.Name);
+        var jarvis = new JarvisAssistant(host.Engine, new ScriptedLlm(), new JarvisMemory(), new AutoConfirm(true), composer: new ResponseComposer(new Random(21)));
+        var requests = new[] { "grazie", "apri Chrome", "metti il volume al 40", "grazie", "apri Chrome", "alza il volume" };
+        var answers = new List<(string Request, string Answer)>();
+        var sw = Stopwatch.StartNew();
+        for (var i = 0; i < 30; i++) { var r = requests[i % requests.Length]; answers.Add((r, await jarvis.AskAsync(r))); }
+        sw.Stop();
+        foreach (var group in answers.GroupBy(a => a.Request))
+        {
+            var list = group.Select(a => a.Answer).ToList();
+            for (var k = 1; k < list.Count; k++) Assert.NotEqual(list[k - 1], list[k]);   // same request, different wording
+            Assert.True(list.Distinct().Count() >= Math.Min(4, list.Count), $"{group.Key}: {string.Join(" | ", list.Distinct())}");
+        }
+        Assert.All(answers.Where(a => a.Request == "apri Chrome"), a => Assert.Contains("Chrome", a.Answer));
+        Assert.All(answers.Where(a => a.Request == "metti il volume al 40"), a => Assert.Contains("40", a.Answer));
+        Assert.Equal(50, host.Audio.Volume);                                             // each "alza" after "40" → 50
+        Assert.All(answers.Where(a => a.Request == "alza il volume"), a => Assert.Contains("50", a.Answer));
+        Assert.True(sw.Elapsed.TotalSeconds < 3, $"30 local turns took {sw.Elapsed.TotalMilliseconds} ms");
+    }
+
+    [Fact]
     public void Formal_requests_get_no_casual_or_ironic_lines()
     {
         var composer = new ResponseComposer(new Random(5), () => new DateTimeOffset(2026, 11, 25, 2, 0, 0, TimeSpan.Zero)) { Irony = 50 };
@@ -607,6 +632,29 @@ public class VoiceIntelligenceTests
         Assert.Contains("30 per cento", t);
         Assert.Contains("google.com", t);
         Assert.Equal("Ho aperto WhatsApp.", SpeechText.Prepare("Ho aperto WhatsApp.", phonetic: false));
+    }
+
+    private static byte[] Tone(int ms, short amplitude)
+    {
+        var n = 16 * ms;
+        var b = new byte[n * 2];
+        for (var i = 0; i < n; i++) { var v = (short)(amplitude * Math.Sin(2 * Math.PI * 300 * i / 16000.0)); b[2 * i] = (byte)v; b[2 * i + 1] = (byte)(v >> 8); }
+        return b;
+    }
+
+    [Fact]
+    public void A_request_started_over_jarvis_is_not_cut_short()
+    {
+        // After a barge-in the recorder starts "in speech": the user's voice must not become the noise floor.
+        var vad = new VoiceActivityDetector { SilenceMs = 600 };
+        vad.ForceSpeech(noiseFloor: 200);
+        var ended = false;
+        var speech = Tone(1500, 3000);
+        for (var i = 0; i < speech.Length && !ended; i += 640) ended = vad.Feed(speech.AsSpan(i, 640)) == VadEvent.SpeechEnded;
+        Assert.False(ended);                                   // 1.5 s of continued speech: still recording
+        var quiet = Tone(800, 60);
+        for (var i = 0; i < quiet.Length && !ended; i += 640) ended = vad.Feed(quiet.AsSpan(i, 640)) == VadEvent.SpeechEnded;
+        Assert.True(ended);                                    // the pause ends it
     }
 
     private static IEnumerable<(double Mic, double Play)> Frames(int count, double mic, double play) => Enumerable.Repeat((mic, play), count);

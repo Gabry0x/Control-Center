@@ -150,8 +150,16 @@ public sealed class VoiceActivityDetector(int sampleRate = 16_000)
     public double LastRms { get; private set; }
     public double NoiseFloor => Math.Max(_noise, 0);
 
-    /// <summary>Starts already in speech (barge-in: the user is talking when listening begins).</summary>
-    public void ForceSpeech() { InSpeech = true; _speechMs = 0; _silenceMs = 0; }
+    /// <summary>
+    /// Starts already in speech (barge-in: the user is talking when listening begins). The noise floor must come from
+    /// before the speech (otherwise the user's own voice would be taken as background and the request cut short).
+    /// </summary>
+    public void ForceSpeech(double noiseFloor = 300)
+    {
+        InSpeech = true; _speechMs = 0; _silenceMs = 0;
+        _noise = Math.Clamp(noiseFloor, 50, 2000);
+        _elapsedMs = Math.Max(_elapsedMs, 301); // skip the initial noise-learning window
+    }
 
     /// <summary>Feeds one buffer of little-endian 16-bit samples and returns what happened.</summary>
     public VadEvent Feed(ReadOnlySpan<byte> pcm16)

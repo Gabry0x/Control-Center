@@ -193,7 +193,7 @@ public static class MicRecorder
     /// WAV bytes of the request, or null when the user did not speak before the timeout. <paramref name="preRoll"/> is
     /// audio already captured (the start of a request spoken over JARVIS): recording then starts "in speech".
     /// </summary>
-    public static async Task<byte[]?> RecordAsync(MicrophoneHub hub, VoiceActivityDetector vad, CancellationToken ct, IReadOnlyList<byte[]>? preRoll = null)
+    public static async Task<byte[]?> RecordAsync(MicrophoneHub hub, VoiceActivityDetector vad, CancellationToken ct, IReadOnlyList<byte[]>? preRoll = null, double noiseFloor = 300)
     {
         var format = MicrophoneHub.Format;
         var pcm = new MemoryStream();
@@ -204,7 +204,7 @@ public static class MicRecorder
         if (preRoll is { Count: > 0 })
         {
             started = true;
-            vad.ForceSpeech();
+            vad.ForceSpeech(noiseFloor);
             foreach (var p in preRoll) pcm.Write(p);
         }
         using var listen = hub.Listen(frame =>
