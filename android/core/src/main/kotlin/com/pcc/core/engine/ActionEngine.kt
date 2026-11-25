@@ -84,8 +84,24 @@ class ActionEngine(
 
     /** Reloads the action types published by the agent's modules. */
     suspend fun refreshRemote(): Result<List<ActionTypeDescriptor>> = runCatching {
+        lastRemoteRefresh = clock()
         (remote ?: error("No PC paired")).descriptors().also { _remoteDescriptors.value = it }
     }.onFailure { if (it is CancellationException) throw it }
+
+    private var lastRemoteRefresh = Long.MIN_VALUE / 2
+
+    /**
+     * An action type that is not known yet may simply not have been loaded: the list is fetched when the app connects,
+     * and if the PC was not reachable at that moment (agent starting, Wi-Fi reconnecting) it stayed empty while the
+     * live connection recovered on its own — widgets then failed with "'sonar.status' is not available". The list is
+     * reloaded (at most every 5 s) before giving up.
+     */
+    private suspend fun descriptorOrRefresh(type: String): ActionTypeDescriptor? {
+        descriptor(type)?.let { return it }
+        if (remote == null || clock() - lastRemoteRefresh < 5_000) return null
+        refreshRemote()
+        return descriptor(type)
+    }
 
     fun setRemoteDescriptors(list: List<ActionTypeDescriptor>) { _remoteDescriptors.value = list }
 
@@ -113,7 +129,7 @@ class ActionEngine(
 
     private suspend fun run(action: ActionDefinition, source: ActionSource, depth: Int, confirmedByParent: Boolean): ActionResult {
         if (depth > MAX_DEPTH) return ActionResult.denied("Maximum nesting depth ($MAX_DEPTH) exceeded")
-        val d = descriptor(action.type)
+        val d = descriptorOrRefresh(action.type)
             ?: return ActionResult.invalid(listOf("Action '${action.type}' is not available. Is the PC connected and the module enabled?"))
 
         val (params, errors) = ParameterValidator.validate(d, action.parameters)

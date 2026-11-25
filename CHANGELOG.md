@@ -3,7 +3,12 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+
+## [2.3.1] - 2026-11-25
 ### Fixed
+- Widget Sonar (e altre azioni del PC) a volte «'sonar.status' is not available»: se all'avvio dell'app il PC non era
+  ancora raggiungibile, l'elenco delle azioni del PC restava vuoto anche dopo la riconnessione. Ora viene ricaricato a
+  ogni connessione e, se manca un'azione, prima di dare errore.
 - Con i modelli gratuiti di FreeLLMAPI esauriti («All models exhausted») JARVIS non riprova più lo stesso modello
   (secondi di attesa inutili), salta i modelli fino al reset indicato e spiega in italiano cosa fare, invece di leggere
   il messaggio tecnico in inglese. I comandi comuni continuano a funzionare senza AI.

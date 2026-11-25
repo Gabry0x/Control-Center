@@ -113,7 +113,10 @@ internal fun SonarWidget(large: Boolean) {
         if (!r.isSuccess) snackbar.showSnackbar(r.message.ifBlank { "Operazione non riuscita" })
         if (refresh) load()
     }
-    LaunchedEffect(connection) { if (connection == ConnectionState.CONNECTED) load() }
+    // Load when connected AND the PC's action list is known (it arrives a moment after the connection).
+    val pcActions by c.engine.remoteDescriptors.collectAsStateWithLifecycle()
+    val sonarKnown = pcActions.any { it.type == "sonar.status" }
+    LaunchedEffect(connection, sonarKnown) { if (connection == ConnectionState.CONNECTED) load() }
 
     GlassCard(tint = Tokens.violetLight) {
         CardHeader("SteelSeries Sonar", Icons.Rounded.GraphicEq, Tokens.violetLight) {
