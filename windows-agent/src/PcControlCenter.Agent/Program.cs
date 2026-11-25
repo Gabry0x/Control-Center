@@ -105,6 +105,7 @@ app.UseRateLimiter();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
 Endpoints.Map(app);
 EventStream.Map(app);
+LevelStream.Map(app);
 
 var devices = app.Services.GetRequiredService<DeviceRegistry>();
 void ShowCode(string code) => app.Logger.LogWarning(

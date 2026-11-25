@@ -103,6 +103,9 @@ public sealed class FakeMixer : IAudioMixer
     public IReadOnlyList<AudioSession> GetSessions() => AppVolumes.Select((kv, i) => new AudioSession(i + 10, kv.Key, kv.Key, kv.Value, false)).ToList();
     public int SetSessionVolume(string processName, int percent) { if (!AppVolumes.ContainsKey(processName)) return 0; AppVolumes[processName] = percent; return 1; }
     public int SetSessionMute(string processName, bool mute) => AppVolumes.ContainsKey(processName) ? 1 : 0;
+    public Dictionary<string, float> Peaks { get; } = new();
+    public IReadOnlyDictionary<string, float> GetPeakLevels(IReadOnlyCollection<string> endpointIds) =>
+        Peaks.Where(kv => endpointIds.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
 }
 
 /// <summary>Builds a full engine + plugin manager with all built-in plugins on fake platform services.</summary>

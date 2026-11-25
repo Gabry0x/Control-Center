@@ -7,8 +7,24 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 - **Meteo** nella barra in alto a destra, accanto a data e ora (tablet grandi): icona, temperatura, cielo e luogo.
   Dati da Open-Meteo (gratuito, senza account); viene inviato solo il luogo (coordinate arrotondate a circa 1 km,
   o il nome della città), al massimo una richiesta ogni 30 minuti; l'ultimo meteo resta salvato.
+- **Mixer Sonar come un banco mixer**: ogni canale ha accanto al fader un VU meter a LED (verde/ciano, giallo,
+  rosso in cima) con picco trattenuto, e sotto un *wave meter* con l'andamento recente del livello. I livelli sono
+  reali: l'agent li legge dai misuratori di Windows dei dispositivi virtuali di Sonar (nessun audio catturato) e li
+  invia circa 12 volte al secondo solo mentre il widget è a schermo (nuovo canale `/api/v1/levels`). Serve l'agent
+  aggiornato; con quello vecchio i meter restano spenti.
+
+### Changed
+- Mappa olografica senza coordinate; al loro posto elementi HUD: righelli sui bordi, staffe di aggancio attorno al
+  paese, mirino tratteggiato sulla posizione, orbita che ruota attorno al segnaposto, bussola, divisori.
+- I widget non scorrono più al loro interno: se il contenuto non entra nella cella, il widget viene impaginato più
+  largo e rimpicciolito finché ci sta (fino al 55%), mantenendo le proporzioni.
 
 ### Fixed
+- Spotify: l'icona dell'app ora si carica anche per la versione del Microsoft Store (icona presa dalla shell di
+  Windows, come nel menu Start) e, se manca, viene richiesta di nuovo dopo due minuti invece che mai più.
+- Spotify: copertina più affidabile. L'agent la cerca per 30 secondi dopo il cambio brano invece che 5 volte di
+  fila, e la rilegge una volta dopo 4 secondi per sostituire la copertina del brano precedente che Spotify a volte
+  pubblica per prima.
 - Mappa olografica: la posizione ora viene chiesta anche al provider *fused* e al GPS (in modo approssimativo,
   Android 12+), non solo a quello di rete, spesso assente o spento sui tablet solo Wi-Fi; ogni provider ha il suo
   tempo massimo e si passa al successivo.

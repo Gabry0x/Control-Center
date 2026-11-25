@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -185,15 +187,16 @@ private fun MapIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label
     }
 }
 
-/** Place, coordinates and local time; on a large card, with the actions underneath. */
+/** Place and local time between HUD dividers; on a large card, with the actions underneath. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MapDetails(state: MapViewState, onRefresh: () -> Unit, onChooseCountry: () -> Unit, onAutomatic: (() -> Unit)?, onGrant: (() -> Unit)?, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val place = listOfNotNull(state.city, state.region).distinct().joinToString(", ").ifBlank { null }
         DetailBlock("Luogo", place ?: state.countryName ?: "—")
-        if (state.latitude != null && state.longitude != null) DetailBlock("Coordinate (approssimative)", GeoPolicy.formatCoordinates(state.latitude, state.longitude))
+        HudDivider()
         LocalTime(Modifier)
+        HudDivider()
         state.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis) }
         Spacer(Modifier.weight(1f))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -231,8 +234,6 @@ private fun CompactDetails(state: MapViewState, onAutomatic: (() -> Unit)?, modi
     ) {
         val place = listOfNotNull(state.city, state.region).distinct().joinToString(", ").ifBlank { null }
         if (place != null) Text(place, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (state.latitude != null && state.longitude != null)
-            Text(GeoPolicy.formatCoordinates(state.latitude, state.longitude), style = MaterialTheme.typography.labelMedium, color = Tokens.cyan, maxLines = 1)
         LocalTime(Modifier, compact = true)
         if (onAutomatic != null) Text("Torna alla posizione automatica", style = MaterialTheme.typography.labelMedium, color = Tokens.violetLight,
             modifier = Modifier.clickable(onClick = onAutomatic).padding(vertical = 2.dp))
@@ -312,8 +313,22 @@ fun HoloMap(shape: CountryShape?, latitude: Double?, longitude: Double?, clock: 
             val marker = if (latitude != null && longitude != null) Offset(proj.x(longitude.toFloat()), proj.y(latitude.toFloat()))
                 .takeIf { it.x in 0f..size.width && it.y in 0f..size.height } else null
             val band = 34.dp.toPx()
+            val rulers = rulerPath(size, 11.dp.toPx(), 4.dp.toPx(), 9.dp.toPx())
+            val lock = bracketPath(bounds.inflate(6.dp.toPx()), 14.dp.toPx())
+            val compassR = 15.dp.toPx()
+            val compass = Offset(size.width - compassR - 10.dp.toPx(), size.height - compassR - 10.dp.toPx())
+            val dash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx()))
             onDrawBehind {
                 drawPath(grid, Tokens.cyan.copy(alpha = 0.06f), style = hair)
+                // HUD furniture: rulers on two edges, target brackets around the country, a compass.
+                drawPath(rulers, Tokens.cyan.copy(alpha = 0.35f), style = hair)
+                drawPath(lock, Tokens.cyan.copy(alpha = 0.55f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
+                drawCompass(compass, compassR)
+                marker?.let {
+                    // Faint dashed crosshair through the position, from edge to edge.
+                    drawLine(Tokens.cyan.copy(alpha = 0.22f), Offset(0f, it.y), Offset(size.width, it.y), 1f, pathEffect = dash)
+                    drawLine(Tokens.cyan.copy(alpha = 0.22f), Offset(it.x, 0f), Offset(it.x, size.height), 1f, pathEffect = dash)
+                }
                 // Depth: the outline repeated below itself, fading.
                 for (k in 3 downTo 1) translate(0f, depth * k) { drawPath(path, Tokens.violet.copy(alpha = 0.10f)) }
                 drawPath(path, fill)
@@ -341,6 +356,12 @@ private fun DrawScope.drawMarker(p: Offset, t: Long) {
         val phase = (t % 2400) / 2400f
         drawCircle(Tokens.cyan.copy(alpha = (1f - phase) * 0.8f), ring * 0.6f + 20.dp.toPx() * phase, p, style = Stroke(1.5.dp.toPx()))
     }
+    // Slow orbit: two arcs turning around the position.
+    val orbit = 17.dp.toPx()
+    val turn = if (t > 0) (t % 12000) / 12000f * 360f else 0f
+    rotate(turn, p) {
+        for (start in listOf(20f, 200f)) drawArc(Palette.VioletLight.copy(alpha = 0.7f), start, 70f, false, p - Offset(orbit, orbit), Size(orbit * 2, orbit * 2), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
+    }
     drawCircle(Tokens.cyan.copy(alpha = 0.18f), ring, p)
     drawCircle(Tokens.cyan, ring, p, style = Stroke(1.5.dp.toPx()))
     drawCircle(Color.White, 3.dp.toPx(), p)
@@ -349,6 +370,53 @@ private fun DrawScope.drawMarker(p: Offset, t: Long) {
     drawLine(Tokens.cyan, p + Offset(gap, 0f), p + Offset(gap + len, 0f), w, StrokeCap.Round)
     drawLine(Tokens.cyan, p - Offset(0f, gap + len), p - Offset(0f, gap), w, StrokeCap.Round)
     drawLine(Tokens.cyan, p + Offset(0f, gap), p + Offset(0f, gap + len), w, StrokeCap.Round)
+}
+
+/** Small compass: ring, cardinal ticks and a needle pointing north (north is up on this projection). */
+private fun DrawScope.drawCompass(c: Offset, r: Float) {
+    val color = Tokens.cyan
+    drawCircle(Palette.Background.copy(alpha = 0.55f), r, c)
+    drawCircle(color.copy(alpha = 0.45f), r, c, style = Stroke(1f))
+    drawCircle(color.copy(alpha = 0.25f), r * 0.62f, c, style = Stroke(1f))
+    for (k in 0 until 8) {
+        val a = Math.toRadians(k * 45.0)
+        val inner = if (k % 2 == 0) r * 0.72f else r * 0.84f
+        val d = Offset(kotlin.math.sin(a).toFloat(), -kotlin.math.cos(a).toFloat())
+        drawLine(color.copy(alpha = 0.6f), c + d * inner, c + d * r, 1f)
+    }
+    val needle = Path().apply { moveTo(c.x, c.y - r * 0.78f); lineTo(c.x + r * 0.2f, c.y); lineTo(c.x, c.y + r * 0.5f); lineTo(c.x - r * 0.2f, c.y); close() }
+    drawPath(needle, Palette.VioletLight.copy(alpha = 0.35f))
+    val north = Path().apply { moveTo(c.x, c.y - r * 0.78f); lineTo(c.x + r * 0.2f, c.y); lineTo(c.x - r * 0.2f, c.y); close() }
+    drawPath(north, Tokens.cyanLight)
+}
+
+/** Tick marks along the top and left edges, a longer one every fifth, like a plotting table. */
+private fun rulerPath(size: Size, step: Float, short: Float, long: Float) = Path().apply {
+    var i = 0; var x = step
+    while (x < size.width) { moveTo(x, 0f); lineTo(x, if (i % 5 == 4) long else short); x += step; i++ }
+    i = 0; var y = step
+    while (y < size.height) { moveTo(0f, y); lineTo(if (i % 5 == 4) long else short, y); y += step; i++ }
+}
+
+/** Four L-shaped corner brackets around [r], each arm [arm] long. */
+private fun bracketPath(r: Rect, arm: Float) = Path().apply {
+    val a = minOf(arm, r.width / 3, r.height / 3)
+    moveTo(r.left, r.top + a); lineTo(r.left, r.top); lineTo(r.left + a, r.top)
+    moveTo(r.right - a, r.top); lineTo(r.right, r.top); lineTo(r.right, r.top + a)
+    moveTo(r.right, r.bottom - a); lineTo(r.right, r.bottom); lineTo(r.right - a, r.bottom)
+    moveTo(r.left + a, r.bottom); lineTo(r.left, r.bottom); lineTo(r.left, r.bottom - a)
+}
+
+/** Thin HUD divider: a fading line with a diamond and a few ticks. */
+@Composable
+private fun HudDivider() {
+    Canvas(Modifier.fillMaxWidth().height(8.dp)) {
+        val y = size.height / 2
+        drawLine(Brush.horizontalGradient(listOf(Tokens.cyan.copy(alpha = 0.6f), Tokens.violet.copy(alpha = 0.35f), Color.Transparent)), Offset(0f, y), Offset(size.width, y), 1f)
+        val d = 3.dp.toPx()
+        drawPath(Path().apply { moveTo(0f, y); lineTo(d, y - d); lineTo(2 * d, y); lineTo(d, y + d); close() }, Tokens.cyanLight)
+        for (k in 1..3) { val x = size.width * (0.18f + k * 0.06f); drawLine(Tokens.cyan.copy(alpha = 0.45f), Offset(x, y - d), Offset(x, y + d), 1f) }
+    }
 }
 
 /** Square grid of lines [step] apart over [area] (the whole [size] by default). */

@@ -168,6 +168,8 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
             if (e is null) continue;
             var target = Environment.ExpandEnvironmentVariables(e.Target);
             if (Path.IsPathRooted(target) && File.Exists(target)) yield return target;
+            // Store apps: the icon service asks the shell for the Start-menu icon of the AppsFolder entry.
+            else if (target.StartsWith(@"shell:AppsFolder\", StringComparison.OrdinalIgnoreCase)) yield return target;
         }
     }
 

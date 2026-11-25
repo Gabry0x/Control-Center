@@ -58,17 +58,44 @@ public class NowPlayingTrackerTests
     }
 
     [Fact]
-    public void Cover_is_read_until_sent_with_bounded_retries()
+    public void Cover_is_read_until_sent_with_retries_spread_over_time()
     {
-        var t = new NowPlayingTracker(TimeSpan.FromSeconds(5), maxCoverAttempts: 2);
-        Assert.True(t.ShouldReadCover(Np()));
-        Assert.True(t.ShouldReadCover(Np()));
-        Assert.False(t.ShouldReadCover(Np()));                                      // player never published a cover
+        var t = new NowPlayingTracker(TimeSpan.FromSeconds(5), maxCoverAttempts: 3);
+        Assert.True(t.ShouldReadCover(Np(), T0));
+        Assert.False(t.ShouldReadCover(Np(), T0.AddSeconds(0.5)));                 // next try only after 1 s
+        Assert.True(t.ShouldReadCover(Np(), T0.AddSeconds(1)));
+        Assert.True(t.ShouldReadCover(Np(), T0.AddSeconds(2)));
+        Assert.False(t.ShouldReadCover(Np(), T0.AddSeconds(60)));                  // player never published a cover
 
-        Assert.True(t.ShouldReadCover(Np(title: "Other")));                         // new track resets the budget
-        var (send, data) = t.Update(Np(title: "Other", cover: "AAAA"), T0);
+        Assert.True(t.ShouldReadCover(Np(title: "Other"), T0.AddSeconds(61)));    // new track resets the budget
+        var (send, data) = t.Update(Np(title: "Other", cover: "AAAA"), T0.AddSeconds(61));
         Assert.True(send);
         Assert.Equal("data:image/jpeg;base64,AAAA", data!["thumbnail"]!.GetValue<string>());
-        Assert.False(t.ShouldReadCover(Np(title: "Other")));                         // already sent for this track
+        Assert.False(t.ShouldReadCover(Np(title: "Other"), T0.AddSeconds(62)));    // already sent for this track
+    }
+
+    [Fact]
+    public void A_stale_cover_is_replaced_after_the_recheck()
+    {
+        var t = new NowPlayingTracker(TimeSpan.FromSeconds(5));
+        Assert.True(t.ShouldReadCover(Np(), T0));
+        Assert.True(t.Update(Np(cover: "OLD"), T0).Send);
+        Assert.False(t.ShouldReadCover(Np(), T0.AddSeconds(2)));
+        Assert.True(t.ShouldReadCover(Np(), T0.AddSeconds(4)));                   // one recheck
+        var (send, data) = t.Update(Np(cover: "NEW"), T0.AddSeconds(4));
+        Assert.True(send);
+        Assert.Equal("data:image/jpeg;base64,NEW", data!["thumbnail"]!.GetValue<string>());
+        Assert.False(t.ShouldReadCover(Np(), T0.AddSeconds(30)));                 // only once
+    }
+
+    [Fact]
+    public void The_same_cover_read_again_is_not_sent_again()
+    {
+        var t = new NowPlayingTracker(TimeSpan.FromSeconds(5));
+        // Paused, so the unchanged position is not taken for a seek.
+        t.ShouldReadCover(Np(status: "paused"), T0);
+        t.Update(Np(status: "paused", cover: "SAME"), T0);
+        Assert.True(t.ShouldReadCover(Np(status: "paused"), T0.AddSeconds(4)));
+        Assert.False(t.Update(Np(status: "paused", cover: "SAME"), T0.AddSeconds(4)).Send);
     }
 }
