@@ -53,6 +53,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -219,22 +222,27 @@ internal fun DashboardGridView(
         if (s != null) LaunchedEffect(s) {
             val edge = with(density) { 72.dp.toPx() }
             val maxSpeed = with(density) { 18.dp.toPx() }
-            while (true) {
-                withFrameNanos { }
-                val grid = gridCoords[0] ?: continue
-                val viewport = viewport.coords ?: continue
-                val top = viewport.positionInRoot().y
-                val bottom = top + viewport.size.height
+            fun speed(): Float {
+                val grid = gridCoords[0] ?: return 0f
+                val view = viewport.coords ?: return 0f
+                val top = view.positionInRoot().y
+                val bottom = top + view.size.height
                 val pointerY = grid.positionInRoot().y + m.y(s.start.y) + s.pointerInItem.y + s.delta.y
-                val speed = when {
+                return when {
                     pointerY < top + edge -> -maxSpeed * ((top + edge - pointerY) / edge).coerceIn(0f, 1f)
                     pointerY > bottom - edge -> maxSpeed * ((pointerY - bottom + edge) / edge).coerceIn(0f, 1f)
                     else -> 0f
                 }
-                if (speed != 0f) {
-                    val used = scroll.scrollBy(speed)
-                    if (used != 0f) { s.delta += Offset(0f, used); updatePreview(s) }
-                }
+            }
+            while (true) {
+                // Frames are requested only while the finger is near an edge; otherwise wait for it to move.
+                if (speed() == 0f) { snapshotFlow { s.delta }.drop(1).first(); continue }
+                withFrameNanos { }
+                val v = speed()
+                if (v == 0f) continue
+                val used = scroll.scrollBy(v)
+                if (used != 0f) { s.delta += Offset(0f, used); updatePreview(s) }
+                else snapshotFlow { s.delta }.drop(1).first() // at the top/bottom: nothing to scroll until the finger moves
             }
         }
 

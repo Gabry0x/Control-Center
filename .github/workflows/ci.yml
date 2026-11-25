@@ -54,6 +54,7 @@ jobs:
         working-directory: android
         run: ./gradlew :core:test --no-daemon
       - name: Dashboard UI tests (drag, resize, add/remove, window sizes)
+        timeout-minutes: 15
         working-directory: android
         run: ./gradlew -p ui-tests test --no-daemon
       - name: Build debug APK and lint
