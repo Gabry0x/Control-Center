@@ -42,14 +42,23 @@ public sealed record LlmToolCall(string Id, string Name, string Arguments);
 /// <summary>One assistant turn. [Message] is the raw assistant message, replayed as-is in the history.</summary>
 public sealed record LlmReply(string? Content, IReadOnlyList<LlmToolCall> ToolCalls, JsonObject Message, string Model, string? RoutedVia);
 
-public class LlmException(string message, bool retryable = false) : Exception(message)
+public class LlmException(string message, bool retryable = false, string? userMessage = null) : Exception(message)
 {
     public bool Retryable { get; } = retryable;
+    /// <summary>Short Italian explanation for the user (spoken), when the technical message is not suitable.</summary>
+    public string? UserMessage { get; } = userMessage;
 }
 
-internal sealed class RateLimited(string message, TimeSpan retryAfter) : LlmException(message, retryable: true)
+/// <summary>
+/// 429. <see cref="Exhausted"/> = the router (FreeLLMAPI "All models exhausted") has no capacity left on any route:
+/// retrying the same model before <see cref="ResetAfter"/> is pointless and only adds seconds of silence.
+/// </summary>
+internal sealed class RateLimited(string message, TimeSpan retryAfter, bool exhausted = false, TimeSpan? resetAfter = null, string? userMessage = null)
+    : LlmException(message, retryable: !exhausted, userMessage)
 {
     public TimeSpan RetryAfter { get; } = retryAfter;
+    public bool Exhausted { get; } = exhausted;
+    public TimeSpan? ResetAfter { get; } = resetAfter;
 }
 
 internal sealed class ModelUnavailable(string message) : LlmException(message);
@@ -90,11 +99,37 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     /// <summary>Model that served the last successful request (for diagnostics).</summary>
     public string? LastModel { get; private set; }
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset Until, RateLimited Error)> _cooldown = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Models whose router reported exhausted limits are skipped until their reset time.</summary>
+    private List<string> Available(LlmSettings s)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var all = Models(s);
+        var ready = all.Where(m => !_cooldown.TryGetValue(m, out var c) || c.Until <= now).ToList();
+        if (ready.Count > 0) return ready;
+        var soonest = all.Select(m => _cooldown[m]).OrderBy(c => c.Until).First();
+        var wait = soonest.Until - now;
+        throw new RateLimited(soonest.Error.Message, TimeSpan.Zero, exhausted: true, wait, RateLimitMessage(wait));
+    }
+
+    private void Cool(string model, RateLimited e)
+    {
+        if (e.Exhausted) _cooldown[model] = (DateTimeOffset.UtcNow + (e.ResetAfter ?? TimeSpan.FromSeconds(30)), e);
+    }
+
+    internal static string RateLimitMessage(TimeSpan? reset)
+    {
+        var when = reset is { } r && r > TimeSpan.Zero ? $" Riprova tra circa {Math.Max(1, (int)Math.Ceiling(r.TotalSeconds))} secondi." : "";
+        return "i modelli gratuiti di FreeLLMAPI hanno esaurito i limiti di richieste." + when +
+               " Per evitarlo aggiungi altre chiavi API in FreeLLMAPI o imposta un modello locale nelle impostazioni di JARVIS. I comandi comuni funzionano comunque.";
+    }
+
     public async Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
     {
         var s = settings();
         LlmException? last = null;
-        foreach (var model in Models(s))
+        foreach (var model in Available(s))
         {
             for (var attempt = 0; attempt < 2; attempt++)
             {
@@ -104,6 +139,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                     LastModel = reply.Model;
                     return reply;
                 }
+                catch (RateLimited e) when (e.Exhausted) { last = e; Cool(model, e); break; } // no capacity: next model, no retry
                 catch (LlmException e) when (e.Retryable)
                 {
                     last = e;
@@ -187,12 +223,22 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
                 new LlmException($"The AI endpoint refused the API key ({(int)res.StatusCode}): check the FreeLLMAPI key in Jarvis settings"),
-            HttpStatusCode.TooManyRequests => new RateLimited($"Rate limited by {model}: {detail}", RetryDelay(res)),
+            HttpStatusCode.TooManyRequests => RateLimit(res, model, detail),
             HttpStatusCode.NotFound or HttpStatusCode.BadRequest when detail.Contains("model", StringComparison.OrdinalIgnoreCase) =>
                 new ModelUnavailable($"Model '{model}' is not available: {detail}"),
             >= HttpStatusCode.InternalServerError => new LlmException($"AI server error ({(int)res.StatusCode}) with {model}: {detail}", retryable: true),
             _ => new LlmException($"AI request failed ({(int)res.StatusCode}): {detail}"),
         };
+    }
+
+    private static RateLimited RateLimit(HttpResponseMessage res, string model, string detail)
+    {
+        var exhausted = System.Text.RegularExpressions.Regex.IsMatch(detail, @"exhausted|all models|no (?:available )?route", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var m = System.Text.RegularExpressions.Regex.Match(detail, @"reset\D{0,12}?(\d+(?:\.\d+)?)\s*(ms|s|sec|m|min)?", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        TimeSpan? reset = res.Headers.RetryAfter?.Delta;
+        if (m.Success && double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n))
+            reset = m.Groups[2].Value.ToLowerInvariant() switch { "ms" => TimeSpan.FromMilliseconds(n), "m" or "min" => TimeSpan.FromMinutes(n), _ => TimeSpan.FromSeconds(n) };
+        return new RateLimited($"Rate limited by {model}: {detail}", RetryDelay(res), exhausted, reset, exhausted ? RateLimitMessage(reset) : null);
     }
 
     private static TimeSpan RetryDelay(HttpResponseMessage res)
@@ -250,7 +296,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     {
         var s = settings();
         LlmException? last = null;
-        foreach (var model in Models(s))
+        foreach (var model in Available(s))
         {
             for (var attempt = 0; attempt < 2; attempt++)
             {
@@ -263,6 +309,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                         bool hasNext;
                         try { hasNext = await enumerator.MoveNextAsync(); }
                         catch (ModelUnavailable e) when (!emitted) { failure = e; break; }
+                        catch (RateLimited e) when (e.Exhausted && !emitted) { failure = e; Cool(model, e); break; }
                         catch (LlmException e) when (e.Retryable && !emitted) { failure = e; break; }
                         if (!hasNext) { LastModel = model; yield break; }
                         emitted = true;
@@ -270,7 +317,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                     }
                 }
                 last = failure;
-                if (failure is ModelUnavailable) break;
+                if (failure is ModelUnavailable or RateLimited { Exhausted: true }) break;
                 if (attempt == 0) await Task.Delay(failure is RateLimited r ? r.RetryAfter : TimeSpan.FromMilliseconds(600), ct);
             }
         }

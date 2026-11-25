@@ -324,7 +324,7 @@ internal static class Banks
         [Situation.NotUnderstood] = new Bank([P("Non ho capito bene, puoi ripetere?"), P("Scusa, mi è sfuggito. Ripeti?"), P("Non ho afferrato. Puoi dirlo in un altro modo?"), P("Non ho sentito bene, ripeti pure")], [], []),
         [Situation.Cancelled] = new Bank([P("Va bene, mi fermo"), P("Ok, interrompo"), P("Fermato"), P("D'accordo, lascio perdere")], [], []),
         [Situation.Interrupted] = new Bank([P("Dimmi"), P("Sì?"), P("Ti ascolto"), P("Vai")], [], []),
-        [Situation.AiUnavailable] = new Bank([P("Il motore AI non risponde: {reason}"), P("Non riesco a raggiungere l'AI: {reason}"), P("L'AI al momento non è raggiungibile. {reason}")], [], []),
+        [Situation.AiUnavailable] = new Bank([P("Il motore AI non risponde: {reason}"), P("Non riesco a raggiungere l'AI: {reason}"), P("L'AI al momento non è raggiungibile: {reason}")], [], []),
         [Situation.Time] = new Bank([P("Sono le {time}"), P("Le {time}"), P("Adesso sono le {time}"), P("È l'ora: {time}")], [], []),
         [Situation.Date] = new Bank([P("Oggi è {date}"), P("È {date}"), P("Siamo a {date}")], [], []),
         [Situation.Done] = new Bank([P("Fatto"), P("Ecco fatto"), P("Completato"), P("A posto"), P("Sistemato"), P("Tutto pronto")], [], []),

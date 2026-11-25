@@ -359,6 +359,42 @@ public class AiToolCallingTests
         Assert.Contains(ToolSelector.Select(all, "fai un commit nel repository", Array.Empty<string>()), t => t.Category == "git");
     }
 
+    private sealed class CountingHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public List<string> Models { get; } = new();
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            Models.Add(JsonNode.Parse(await r.Content!.ReadAsStringAsync(ct))!["model"]!.ToString());
+            return respond(r);
+        }
+    }
+
+    private const string Exhausted = """{"error":{"message":"All models exhausted: 78 routes checked (31 rate-limited or on cooldown, 47 model lacks tool-calling). Add more API keys or wait for rate limits to reset. Soonest reset ~38s. 367 models skipped: no key configured for their platform"}}""";
+
+    [Fact]
+    public async Task Exhausted_free_models_are_not_retried_and_are_explained_in_italian()
+    {
+        var handler = new CountingHandler(_ => new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent(Exhausted) });
+        var llm = new OpenAiCompatibleClient(() => new LlmSettings("http://localhost/v1", null, "auto", new[] { "auto:fast" }, TimeSpan.FromSeconds(5)), handler);
+        var host = new TestHost();
+        var jarvis = new JarvisAssistant(host.Engine, llm, new JarvisMemory(), new AutoConfirm(true));
+
+        var sw = Stopwatch.StartNew();
+        var answer = await jarvis.AskAsync("raccontami una barzelletta");
+        sw.Stop();
+        Assert.Equal(new[] { "auto", "auto:fast" }, handler.Models);          // one request per model, no retry
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"{sw.Elapsed.TotalMilliseconds} ms");
+        Assert.Contains("FreeLLMAPI", answer);
+        Assert.Contains("38 secondi", answer);
+        Assert.DoesNotContain("routes checked", answer);                       // no technical English read aloud
+
+        // During the cooldown the endpoint is not called again; local commands still work.
+        var again = await jarvis.AskAsync("raccontami un'altra barzelletta");
+        Assert.Equal(2, handler.Models.Count);
+        Assert.Contains("secondi", again);
+        Assert.Matches(@"\d{1,2}:\d{2}", await jarvis.AskAsync("che ore sono"));
+    }
+
     [Fact]
     public void Text_tool_calls_from_small_models_are_recognized()
     {

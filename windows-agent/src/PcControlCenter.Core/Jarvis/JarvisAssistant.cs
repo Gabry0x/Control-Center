@@ -202,7 +202,7 @@ public sealed class JarvisAssistant
         catch (LlmException e)
         {
             success = false;
-            var msg = Composer.Say(Situation.AiUnavailable, Slots.Of(("reason", e.Message)));
+            var msg = Composer.Say(Situation.AiUnavailable, Slots.Of(("reason", e.UserMessage ?? e.Message)));
             output.TryWrite((answer.Length > 0 ? " " : "") + msg);
             AddLine("assistant", (answer.Length > 0 ? answer.ToString().Trim() + " " : "") + msg);
             Emit("error", new JsonObject { ["message"] = e.Message });
