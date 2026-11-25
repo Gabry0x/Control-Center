@@ -18,6 +18,22 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   firmato con un'altra chiave l'app lo spiega invece del generico «App non installata». Nuova scheda
   Impostazioni → Aggiornamenti con versioni, *Controlla ora* e aggiornamento dell'agent.
 - API: `GET /api/v1/update`, `POST /api/v1/update/check`, `GET /api/v1/update/apk`, `POST /api/v1/update/agent/install`.
+- **Dashboard modulare** (app). La Home è una griglia libera come quella di un launcher: 4 colonne sul telefono, 6, 8
+  o 12 su tablet e finestre larghe; righe da 80 dp, quindi testi leggibili con ogni risoluzione e scala DPI.
+  - *Personalizza dashboard* (icona in alto o pressione prolungata su un widget): i widget mostrano maniglia di
+    spostamento, impostazioni, rimozione e maniglie di ridimensionamento sul bordo destro, inferiore e nell'angolo.
+  - Trascinamento con anteprima tratteggiata della destinazione: gli altri widget si spostano con animazioni a molla
+    per fare spazio (scambio con il widget sotto il dito), senza sovrapposizioni; scorrimento automatico vicino ai bordi.
+  - Ridimensionamento libero in larghezza e altezza entro i limiti di ogni widget (es. CPU da 2×2 a 6×4, Sonar da
+    2×4 a 8×6); il contenuto si adatta (layout esteso, più righe di app/processi, scorciatoie 2×2 se stretto) e, se non
+    entra, scorre dentro la card invece di essere tagliato. Lo spazio libero viene riempito automaticamente.
+  - *Aggiungi widget*: libreria con anteprima, descrizione, dimensioni disponibili e impostazioni; il widget va nel
+    primo spazio libero. La rimozione riguarda solo la dashboard (con *Annulla*).
+  - Impostazioni per widget: dimensione (preset e +/−), grafico e temperatura per singolo widget, oltre alle
+    preferenze generali. Azioni di accessibilità per spostare e ridimensionare senza trascinare.
+  - Salvataggio automatico al rilascio (scrittura atomica di `settings.json`): posizioni, dimensioni, widget e
+    opzioni, con un layout separato per ogni numero di colonne. Il layout precedente (elenco + taglie S/L) viene
+    convertito alla prima apertura.
 ### Changed
 - Installer: chiude l'agent in esecuzione prima di copiare i file, lo riavvia dopo un'installazione silenziosa e non
   duplica più le regole firewall a ogni aggiornamento.

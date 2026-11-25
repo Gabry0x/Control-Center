@@ -251,8 +251,8 @@ private fun rememberActionData(action: ActionDefinition): Triple<JsonArray?, Str
 }
 
 @Composable
-internal fun ActiveAppsWidget(large: Boolean) {
-    val limit = if (large) 5 else 3
+internal fun ActiveAppsWidget(large: Boolean, rows: Int = if (large) 5 else 3) {
+    val limit = rows
     val (rows, error, reload) = rememberActionData(remember(limit) { Actions.of("process.list", "Active apps", "sortBy" to "memory", "limit" to limit) })
     GlassCard {
         CardHeader("Applicazioni attive", Icons.Rounded.Apps, Tokens.cyan) {
@@ -472,8 +472,8 @@ internal fun SystemWidget() {
 }
 
 @Composable
-internal fun ProcessesWidget() {
-    val (rows, error, reload) = rememberActionData(remember { Actions.of("process.list", "Top processes", "sortBy" to "cpu", "limit" to 6) })
+internal fun ProcessesWidget(limit: Int = 6) {
+    val (rows, error, reload) = rememberActionData(remember(limit) { Actions.of("process.list", "Top processes", "sortBy" to "cpu", "limit" to limit) })
     GlassCard {
         CardHeader("Processi (CPU)", Icons.Rounded.Memory, Tokens.cyan) {
             IconButton(onClick = reload, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Refresh, "Aggiorna", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }

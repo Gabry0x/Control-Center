@@ -4,6 +4,9 @@ import com.pcc.core.agent.PairedPc
 import com.pcc.core.ai.AiSettings
 import com.pcc.core.ai.ChatMessage
 import com.pcc.core.ai.ConversationStore
+import com.pcc.core.dashboard.DashboardState
+import com.pcc.core.dashboard.Span
+import com.pcc.core.dashboard.WidgetCatalog
 import com.pcc.core.engine.ActionLog
 import com.pcc.core.engine.ActionLogEntry
 import com.pcc.core.model.ActionJson
@@ -29,7 +32,7 @@ import java.util.Locale
 @Serializable
 enum class ThemeMode { SYSTEM, DARK, LIGHT }
 
-/** Dashboard card size: SMALL is one grid cell (half the width on a phone), LARGE spans the row. */
+/** Dashboard card size before 2.5.0 (SMALL: half the phone width, LARGE: full width). Read only to migrate old layouts. */
 @Serializable
 enum class WidgetSize { SMALL, LARGE }
 
@@ -47,6 +50,8 @@ data class AppSettings(
     val homeWidgets: List<String> = DEFAULT_WIDGETS,
     /** Per-widget size chosen by the user; widgets not listed use [defaultSize]. */
     val widgetSizes: Map<String, WidgetSize> = emptyMap(),
+    /** Free-form dashboard (2.5.0+): positions, sizes and per-widget options. Null until first edited: derived from [homeWidgets]. */
+    val dashboard: DashboardState? = null,
     val showSparklines: Boolean = true,
     val showTemperatures: Boolean = true,
     /** Client ID of the user's own Spotify developer app (not a secret: PKCE needs no client secret). */
@@ -57,6 +62,22 @@ data class AppSettings(
     val activePc: PairedPc? get() = pcs.firstOrNull { it.agentId == activePcId } ?: pcs.firstOrNull()
 
     fun sizeOf(widget: String): WidgetSize = widgetSizes[widget] ?: defaultSize(widget)
+
+    /** The dashboard to show: the saved one, or one built from the pre-2.5.0 list and S/L sizes. */
+    fun dashboardState(): DashboardState = dashboard ?: DashboardState.fromWidgets(homeWidgets, ::legacySpan)
+
+    /** Saves [d]; [homeWidgets] mirrors its widgets so older versions still find them. */
+    fun withDashboard(d: DashboardState): AppSettings = copy(dashboard = d, homeWidgets = d.widgetIds)
+
+    fun sparklineFor(widget: String): Boolean = dashboard?.optionsOf(widget)?.sparkline ?: showSparklines
+    fun temperatureFor(widget: String): Boolean = dashboard?.optionsOf(widget)?.temperature ?: showTemperatures
+
+    /** SMALL was half the phone width (2×2 cells); LARGE was the full width at the widget's usual height. */
+    private fun legacySpan(widget: String): Span {
+        val rules = WidgetCatalog.rulesOrDefault(widget)
+        return if (sizeOf(widget) == WidgetSize.SMALL) rules.clamp(2, rules.min.h.coerceAtLeast(2), 4)
+        else rules.clamp(4, rules.default.h, 4)
+    }
 
     companion object {
         const val DEFAULT_ACCENT = "#8555F2"

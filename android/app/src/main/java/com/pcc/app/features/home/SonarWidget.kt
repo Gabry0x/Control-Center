@@ -217,9 +217,12 @@ private val shortcuts = listOf(
 
 /** Four tiles that open a section of the workspace (or the macros). */
 @Composable
-internal fun ShortcutsWidget(onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        shortcuts.forEach { s ->
+internal fun ShortcutsWidget(onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit, compact: Boolean = false) {
+    // Narrow widget: the four tiles go 2 × 2 instead of on one row, so labels are never cut.
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+      shortcuts.chunked(if (compact) 2 else 4).forEach { line ->
+       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        line.forEach { s ->
             GlassCard(Modifier.weight(1f), onClick = { if (s.section != null) onOpenSection(s.section) else onOpenMacros() },
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp, horizontal = 4.dp)) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -229,5 +232,7 @@ internal fun ShortcutsWidget(onOpenSection: (String) -> Unit, onOpenMacros: () -
                 }
             }
         }
+       }
+      }
     }
 }

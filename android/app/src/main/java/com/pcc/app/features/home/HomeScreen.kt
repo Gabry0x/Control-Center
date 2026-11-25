@@ -1,5 +1,25 @@
 package com.pcc.app.features.home
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DashboardCustomize
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.pcc.app.LocalSnackbar
+import com.pcc.core.dashboard.DashboardGrid
+import com.pcc.core.dashboard.GridItem
+import com.pcc.core.dashboard.WidgetCatalog
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,13 +34,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
-import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
@@ -51,8 +64,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pcc.app.LocalContainer
 import com.pcc.app.data.AppSettings
-import com.pcc.app.data.WidgetSize
-import com.pcc.app.ui.components.LocalFillRowHeight
 import com.pcc.app.net.ConnectionState
 import com.pcc.app.ui.components.GlassCard
 import com.pcc.app.ui.components.StatusDot
@@ -69,84 +80,153 @@ internal fun JsonElement?.at(vararg path: String): JsonElement? = path.fold(this
 internal fun JsonElement?.num(): Double? = (this as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
 internal fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.contentOrNull
 
-/** Equal cells, equal heights: each card stretches to the tallest one in the row; missing cells stay empty. */
-@Composable
-private fun SmallRow(row: HomeBlock.SmallRow, widget: @Composable (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(Tokens.gap)) {
-        row.widgets.forEach { w ->
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                CompositionLocalProvider(LocalFillRowHeight provides true) { widget(w) }
-            }
-        }
-        repeat(row.slots - row.widgets.size) { Spacer(Modifier.weight(1f)) }
-    }
-}
+/** Widgets at least this many columns wide use their roomy layout (bigger figures, more rows, extra details). */
+private const val WIDE = 4
 
 @Composable
 fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit) {
     val c = LocalContainer.current
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val state by c.events.state.collectAsStateWithLifecycle()
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
     var editing by rememberSaveable { mutableStateOf(false) }
+    var library by rememberSaveable { mutableStateOf(false) }
+    var preferences by rememberSaveable { mutableStateOf(false) }
+    var settingsFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var focusId by remember { mutableStateOf<String?>(null) }
     val pc = settings.activePc
+    val scroll = rememberScrollState()
+    val viewport = remember { ViewportRef() }
+    BackHandler(enabled = editing) { editing = false }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val layout = HomeLayout.forWidth(maxWidth)
-        val blocks = remember(settings.homeWidgets, settings.widgetSizes, layout) { homeBlocks(settings.homeWidgets, settings::sizeOf, layout) }
-        val widget: @Composable (String) -> Unit = { w -> HomeWidget(w, settings.sizeOf(w), settings, onOpenSection, onOpenMacros) }
-        // Masonry: rows of small cards span the full width; larger cards fill the lanes without leaving holes.
-        LazyVerticalStaggeredGrid(
-            StaggeredGridCells.Fixed(layout.lanes), Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = Tokens.pad, end = Tokens.pad, top = Tokens.space8, bottom = Tokens.space24),
-            horizontalArrangement = Arrangement.spacedBy(Tokens.gap), verticalItemSpacing = Tokens.gap,
-        ) {
-            item(key = "header", span = StaggeredGridItemSpan.FullLine) {
-                HomeHeader(pc?.name, if (pc == null) null else state, onEdit = { editing = true }, onSettings = onSettings)
-            }
-            when {
-                pc == null -> item(key = "pair", span = StaggeredGridItemSpan.FullLine) { PairCard(onPair) }
-                state != ConnectionState.CONNECTED -> item(key = "conn", span = StaggeredGridItemSpan.FullLine) {
-                    ConnectionBanner(state, c.events.lastError, onRetry = { c.connect() }, onPair = onPair)
-                }
-            }
-            items(blocks, key = { it.key },
-                span = { if (it is HomeBlock.SmallRow) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane }) { block ->
-                Box(Modifier.animateItem()) {
-                    when (block) {
-                        is HomeBlock.Card -> widget(block.widget)
-                        is HomeBlock.SmallRow -> SmallRow(block, widget)
-                    }
-                }
-            }
-            if (settings.homeWidgets.isEmpty()) item(key = "empty", span = StaggeredGridItemSpan.FullLine) {
-                GlassCard {
-                    Text("La dashboard è vuota", style = MaterialTheme.typography.titleMedium)
-                    Text("Aggiungi i widget per vedere il PC a colpo d'occhio.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = { editing = true }) { Text("Aggiungi widget") }
-                }
+    /** Every change is saved at once (atomic write of settings.json), so nothing is lost if the app is closed. */
+    fun save(transform: (AppSettings) -> AppSettings) { scope.launch { c.settings.update(transform) } }
+
+    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { viewport.coords = it }) {
+        val columns = DashboardGrid.columnsFor(maxWidth.value)
+        val dashboard = remember(settings.dashboard, settings.homeWidgets, settings.widgetSizes) { settings.dashboardState() }
+        val items = remember(dashboard, columns) { dashboard.layoutFor(columns) }
+
+        fun saveLayout(layout: List<GridItem>) = save { s -> s.withDashboard(s.dashboardState().withLayout(columns, layout)) }
+        fun remove(id: String) {
+            val before = settings
+            save { s -> s.withDashboard(s.dashboardState().remove(id)) }
+            scope.launch {
+                val r = snackbar.showSnackbar("${WidgetCatalog[id]?.name ?: id} rimosso dalla dashboard", actionLabel = "Annulla", duration = SnackbarDuration.Short)
+                if (r == SnackbarResult.ActionPerformed) save { s -> s.copy(dashboard = before.dashboard, homeWidgets = before.homeWidgets) }
             }
         }
+
+        Column(
+            Modifier.fillMaxSize().verticalScroll(scroll)
+                .padding(start = Tokens.pad, end = Tokens.pad, top = Tokens.space8, bottom = Tokens.space24),
+            verticalArrangement = Arrangement.spacedBy(Tokens.gap),
+        ) {
+            AnimatedContent(editing, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "header") { edit ->
+                if (edit) EditBar(onAdd = { library = true }, onPreferences = { preferences = true }, onDone = { editing = false })
+                else HomeHeader(pc?.name, if (pc == null) null else state, onEdit = { editing = true }, onSettings = onSettings)
+            }
+            when {
+                pc == null -> PairCard(onPair)
+                state != ConnectionState.CONNECTED -> ConnectionBanner(state, c.events.lastError, onRetry = { c.connect() }, onPair = onPair)
+            }
+            DashboardGridView(
+                items = items, columns = columns, editing = editing, scroll = scroll, viewport = viewport,
+                focusId = focusId, onFocusDone = { focusId = null },
+                onEnterEdit = { editing = true },
+                onCommit = ::saveLayout,
+                onRemove = ::remove,
+                onSettings = { settingsFor = it },
+            ) { item -> HomeWidget(item, settings, onOpenSection, onOpenMacros) }
+            if (items.isEmpty()) GlassCard {
+                Text("La dashboard è vuota", style = MaterialTheme.typography.titleMedium)
+                Text("Aggiungi i widget per vedere il PC a colpo d'occhio.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(10.dp))
+                Button(onClick = { editing = true; library = true }) { Text("Aggiungi widget") }
+            }
+        }
+
+        if (library) WidgetLibrarySheet(
+            onDashboard = items.mapTo(HashSet()) { it.id },
+            onAdd = { id, span ->
+                save { s -> s.withDashboard(s.dashboardState().add(id, span, columns)) }
+                library = false
+                focusId = id
+            },
+            onDismiss = { library = false },
+        )
+        settingsFor?.let { id ->
+            val item = items.firstOrNull { it.id == id }
+            LaunchedEffect(item == null) { if (item == null) settingsFor = null }
+            if (item != null) WidgetSettingsSheet(
+                item, columns, dashboard.optionsOf(id), settings.showSparklines, settings.showTemperatures,
+                onResize = { span -> saveLayout(DashboardGrid.resize(items, id, span.w, span.h, WidgetCatalog.rulesOrDefault(id), columns)) },
+                onOptions = { o -> save { s -> s.withDashboard(s.dashboardState().withOptions(id, o)) } },
+                onRemove = { settingsFor = null; remove(id) },
+                onDismiss = { settingsFor = null },
+            )
+        }
     }
-    if (editing) WidgetEditor(onDone = { editing = false })
+    if (preferences) DashboardPreferencesSheet(
+        settings.showSparklines, settings.showTemperatures,
+        onSparklines = { on -> save { it.copy(showSparklines = on) } },
+        onTemperatures = { on -> save { it.copy(showTemperatures = on) } },
+        onReset = {
+            val before = settings
+            save { it.copy(dashboard = null, homeWidgets = AppSettings.DEFAULT_WIDGETS, widgetSizes = emptyMap(), showSparklines = true, showTemperatures = true) }
+            preferences = false
+            scope.launch {
+                val r = snackbar.showSnackbar("Layout predefinito ripristinato", actionLabel = "Annulla", duration = SnackbarDuration.Short)
+                if (r == SnackbarResult.ActionPerformed) save { before }
+            }
+        },
+        onDismiss = { preferences = false },
+    )
+}
+
+/** Toolbar shown instead of the header while the dashboard is being customized. */
+@Composable
+private fun EditBar(onAdd: () -> Unit, onPreferences: () -> Unit, onDone: () -> Unit) {
+    GlassCard(neonBorder = true, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.DashboardCustomize, null, tint = Tokens.cyan)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Personalizza dashboard", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Tieni premuto e trascina per spostare. Trascina i bordi per ridimensionare.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Aggiungi widget", maxLines = 1)
+            }
+            IconButton(onClick = onPreferences) { Icon(Icons.Rounded.Tune, "Preferenze di visualizzazione") }
+            Spacer(Modifier.weight(1f))
+            FilledTonalButton(onClick = onDone) { Text("Fatto") }
+        }
+    }
 }
 
 @Composable
-private fun HomeWidget(id: String, size: WidgetSize, settings: AppSettings, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit) {
-    val large = size == WidgetSize.LARGE
+private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit) {
+    val id = item.id
+    val large = item.w >= WIDE
     when (id) {
-        "spotify" -> SpotifyWidget(large)
-        "cpu", "gpu", "ram", "cpu_temp", "gpu_temp" -> MetricWidget(id, large, settings.showSparklines, settings.showTemperatures, settings.hardwareIntervalMs)
+        "spotify" -> SpotifyWidget(large && item.h >= 4)
+        "cpu", "gpu", "ram", "cpu_temp", "gpu_temp" -> MetricWidget(id, large, settings.sparklineFor(id), settings.temperatureFor(id), settings.hardwareIntervalMs)
         "disk" -> DiskWidget(large)
-        "network" -> NetworkWidget(large, settings.showSparklines)
-        "apps" -> ActiveAppsWidget(large)
+        "network" -> NetworkWidget(large, settings.sparklineFor(id))
+        "apps" -> ActiveAppsWidget(large, rows = (item.h * 2 - 3).coerceIn(2, 12))
         "quick" -> QuickControlsWidget(large)
         "equalizer" -> EqualizerWidget(large)
         "sonar" -> SonarWidget(large)
-        "shortcuts" -> ShortcutsWidget(onOpenSection, onOpenMacros)
+        "shortcuts" -> ShortcutsWidget(onOpenSection, onOpenMacros, compact = !large)
         "storage" -> StorageWidget()
         "system" -> SystemWidget()
-        "processes" -> ProcessesWidget()
+        "processes" -> ProcessesWidget(limit = (item.h * 2 - 2).coerceIn(3, 14))
     }
 }
 
@@ -173,7 +253,7 @@ private fun HomeHeader(pcName: String?, state: ConnectionState?, onEdit: () -> U
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        IconButton(onClick = onEdit) { Icon(Icons.Rounded.Tune, "Personalizza la dashboard") }
+        IconButton(onClick = onEdit) { Icon(Icons.Rounded.DashboardCustomize, "Personalizza dashboard") }
         IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Impostazioni") }
     }
 }
