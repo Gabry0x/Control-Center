@@ -3,6 +3,8 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+
+## [2.6.1] - 2026-11-25
 ### Added
 - **Meteo** nella barra in alto a destra, accanto a data e ora (tablet grandi): icona, temperatura, cielo e luogo.
   Dati da Open-Meteo (gratuito, senza account); viene inviato solo il luogo (coordinate arrotondate a circa 1 km,

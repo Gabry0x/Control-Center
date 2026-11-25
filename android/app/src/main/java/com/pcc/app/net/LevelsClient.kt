@@ -17,7 +17,7 @@ import okhttp3.WebSocketListener
 /**
  * Live Sonar channel levels from the agent (/api/v1/levels, about 12 frames a second). The socket is open only
  * while the flow is collected, i.e. while a mixer is on screen; the flow ends when the socket closes or fails
- * (agents before 2.7 do not have it).
+ * (agents before 2.6.1 do not have it).
  */
 object LevelsClient {
     fun stream(pc: PairedPc, token: String): Flow<Map<String, Float>> = callbackFlow {
