@@ -4,6 +4,21 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-11-25
+### Removed
+- **JARVIS** non c'è più, né nell'agent Windows né nell'app: assistente vocale, wake word, riconoscimento vocale
+  (Whisper e riconoscitori Windows), voci Piper/Kokoro/Azure/Windows, client AI (FreeLLMAPI/Ollama), endpoint
+  `/api/v1/jarvis`, eventi `jarvis`, schermata e widget JARVIS, servizio di apertura automatica sul tablet e i relativi
+  permessi (notifiche, overlay, servizio in primo piano), `BenchmarkRunner`.
+### Changed
+- RAM dell'agent: era oltre 1 GB con la voce attiva. La causa principale era Kokoro: con le impostazioni predefinite di
+  ONNX Runtime la memoria cresceva a ogni frase fino a 1,3 GB misurati (modello 325 MB caricato, 18 frasi), più Whisper
+  e i riconoscitori vocali sempre attivi. Senza JARVIS l'agent avviato e inattivo occupa circa 85 MB (misurato sul
+  build Linux); l'eseguibile è anche più piccolo (niente Whisper, ONNX Runtime, NAudio).
+- La pagina Diagnostica dell'app legge le prestazioni del PC dal nuovo `GET /api/v1/diagnostics`.
+- Le cartelle `whisper`, `kokoro`, `piper` e `jarvis` in `%LOCALAPPDATA%\PcControlCenter` non vengono più usate e si
+  possono eliminare.
+
 ## [2.3.3] - 2026-11-25
 ### Fixed
 - Se FreeLLMAPI non ha una chiave API utilizzabile per il modello scelto («No candidate model has a configured, usable

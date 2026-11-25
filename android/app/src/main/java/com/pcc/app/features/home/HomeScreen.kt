@@ -83,7 +83,7 @@ private fun SmallRow(row: HomeBlock.SmallRow, widget: @Composable (String) -> Un
 }
 
 @Composable
-fun HomeScreen(onOpenAi: () -> Unit, onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit) {
+fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit) {
     val c = LocalContainer.current
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val state by c.events.state.collectAsStateWithLifecycle()
@@ -93,7 +93,7 @@ fun HomeScreen(onOpenAi: () -> Unit, onPair: () -> Unit, onSettings: () -> Unit,
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val layout = HomeLayout.forWidth(maxWidth)
         val blocks = remember(settings.homeWidgets, settings.widgetSizes, layout) { homeBlocks(settings.homeWidgets, settings::sizeOf, layout) }
-        val widget: @Composable (String) -> Unit = { w -> HomeWidget(w, settings.sizeOf(w), settings, onOpenAi, onOpenSection, onOpenMacros) }
+        val widget: @Composable (String) -> Unit = { w -> HomeWidget(w, settings.sizeOf(w), settings, onOpenSection, onOpenMacros) }
         // Masonry: rows of small cards span the full width; larger cards fill the lanes without leaving holes.
         LazyVerticalStaggeredGrid(
             StaggeredGridCells.Fixed(layout.lanes), Modifier.fillMaxSize(),
@@ -132,7 +132,7 @@ fun HomeScreen(onOpenAi: () -> Unit, onPair: () -> Unit, onSettings: () -> Unit,
 }
 
 @Composable
-private fun HomeWidget(id: String, size: WidgetSize, settings: AppSettings, onOpenAi: () -> Unit, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit) {
+private fun HomeWidget(id: String, size: WidgetSize, settings: AppSettings, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit) {
     val large = size == WidgetSize.LARGE
     when (id) {
         "spotify" -> SpotifyWidget(large)
@@ -144,7 +144,6 @@ private fun HomeWidget(id: String, size: WidgetSize, settings: AppSettings, onOp
         "equalizer" -> EqualizerWidget(large)
         "sonar" -> SonarWidget(large)
         "shortcuts" -> ShortcutsWidget(onOpenSection, onOpenMacros)
-        "ai" -> AiWidget(onOpenAi)
         "storage" -> StorageWidget()
         "system" -> SystemWidget()
         "processes" -> ProcessesWidget()

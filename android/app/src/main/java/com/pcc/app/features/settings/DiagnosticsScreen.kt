@@ -47,7 +47,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     var tab by remember { mutableStateOf(0) }
     var agentLines by remember { mutableStateOf<List<String>>(emptyList()) }
     var info by remember { mutableStateOf<String?>(null) }
-    var jarvisMetrics by remember { mutableStateOf<JsonObject?>(null) }
+    var agentMetrics by remember { mutableStateOf<JsonObject?>(null) }
     var diagnosticsError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(tab) {
         if (tab == 1) agentLines = runCatching { c.agent()!!.audit(300).map { "${it.timestamp.take(19)} [${it.source}] ${it.actionType} → ${it.status}: ${it.message}" } }
@@ -56,9 +56,9 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     }
     LaunchedEffect(Unit) {
         while (true) {
-            val result = runCatching { c.agent()?.jarvisDiagnostics() as? JsonObject ?: error("PC non disponibile") }
-            jarvisMetrics = result.getOrNull()
-            diagnosticsError = if (result.isFailure) "Metriche JARVIS non disponibili" else null
+            val result = runCatching { c.agent()?.diagnostics() as? JsonObject ?: error("PC non disponibile") }
+            agentMetrics = result.getOrNull()
+            diagnosticsError = if (result.isFailure) "Metriche del PC non disponibili" else null
             delay(3000)
         }
     }
@@ -80,7 +80,7 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
         }
         PccCard {
             Text("Prestazioni (aggiornamento ogni 3 s)", style = MaterialTheme.typography.titleMedium)
-            val m = jarvisMetrics
+            val m = agentMetrics
             fun JsonElement?.at(vararg path: String): String {
                 var e: JsonElement? = this
                 for (k in path) e = (e as? JsonObject)?.get(k)
@@ -92,18 +92,9 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
                 val agentRam = "${m.at("process", "agent", "workingSetMB")} MB (privata ${m.at("process", "agent", "privateMB")} · gestita ${m.at("process", "agent", "managedHeapMB")})"
                 KeyValue("RAM Windows Agent", agentRam)
                 KeyValue("RAM processi collegati", "${m.at("process", "totalWorkingSetMB")} MB · ${m.at("process", "processCount")} processi")
-                if (m.at("process", "duplicateAgent") == "true") Text("⚠ Più istanze dell'agent sono in esecuzione: chiudine una (raddoppiano RAM e microfono).", color = Tokens.danger)
+                if (m.at("process", "duplicateAgent") == "true") Text("⚠ Più istanze dell'agent sono in esecuzione: chiudine una (raddoppiano la RAM).", color = Tokens.danger)
                 KeyValue("CPU agent", "${m.at("process", "agent", "cpuPercent")}% · ${m.at("process", "agent", "threads")} thread · GC ${m.at("process", "agent", "gcMode")}")
-                KeyValue("Modello AI", "${m.at("ai", "model")} (ultimo servito: ${m.at("ai", "lastServedModel")})")
                 KeyValue("Connessione", "${state.name.lowercase()} · ${m.at("connection", "dashboards")} dashboard · ultimo campione ${m.at("connection", "lastHardwareSample").take(19)}")
-                KeyValue("Richieste", "${m.at("totalRequests")} (locali ${m.at("localRequests")}, AI ${m.at("aiRequests")}) · fallite ${m.at("failedRequests")} · tool non validi ${m.at("ai", "invalidToolCalls")}")
-                KeyValue("Latenza", "media ${m.at("averageLatencyMs")} ms · ultima ${m.at("lastLatencyMs")} ms")
-                KeyValue("Motore STT", m.at("voice", "stt"))
-                KeyValue("Motore TTS", m.at("voice", "tts"))
-                KeyValue("Wake word", "${m.at("voice", "wakeEngine")} · ${m.at("voice", "wakeStatus")} · rilevate ${m.at("voice", "wakeDetections")}")
-                KeyValue("VAD / stato voce", m.at("voice", "vad"))
-                KeyValue("Eco", "${m.at("voice", "echoControl")} · accoppiamento ${m.at("voice", "echoCoupling")}")
-                KeyValue("Interruzioni vocali", "${m.at("voice", "bargeIns")} (comandi stop ${m.at("voice", "stopCommands")})")
                 m.at("connection", "hardwareError").takeIf { it != "—" }?.let { Text("Sensori: $it", color = Tokens.muted) }
             } else Text(diagnosticsError ?: "Caricamento metriche…", color = Tokens.muted)
         }

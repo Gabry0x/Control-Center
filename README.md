@@ -42,42 +42,8 @@ Doppio clic sull'icona nella tray → QR code di pairing.
 temperature e sensori, [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) per l'equalizzatore,
 SteelSeries GG con Sonar per i canali Sonar.
 
-### Voce neurale locale per JARVIS
-Nelle impostazioni JARVIS seleziona **Piper locale** per usare la voce italiana maschile Riccardo, senza
-inviare il testo al cloud. Piper e la voce sono componenti separati: scarica
-[Piper per Windows x64](https://github.com/rhasspy/piper/releases/tag/2023.11.14-2) e il modello
-[Riccardo x_low e il suo file JSON](https://huggingface.co/rhasspy/piper-voices/tree/v1.0.0/it/it_IT/riccardo/x_low)
-(verifica anche le rispettive licenze). Estrai Piper nella cartella dati dell'agent in modo che esista
-`%LOCALAPPDATA%\PcControlCenter\piper\piper\piper.exe` e colloca entrambi i file
-`it_IT-riccardo-x_low.onnx` e `it_IT-riccardo-x_low.onnx.json` in `%LOCALAPPDATA%\PcControlCenter\piper`.
-Se mancano i componenti, l'agent segnala l'errore invece di cambiare voce silenziosamente.
-
-Per usare **Kokoro** con la voce italiana maschile Nicola, scarica separatamente il
-[modello Kokoro ONNX](https://github.com/Lyrcaxis/KokoroSharpBinaries/releases/tag/v2.0.0)
-`kokoro.onnx` e collocalo in `%LOCALAPPDATA%\PcControlCenter\kokoro\kokoro.onnx`.
-Seleziona quindi **Kokoro** nelle impostazioni JARVIS. La sintesi avviene sulla CPU, senza
-inviare il testo al cloud; il modello non è incluso nell'agent. La voce Nicola è inclusa.
-Kokoro e le sue voci sono distribuiti sotto licenza Apache 2.0; KokoroSharp è sotto licenza MIT.
-
-Il pulsante microfono e la frase di attivazione usano il microfono predefinito del PC; anche
-la voce viene riprodotta dal PC. Con la wake word attiva puoi dire «Jarvis, svegliati», «Jarvis, wake up»,
-«Ehi Jarvis» o «Hey Jarvis». Se parli mentre JARVIS risponde si interrompe e ti ascolta (anche «Jarvis, basta»).
-Per «Jarvis, wake up» conviene installare anche il riconoscimento vocale inglese di Windows; senza riconoscitori
-Windows si può scegliere il riconoscimento locale con Whisper.
-
-**WhatsApp**: in *Moduli → WhatsApp → contacts* inserisci la rubrica (`{"Marco": "+39 333 1234567"}`). «Scrivi a
-Marco che arrivo tra dieci minuti» prepara il messaggio e chiede conferma; l'invio avviene solo dopo «Confermo».
-
-Dettagli della revisione JARVIS 2.3 (cause, misure, cosa verificare): [documentation/JARVIS-REVIEW.md](documentation/JARVIS-REVIEW.md).
-Confronto dei modelli sul proprio FreeLLMAPI:
-`dotnet run --project windows-agent/src/PcControlCenter.BenchmarkRunner -- --models "qwen3.5:4b,auto"`.
-
-Per aprire la chat sul tablet quando il PC riconosce la frase, in **Settings → Apertura
-automatica JARVIS** autorizza overlay e notifiche, poi attiva il servizio. La notifica
-permanente permette anche di aprire la chat o disattivare il servizio. Il tablet deve
-restare connesso al PC, con agent e app che supportino l'evento di attivazione: Android o il risparmio energetico possono interrompere la connessione
-o bloccare l'apertura automatica. Sullo schermo bloccato può essere necessario sbloccare
-il dispositivo e toccare la notifica; il blocco non viene aggirato.
+**WhatsApp**: in *Moduli → WhatsApp → contacts* inserisci la rubrica (`{"Marco": "+39 333 1234567"}`); l'invio di
+un messaggio chiede sempre conferma.
 
 ## Sviluppo
 ```bash

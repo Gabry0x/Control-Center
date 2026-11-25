@@ -89,8 +89,12 @@ public static class Endpoints
         secured.MapGet("/devices", (DeviceRegistry d) => Results.Ok(d.List().Select(x => new { x.Id, x.Name, x.PairedAt, x.LastSeen })));
         secured.MapDelete("/devices/{id}", (string id, DeviceRegistry d) => d.Revoke(id) ? Results.Ok(new { revoked = id }) : Results.NotFound());
 
-        // ---- JARVIS (voice/text assistant running on this PC) -------------------------------
-        JarvisEndpoints.Map(secured);
+        // ---- Diagnostics: measured RAM/CPU of the agent (and of duplicate instances) ----------
+        secured.MapGet("/diagnostics", (ProcessMetrics metrics, HardwareHub hub) => Results.Ok(new JsonObject
+        {
+            ["process"] = metrics.Snapshot(),
+            ["connection"] = new JsonObject { ["dashboards"] = hub.Subscribers, ["lastHardwareSample"] = hub.LastSampleAt?.ToString("O"), ["hardwareError"] = hub.LastError },
+        }));
     }
 
     private static IResult Guard<T>(Func<T> action)

@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 
 internal val widgetLabels = mapOf(
     "spotify" to "Spotify", "cpu" to "CPU", "gpu" to "GPU", "ram" to "RAM", "disk" to "Disco", "quick" to "Controlli rapidi", "sonar" to "SteelSeries Sonar", "shortcuts" to "Scorciatoie",
-    "apps" to "Applicazioni attive", "network" to "Rete", "equalizer" to "Equalizzatore (Equalizer APO)", "ai" to "Assistente AI",
+    "apps" to "Applicazioni attive", "network" to "Rete", "equalizer" to "Equalizzatore (Equalizer APO)",
     "cpu_temp" to "Temperatura CPU", "gpu_temp" to "Temperatura GPU", "storage" to "Archiviazione (per unità)", "system" to "Info sistema",
     "processes" to "Processi più pesanti",
 )

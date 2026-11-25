@@ -6,8 +6,8 @@ namespace PcControlCenter.Agent.Services;
 
 /// <summary>
 /// Measured (never estimated) resource usage of the agent: working set, private bytes, managed heap, CPU, threads,
-/// handles, its child processes (e.g. Piper) and any OTHER running instance of PC Control Center — two agents running
-/// at once (scheduled task + manual start) double the RAM and fight over the port, the microphone and the wake word.
+/// handles, its child processes and any OTHER running instance of PC Control Center — two agents running
+/// at once (scheduled task + manual start) double the RAM and fight over the port.
 /// </summary>
 public sealed class ProcessMetrics
 {

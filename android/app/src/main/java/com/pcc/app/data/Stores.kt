@@ -69,13 +69,13 @@ data class AppSettings(
         /** Gemini ids retired by Google, mapped to their replacement. */
         private val RETIRED_MODELS = mapOf("gemini-2.5-flash" to "gemini-3.8-flash")
 
-        val ALL_WIDGETS = listOf("cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "ai", "sonar", "quick", "network", "apps", "equalizer",
+        val ALL_WIDGETS = listOf("cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "sonar", "quick", "network", "apps", "equalizer",
             "cpu_temp", "gpu_temp", "storage", "system", "processes")
-        /** Header, hardware 2×2, Spotify, shortcuts, quick controls, active apps, network, audio (Sonar), assistant. */
-        val DEFAULT_WIDGETS = listOf("cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "quick", "apps", "network", "sonar", "ai")
-        private val LARGE_BY_DEFAULT = setOf("spotify", "shortcuts", "sonar", "network", "apps", "quick", "equalizer", "ai", "storage", "system", "processes")
+        /** Header, hardware 2×2, Spotify, shortcuts, quick controls, active apps, network, audio (Sonar). */
+        val DEFAULT_WIDGETS = listOf("cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "quick", "apps", "network", "sonar")
+        private val LARGE_BY_DEFAULT = setOf("spotify", "shortcuts", "sonar", "network", "apps", "quick", "equalizer", "storage", "system", "processes")
         /** Widgets that have only one sensible size. */
-        val FIXED_SIZE = setOf("ai", "shortcuts")
+        val FIXED_SIZE = setOf("shortcuts")
 
         fun defaultSize(widget: String) = if (widget in LARGE_BY_DEFAULT) WidgetSize.LARGE else WidgetSize.SMALL
 
@@ -138,7 +138,9 @@ class SettingsStore(dir: File) {
 
     suspend fun load() {
         val stored = file.read()
-        _state.value = stored?.let(AppSettings::migrate) ?: AppSettings(uiVersion = AppSettings.CURRENT_UI_VERSION)
+        // Widgets that no longer exist (e.g. the removed JARVIS card "ai") are dropped from saved layouts.
+        _state.value = stored?.let(AppSettings::migrate)?.let { s -> s.copy(homeWidgets = s.homeWidgets.filter { it in AppSettings.ALL_WIDGETS }) }
+            ?: AppSettings(uiVersion = AppSettings.CURRENT_UI_VERSION)
         if (stored != null && stored != _state.value) file.write(_state.value)
     }
 

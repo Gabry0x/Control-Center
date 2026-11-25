@@ -194,7 +194,7 @@ public sealed class WhatsAppPlugin(IApplicationService apps, IWindowService wind
         var byWord = contacts.Where(c => Key(c.Key).Split(' ').Contains(key) || Key(c.Key).StartsWith(key + " ", StringComparison.Ordinal)).ToList();
         if (byWord.Count == 1) return (byWord[0].Key, byWord[0].Value, Array.Empty<string>());
         if (byWord.Count > 1) return (null, null, byWord.Select(c => c.Key).ToList());
-        var close = contacts.Select(c => (c, d: Key(c.Key).Split(' ').Min(w => PcControlCenter.Core.Jarvis.VoiceCommands.Distance(w, key))))
+        var close = contacts.Select(c => (c, d: Key(c.Key).Split(' ').Min(w => PcControlCenter.Core.Text.TextMatch.Distance(w, key))))
             .Where(x => x.d <= (key.Length >= 6 ? 2 : 1)).OrderBy(x => x.d).ToList();
         if (close.Count == 1 || (close.Count > 1 && close[0].d < close[1].d)) return (close[0].c.Key, close[0].c.Value, Array.Empty<string>());
         return (null, null, close.Select(x => x.c.Key).ToList());
@@ -204,7 +204,7 @@ public sealed class WhatsAppPlugin(IApplicationService apps, IWindowService wind
         ? $"'{query}' matches several contacts: {string.Join(", ", candidates)}. Ask the user which one."
         : $"Contact '{query}' is not in the WhatsApp address book. Add the number in PC Control Center → Modules → WhatsApp → contacts.";
 
-    private static string Key(string s) => Regex.Replace(PcControlCenter.Core.Jarvis.IntentRouter.Norm(s), @"\s+", " ").Trim();
+    private static string Key(string s) => Regex.Replace(PcControlCenter.Core.Text.TextMatch.Norm(s), @"\s+", " ").Trim();
 
     public static string? NormalizePhone(string raw, JsonObject config)
     {
