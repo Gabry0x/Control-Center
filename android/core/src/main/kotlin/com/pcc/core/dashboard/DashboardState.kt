@@ -74,10 +74,10 @@ data class DashboardState(
         fun defaults(): DashboardState {
             fun g(id: String, x: Int, y: Int, w: Int, h: Int) = GridItem(id, x, y, w, h)
             val wide = listOf(
-                g("clock", 0, 0, 3, 3), g("map", 3, 0, 6, 4), g("cpu", 9, 0, 3, 2),
-                g("gpu", 9, 2, 3, 2), g("spotify", 0, 3, 3, 5), g("sonar", 3, 4, 6, 4), g("ram", 9, 4, 3, 2),
-                g("disk", 9, 6, 3, 2), g("network", 0, 8, 4, 3), g("quick", 4, 8, 4, 3), g("apps", 8, 8, 4, 4),
-                g("shortcuts", 0, 11, 8, 2),
+                g("clock", 0, 0, 3, 3), g("map", 3, 0, 6, 5), g("cpu", 9, 0, 3, 2),
+                g("gpu", 9, 2, 3, 2), g("spotify", 0, 3, 3, 6), g("ram", 9, 4, 3, 2), g("sonar", 3, 5, 6, 4),
+                g("disk", 9, 6, 3, 2), g("network", 9, 8, 3, 2), g("quick", 0, 9, 4, 2), g("shortcuts", 4, 9, 5, 2),
+                g("apps", 9, 10, 3, 4),
             )
             val medium = listOf(
                 g("map", 0, 0, 5, 4), g("cpu", 5, 0, 3, 2), g("ram", 5, 2, 3, 2),
