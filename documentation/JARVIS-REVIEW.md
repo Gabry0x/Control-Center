@@ -155,9 +155,33 @@ Misure **reali** sul build Linux dell'agent (stesso codice server, senza voce; 4
 | Agent con 3 dashboard collegate (1 campione/s) | 113,8 MB, 23 thread | 108,6 MB, 18 thread |
 | Campionamenti hardware con 3 dashboard | 3 loop indipendenti | 1 loop condiviso |
 
-Il passaggio da Server GC a Workstation GC (impostazione standard per un'app desktop) **non ha prodotto differenze
-misurabili** qui, nemmeno emulando 16 CPU: il beneficio su Windows è possibile ma non verificato, quindi non viene
-dichiarato. Il test di stabilità di 30 minuti è riportato in `documentation/TESTING.md`.
+Il passaggio da Server GC a Workstation GC **non ha prodotto differenze misurabili** qui, nemmeno emulando 16 CPU.
+La causa reale della crescita della RAM è stata trovata con `dotnet-counters`: il GC dimensiona il budget della
+generazione 0 sulla cache della CPU (**136 MB** misurati), quindi il processo accumula fino a 136 MB di oggetti non più
+usati prima di raccoglierli, mentre l'heap vivo è di 10–35 MB. Un limite sull'heap **gestito** di 512 MB
+(`System.GC.HeapHardLimit`; i modelli Whisper/Kokoro sono memoria nativa e non contano) porta il budget a **41 MB**
+(misurato; con 256 MB sarebbe 20 MB). Sovrascrivibile con la variabile `DOTNET_GCHeapHardLimit`.
+
+**Test di stabilità di 30 minuti** (build Linux Release, 3 dashboard a 1 campione/s per tutto il test, una richiesta a
+JARVIS ogni 10 s, RSS campionato ogni 30 s):
+
+| Minuto | Originale (Server GC, 15 min) | Intermedia (Workstation GC) | Finale (+ limite heap) |
+|---|---|---|---|
+| 0 | 96,6 MB | 101,2 MB | 101,2 MB |
+| 4 | 133,5 MB | 122,9 MB | 121,9 MB |
+| 9 | 160,4 MB* | 149,8 MB | 142,6 MB |
+| 14 | 192,6 MB* | 167,3 MB | 155,7 MB |
+| 19 | — | 180,9 MB | 157,8 MB |
+| 24 | — | 193,6 MB | 158,0 MB |
+| 30 | — | 211,2 MB (heap gestito 92,6 MB) | **161,6 MB (heap gestito 8 MB)** |
+
+\* tempi dell'originale ricavati dal suo CSV con passo di richiesta diverso (in quella build le richieste andavano al
+modello irraggiungibile).
+
+Build finale: RSS stabile tra 155 e 162 MB dal minuto 14 al 30, 18–21 thread, 180/180 richieste HTTP servite (le 51
+segnate come "fallite" sono «apri Chrome» e «volume al 30», non eseguibili su Linux e correttamente riportate come errori),
+latenza media delle richieste locali 1,8 ms, 5.399 eventi hardware ricevuti su 5.400 attesi: lo stream dei widget non si è
+mai interrotto. Gli stessi valori **non** includono voce, Whisper e TTS (solo Windows): da verificare sul PC.
 
 Dove va la memoria su Windows (da verificare con il nuovo pannello «Prestazioni»): Whisper base ≈ 150–200 MB nativi
 mentre è caricato, Kokoro ≈ 300 MB+ con ONNX Runtime, riconoscitori WinRT, WinForms per la tray. Interventi: Whisper e
