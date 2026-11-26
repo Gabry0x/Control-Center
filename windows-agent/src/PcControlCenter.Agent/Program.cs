@@ -66,6 +66,7 @@ builder.Services.AddSingleton(platform.SystemInfo);
 builder.Services.AddSingleton(platform.NowPlaying);
 builder.Services.AddSingleton(platform.Mixer);
 builder.Services.AddSingleton(smartHome);
+builder.Services.AddSingleton<PcControlCenter.Agent.Services.DesktopPrompts>();
 
 builder.Services.AddSingleton<HardwareHub>();
 builder.Services.AddSingleton<ProcessMetrics>();

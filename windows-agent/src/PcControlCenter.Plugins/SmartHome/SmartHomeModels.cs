@@ -11,6 +11,7 @@ public static class Providers
     public const string Broadlink = "broadlink";
     public const string Tuya = "tuya";
     public static readonly string[] All = { MagicHome, Tapo, Broadlink, Tuya };
+    public static string Label(string p) => p switch { MagicHome => "Magic Home", Tapo => "Tapo", Broadlink => "Broadlink", Tuya => "Smart Life", _ => p };
 }
 
 /// <summary>What a device is, which decides the controls the app shows.</summary>
@@ -190,6 +191,8 @@ public static class SecretKeys
     public const string TuyaAccessId = "tuya.cloud.accessId";
     public const string TuyaAccessSecret = "tuya.cloud.accessSecret";
     public const string TuyaRegion = "tuya.cloud.region";
+    public const string SmartLifeUserCode = "smartlife.userCode";
+    public const string SmartLifeTokens = "smartlife.tokens";
     public static string TuyaLocalKey(string tuyaId) => "tuya.localKey." + tuyaId;
 }
 

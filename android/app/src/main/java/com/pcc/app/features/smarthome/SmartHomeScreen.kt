@@ -1,5 +1,7 @@
 package com.pcc.app.features.smarthome
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -55,7 +57,9 @@ import com.pcc.core.smarthome.DiscoveredSmartDevice
 import com.pcc.core.smarthome.SmartAccounts
 import com.pcc.core.smarthome.SmartDevice
 import com.pcc.core.smarthome.SmartDeviceInput
+import com.pcc.core.smarthome.SmartLifeQr
 import com.pcc.core.smarthome.SmartHome
+import com.pcc.core.smarthome.SmartSyncResult
 import kotlinx.coroutines.launch
 
 /**
@@ -82,6 +86,21 @@ fun SmartHomeScreen(onBack: () -> Unit) {
         try { block(agent); error = null }
         catch (e: Exception) { snackbar.showSnackbar(e.message ?: "Operazione non riuscita") }
     }
+    var syncing by remember { mutableStateOf(false) }
+    var lastSync by remember { mutableStateOf<SmartSyncResult?>(null) }
+    fun sync() {
+        if (syncing) return
+        syncing = true
+        agentCall { a ->
+            try {
+                snackbar.showSnackbar("Leggo gli account e cerco in rete…")
+                val r = a.syncSmartHome()
+                lastSync = r
+                devices = SmartHome.sorted(a.smartDevices(withState = true))
+                snackbar.showSnackbar(r.summary())
+            } finally { syncing = false }
+        }
+    }
     fun reload() = agentCall { a ->
         devices = SmartHome.sorted(a.smartDevices(withState = true))
         accounts = a.smartAccounts()
@@ -105,7 +124,7 @@ fun SmartHomeScreen(onBack: () -> Unit) {
             val list = devices
             when {
                 list == null -> CircularProgressIndicator(Modifier.size(24.dp))
-                list.isEmpty() -> Text("Nessun dispositivo. Usa \"Cerca in rete\" oppure + per aggiungerne uno a mano.", style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
+                list.isEmpty() -> Text("Nessun dispositivo. Collega i tuoi account e tocca \"Sincronizza\", oppure usa \"Cerca in rete\" o +.", style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
                 else -> list.forEach { d ->
                     DeviceRow(d, onEdit = { editing = d.toInput() }, onRemove = { removing = d }, onLearn = { learning = d },
                         onDeleteButton = { b -> scope.launch {
@@ -143,18 +162,24 @@ fun SmartHomeScreen(onBack: () -> Unit) {
 
         // ---- accounts
         accounts?.let { acc ->
-            TapoAccountCard(acc, onSave = { email, pw -> agentCall { a -> accounts = a.setTapoAccount(email, pw); snackbar.showSnackbar("Account TP-Link salvato sul PC") } },
+            PccCard {
+                SectionTitle("I tuoi account") {
+                    if (syncing) CircularProgressIndicator(Modifier.size(20.dp))
+                }
+                Text("Collega Smart Life e TP-Link: il PC legge l'elenco dei dispositivi (nomi e chiavi), li trova in rete e li aggiunge. " +
+                    "Magic Home e Broadlink non hanno bisogno dell'account: vengono aggiunti dalla rete.",
+                    style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
+                Button(enabled = !syncing, onClick = { sync() }) { Text("Sincronizza tutti i dispositivi") }
+                lastSync?.let { r ->
+                    Text(r.summary(), style = MaterialTheme.typography.bodySmall, color = if (r.errors.isEmpty()) Tokens.muted else Tokens.warn)
+                    r.needs.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = Tokens.warn) }
+                }
+            }
+            SmartLifeCard(acc, onLinked = { linked -> accounts = linked; snackbar.showSnackbar("Smart Life collegato"); sync() },
+                onClear = { agentCall { a -> accounts = a.clearSmartAccount("smartlife") } })
+            TapoAccountCard(acc, onSave = { email, pw -> agentCall { a -> accounts = a.setTapoAccount(email, pw); snackbar.showSnackbar("Account TP-Link salvato sul PC"); sync() } },
                 onClear = { agentCall { a -> accounts = a.clearSmartAccount("tapo") } })
-            TuyaCloudCard(acc, onSave = { id, secret, region -> agentCall { a -> accounts = a.setTuyaCloud(id, secret, region); snackbar.showSnackbar("Progetto Tuya salvato sul PC") } },
-                onImport = { agentCall { a ->
-                    snackbar.showSnackbar("Importazione dal cloud Tuya e ricerca in rete…")
-                    val r = a.importTuya()
-                    snackbar.showSnackbar(buildString {
-                        append("Aggiunti ${r.added.size}, aggiornati ${r.updated.size}")
-                        if (r.notOnLan.isNotEmpty()) append(". Non trovati in rete: ${r.notOnLan.joinToString()}")
-                    })
-                    devices = SmartHome.sorted(a.smartDevices(withState = true))
-                } },
+            TuyaCloudCard(acc, onSave = { id, secret, region -> agentCall { a -> accounts = a.setTuyaCloud(id, secret, region); snackbar.showSnackbar("Progetto Tuya salvato sul PC"); sync() } },
                 onClear = { agentCall { a -> accounts = a.clearSmartAccount("tuya") } })
         }
         Spacer(Modifier.height(32.dp))
@@ -329,7 +354,7 @@ private fun TapoAccountCard(acc: SmartAccounts, onSave: (String, String) -> Unit
     var password by remember { mutableStateOf("") }
     PccCard {
         SectionTitle("Account TP-Link (Tapo)")
-        Text(if (acc.tapo.configured) "Impostato: ${acc.tapo.email}" else "Non impostato. Usa l'email e la password dell'app Tapo.",
+        Text(if (acc.tapo.configured) "Collegato: ${acc.tapo.email}" else "Non collegato. Usa l'email e la password dell'app Tapo: servono per l'elenco e per comandarli.",
             style = MaterialTheme.typography.labelSmall, color = if (acc.tapo.configured) Tokens.ok else Tokens.muted)
         OutlinedTextField(email, { email = it.trim() }, label = { Text("Email TP-Link") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
@@ -344,16 +369,15 @@ private fun TapoAccountCard(acc: SmartAccounts, onSave: (String, String) -> Unit
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TuyaCloudCard(acc: SmartAccounts, onSave: (String, String, String) -> Unit, onImport: () -> Unit, onClear: () -> Unit) {
+private fun TuyaCloudCard(acc: SmartAccounts, onSave: (String, String, String) -> Unit, onClear: () -> Unit) {
     var id by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
     var region by remember { mutableStateOf(acc.tuyaCloud.region ?: "eu") }
     PccCard {
-        SectionTitle("Smart Life / Tuya: importa le chiavi")
+        SectionTitle("Alternativa: progetto Tuya IoT")
         Text(
-            "I dispositivi Tuya si comandano in locale con una \"local key\" per dispositivo, che si legge una volta dal cloud: " +
-                "crea un progetto Cloud su iot.tuya.com (Data Center: Central Europe), collega l'app Smart Life con il QR " +
-                "(Devices → Link App Account) e copia qui Access ID e Access Secret.",
+            "Solo se il collegamento Smart Life qui sopra non funziona: crea un progetto Cloud su iot.tuya.com (Data Center: Central Europe), " +
+                "collega l'app Smart Life con il QR (Devices → Link App Account) e copia qui Access ID e Access Secret.",
             style = MaterialTheme.typography.labelSmall, color = Tokens.muted,
         )
         Text(if (acc.tuyaCloud.configured) "Progetto impostato (regione ${acc.tuyaCloud.region})." else "Progetto non impostato.",
@@ -365,9 +389,60 @@ private fun TuyaCloudCard(acc: SmartAccounts, onSave: (String, String, String) -
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = id.isNotBlank() && secret.isNotBlank(), onClick = { onSave(id, secret, region); secret = "" }) { Text("Salva sul PC") }
-            OutlinedButton(enabled = acc.tuyaCloud.configured, onClick = onImport) { Text("Importa dispositivi") }
             if (acc.tuyaCloud.configured) TextButton(onClick = onClear) { Text("Rimuovi") }
         }
         Spacer(Modifier.width(1.dp))
+    }
+}
+
+/**
+ * Smart Life / Tuya Smart: the user copies the User Code from the app, the PC asks for a QR code, and the Smart Life
+ * app scans it (shown on the PC screen too, since a phone cannot scan its own screen) and approves.
+ */
+@Composable
+private fun SmartLifeCard(acc: SmartAccounts, onLinked: suspend (SmartAccounts) -> Unit, onClear: () -> Unit) {
+    val c = LocalContainer.current
+    val snackbar = LocalSnackbar.current
+    val scope = rememberCoroutineScope()
+    var userCode by remember { mutableStateOf("") }
+    var qr by remember { mutableStateOf<SmartLifeQr?>(null) }
+    var waiting by remember { mutableStateOf(false) }
+    PccCard {
+        SectionTitle("Smart Life / Tuya Smart") { if (waiting) CircularProgressIndicator(Modifier.size(20.dp)) }
+        if (acc.smartLife.configured) {
+            Text("Collegato${acc.smartLife.username?.let { ": $it" } ?: ""}", style = MaterialTheme.typography.labelSmall, color = Tokens.ok)
+            TextButton(onClick = onClear) { Text("Scollega") }
+        } else {
+        Text("1. Nell'app Smart Life: Io → Impostazioni (ingranaggio) → Account e sicurezza → User Code, e copialo qui.\n" +
+            "2. Tocca \"Mostra QR\": compare sullo schermo del PC. Inquadralo con l'app Smart Life (icona di scansione in alto a destra) e conferma.",
+            style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
+        OutlinedTextField(userCode, { userCode = it.trim() }, label = { Text("User Code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Button(enabled = userCode.length >= 4 && !waiting, onClick = {
+            scope.launch {
+                val agent = c.agent() ?: return@launch
+                try {
+                    val q = agent.startSmartLifeLogin(userCode)
+                    qr = q
+                    waiting = true
+                    if (!q.shownOnPc) snackbar.showSnackbar("Inquadra il QR qui sotto da un altro telefono o tablet con l'app Smart Life")
+                    repeat(150) { // about 5 minutes
+                        kotlinx.coroutines.delay(2_000)
+                        val p = agent.pollSmartLifeLogin()
+                        if (p.done) { qr = null; waiting = false; onLinked(p.accounts ?: agent.smartAccounts()); return@launch }
+                    }
+                    snackbar.showSnackbar("QR scaduto: generane uno nuovo")
+                } catch (e: Exception) {
+                    snackbar.showSnackbar(e.message ?: "Collegamento non riuscito")
+                } finally { waiting = false }
+            }
+        }) { Text(if (waiting) "In attesa della conferma…" else "Mostra QR") }
+        qr?.let { q ->
+            Text(if (q.shownOnPc) "QR aperto sullo schermo del PC. Eccolo anche qui, se vuoi inquadrarlo da un altro dispositivo:" else "Inquadra questo QR con l'app Smart Life:",
+                style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
+            qrImage(q.png)?.let { img ->
+                Image(img, "QR Smart Life", Modifier.size(200.dp).background(androidx.compose.ui.graphics.Color.White).padding(8.dp))
+            }
+        }
+        }
     }
 }

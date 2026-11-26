@@ -163,8 +163,14 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
             buildJsonObject { put("accessId", accessId); put("accessSecret", accessSecret); put("region", region) }.toString())
     suspend fun clearSmartAccount(provider: String): com.pcc.core.smarthome.SmartAccounts =
         call("DELETE", "/smarthome/accounts/$provider", com.pcc.core.smarthome.SmartAccounts.serializer())
-    suspend fun importTuya(): com.pcc.core.smarthome.TuyaImportResult =
-        call("POST", "/smarthome/tuya/import", com.pcc.core.smarthome.TuyaImportResult.serializer(), "{}", timeoutMs = 90_000)
+    /** Reads every linked account, searches the LAN and adds/updates devices on the PC. */
+    suspend fun syncSmartHome(): com.pcc.core.smarthome.SmartSyncResult =
+        call("POST", "/smarthome/sync", com.pcc.core.smarthome.SmartSyncResult.serializer(), "{}", timeoutMs = 120_000)
+    suspend fun startSmartLifeLogin(userCode: String, showOnPc: Boolean = true): com.pcc.core.smarthome.SmartLifeQr =
+        call("POST", "/smarthome/accounts/smartlife/qr", com.pcc.core.smarthome.SmartLifeQr.serializer(),
+            buildJsonObject { put("userCode", userCode); put("showOnPc", showOnPc) }.toString(), timeoutMs = 30_000)
+    suspend fun pollSmartLifeLogin(): com.pcc.core.smarthome.SmartLifePoll =
+        call("POST", "/smarthome/accounts/smartlife/poll", com.pcc.core.smarthome.SmartLifePoll.serializer(), "{}", timeoutMs = 30_000)
 
     // ---- Diagnostics ------------------------------------------------------------------------
     /** Measured RAM/CPU of the Windows agent: {"process": {"agent": {...}, "children": [...], "otherInstances": [...]}}. */

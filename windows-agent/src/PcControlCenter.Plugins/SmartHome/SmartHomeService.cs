@@ -36,9 +36,12 @@ public sealed class SmartHomeService
     private readonly ISecretVault _vault;
     private readonly Dictionary<string, ISmartDriver> _drivers;
     private readonly Func<HttpClient> _cloudHttp;
+    private readonly Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlyDictionary<string, string>>> _macResolver;
 
-    public SmartHomeService(SmartDeviceStore store, ISecretVault vault, IEnumerable<ISmartDriver>? drivers = null, Func<HttpClient>? cloudHttp = null)
+    public SmartHomeService(SmartDeviceStore store, ISecretVault vault, IEnumerable<ISmartDriver>? drivers = null, Func<HttpClient>? cloudHttp = null,
+        Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlyDictionary<string, string>>>? macResolver = null)
     {
+        _macResolver = macResolver ?? LanScan.ResolveAsync;
         _store = store;
         _vault = vault;
         _drivers = (drivers ?? new ISmartDriver[] { new MagicHomeDriver(), new TapoDriver(vault), new BroadlinkDriver(), new TuyaDriver(vault) })
@@ -287,6 +290,9 @@ public sealed class SmartHomeService
         static string? Mask(string? email) => email is null ? null : email.IndexOf('@') is var at and > 1 ? email[0] + new string('•', Math.Min(6, at - 1)) + email[at..] : "••••";
         return new JsonObject
         {
+            ["smartLife"] = SmartLifeCloud.DeserializeTokens(_vault.Get(SecretKeys.SmartLifeTokens)) is { } sl
+                ? new JsonObject { ["configured"] = true, ["username"] = Mask(sl.Username) }
+                : new JsonObject { ["configured"] = false, ["pending"] = _qr is not null },
             ["tapo"] = new JsonObject { ["configured"] = _vault.Get(SecretKeys.TapoPassword) is not null, ["email"] = Mask(_vault.Get(SecretKeys.TapoEmail)) },
             ["tuyaCloud"] = new JsonObject
             {
@@ -325,6 +331,9 @@ public sealed class SmartHomeService
                 _vault.Set(SecretKeys.TapoEmail, null); _vault.Set(SecretKeys.TapoPassword, null);
                 (_drivers.GetValueOrDefault(Providers.Tapo) as TapoDriver)?.Reset();
                 break;
+            case "smartlife":
+                _vault.Set(SecretKeys.SmartLifeTokens, null); _vault.Set(SecretKeys.SmartLifeUserCode, null); _qr = null;
+                break;
             case Providers.Tuya:
                 _vault.Set(SecretKeys.TuyaAccessId, null); _vault.Set(SecretKeys.TuyaAccessSecret, null); _vault.Set(SecretKeys.TuyaRegion, null);
                 break;
@@ -332,46 +341,183 @@ public sealed class SmartHomeService
         }
     }
 
-    /// <summary>
-    /// Reads ids, names and local keys from the Tuya cloud project, finds each device on the LAN (UDP broadcasts)
-    /// and adds or updates it. Devices not seen on the LAN are reported, not added (their IP is unknown).
-    /// </summary>
-    public async Task<JsonObject> ImportTuyaAsync(CancellationToken ct)
+
+    // ---- Smart Life account (QR login)
+
+    private sealed record PendingQr(string Token, string UserCode, DateTimeOffset Started);
+    private PendingQr? _qr;
+
+    /// <summary>Starts the QR login; returns the text to encode in the QR code that the Smart Life app scans.</summary>
+    public async Task<string> StartSmartLifeLoginAsync(string? userCode, CancellationToken ct)
     {
+        var code = userCode?.Trim() ?? "";
+        if (code.Length is < 4 or > 64 || code.Any(char.IsWhiteSpace))
+            throw new ArgumentException("User Code non valido: lo trovi nell'app Smart Life → Io → Impostazioni → Account e sicurezza → User Code");
+        using var http = _cloudHttp();
+        var token = await new SmartLifeCloud(http).StartQrAsync(code, ct).ConfigureAwait(false);
+        _qr = new PendingQr(token, code, DateTimeOffset.UtcNow);
+        return SmartLifeCloud.QrText(token);
+    }
+
+    /// <summary>True once the user approved the login in the Smart Life app (tokens saved in the vault).</summary>
+    public async Task<bool> PollSmartLifeLoginAsync(CancellationToken ct)
+    {
+        var qr = _qr ?? throw new SmartHomeException("Nessun accesso Smart Life in corso: genera di nuovo il QR");
+        if (DateTimeOffset.UtcNow - qr.Started > TimeSpan.FromMinutes(5)) { _qr = null; throw new SmartHomeException("QR scaduto: generane uno nuovo"); }
+        using var http = _cloudHttp();
+        var tokens = await new SmartLifeCloud(http).PollQrAsync(qr.Token, qr.UserCode, ct).ConfigureAwait(false);
+        if (tokens is null) return false;
+        _vault.Set(SecretKeys.SmartLifeUserCode, qr.UserCode);
+        _vault.Set(SecretKeys.SmartLifeTokens, SmartLifeCloud.SerializeTokens(tokens));
+        _qr = null;
+        return true;
+    }
+
+    private async Task<IReadOnlyList<TuyaCloud.CloudDevice>?> TuyaCloudDevicesAsync(HttpClient http, CancellationToken ct)
+    {
+        if (SmartLifeCloud.DeserializeTokens(_vault.Get(SecretKeys.SmartLifeTokens)) is { } tokens)
+        {
+            var cloud = new SmartLifeCloud(http).WithTokens(tokens);
+            if (await cloud.RefreshIfNeededAsync(ct).ConfigureAwait(false)) _vault.Set(SecretKeys.SmartLifeTokens, SmartLifeCloud.SerializeTokens(cloud.Current!));
+            return await cloud.DevicesAsync(ct).ConfigureAwait(false);
+        }
         var id = _vault.Get(SecretKeys.TuyaAccessId);
         var secret = _vault.Get(SecretKeys.TuyaAccessSecret);
-        if (id is null || secret is null) throw new SmartHomeException("Imposta prima Access ID e Secret del progetto Tuya (Casa smart → Account).");
-        using var http = _cloudHttp();
-        var cloudTask = new TuyaCloud(http, id, secret, _vault.Get(SecretKeys.TuyaRegion) ?? "eu").DevicesAsync(ct);
-        var lanTask = _drivers.TryGetValue(Providers.Tuya, out var drv) ? drv.DiscoverAsync(TimeSpan.FromSeconds(7), ct) : Task.FromResult<IReadOnlyList<DiscoveredDevice>>(Array.Empty<DiscoveredDevice>());
-        await Task.WhenAll(cloudTask, lanTask).ConfigureAwait(false);
-        var lan = lanTask.Result.ToDictionary(d => d.TuyaId!, d => d);
+        if (id is null || secret is null) return null;
+        return await new TuyaCloud(http, id, secret, _vault.Get(SecretKeys.TuyaRegion) ?? "eu").DevicesAsync(ct).ConfigureAwait(false);
+    }
 
-        var added = new JsonArray(); var updated = new JsonArray(); var notFound = new JsonArray();
-        foreach (var c in cloudTask.Result)
+    // ---- sync: accounts + LAN search → devices
+
+    private string UniqueName(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) name = "Dispositivo";
+        if (name.Length > 56) name = name[..56];
+        var candidate = name;
+        for (var i = 2; _store.All.Any(d => d.Name.Equals(candidate, StringComparison.OrdinalIgnoreCase)); i++) candidate = $"{name} {i}";
+        return candidate;
+    }
+
+    private static bool SameDps(Dictionary<string, string> a, Dictionary<string, string>? b) =>
+        b is not null && a.Count == b.Count && a.All(kv => b.TryGetValue(kv.Key, out var v) && v == kv.Value);
+
+    private static bool SameMac(string? a, string? b) =>
+        MacAddress.Normalize(a) is { } x && MacAddress.Normalize(b) is { } y && x == y;
+
+    /// <summary>
+    /// Reads the devices of every linked account (Smart Life/Tuya, TP-Link), searches the LAN, and adds or updates
+    /// every device the PC can control: cloud devices are matched to their LAN address by Tuya id or MAC; Magic Home
+    /// and Broadlink need no account and are added as found. Existing devices keep their names and get fresh IPs.
+    /// </summary>
+    public async Task<JsonObject> SyncAsync(CancellationToken ct)
+    {
+        using var http = _cloudHttp();
+        var errors = new JsonArray();
+        async Task<T?> Safe<T>(string label, Func<Task<T?>> f) where T : class
+        {
+            try { return await f().ConfigureAwait(false); }
+            catch (Exception ex) when (ex is SmartHomeException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException or FormatException)
+            {
+                lock (errors) errors.Add($"{label}: {(ex is TaskCanceledException ? "il cloud non risponde" : ex.Message)}");
+                return null;
+            }
+        }
+        var tapoEmail = _vault.Get(SecretKeys.TapoEmail);
+        var tapoPassword = _vault.Get(SecretKeys.TapoPassword);
+        var lanTask = DiscoverAsync(ct);
+        var tuyaTask = Safe("Smart Life", () => TuyaCloudDevicesAsync(http, ct));
+        var tapoTask = tapoEmail is null || tapoPassword is null ? Task.FromResult<IReadOnlyList<TapoCloud.CloudDevice>?>(null)
+            : Safe("TP-Link", async () => (IReadOnlyList<TapoCloud.CloudDevice>?)await new TapoCloud(http).DevicesAsync(tapoEmail, tapoPassword, ct).ConfigureAwait(false));
+        await Task.WhenAll(lanTask, tuyaTask, tapoTask).ConfigureAwait(false);
+        var lan = lanTask.Result;
+
+        var added = new JsonArray(); var updated = new JsonArray(); var notOnLan = new JsonArray(); var needs = new JsonArray();
+        void Updated(SmartDevice before, SmartDevice after)
+        {
+            if (before == after) return;
+            _store.Upsert(after);
+            if (!updated.Any(n => n?.ToString() == after.Name)) updated.Add(after.Name);
+        }
+        SmartDevice Add(SmartDeviceInput input)
+        {
+            var d = Save(input with { Name = UniqueName(input.Name ?? "Dispositivo") });
+            added.Add(d.Name);
+            return d;
+        }
+
+        // Tuya / Smart Life: the cloud gives ids, names and keys; the LAN broadcasts give the IP and protocol version.
+        var tuyaCloud = tuyaTask.Result;
+        var tuyaLan = lan.Where(d => d.Provider == Providers.Tuya && d.TuyaId is not null).GroupBy(d => d.TuyaId!).ToDictionary(g => g.Key, g => g.First());
+        foreach (var c in tuyaCloud ?? Array.Empty<TuyaCloud.CloudDevice>())
         {
             _vault.Set(SecretKeys.TuyaLocalKey(c.Id), c.LocalKey);
-            var existing = _store.All.FirstOrDefault(d => d.TuyaId == c.Id);
-            lan.TryGetValue(c.Id, out var seen);
-            if (existing is not null)
+            tuyaLan.TryGetValue(c.Id, out var seen);
+            if (_store.All.FirstOrDefault(d => d.TuyaId == c.Id) is { } existing)
             {
-                _store.Upsert(existing with
+                Updated(existing, existing with
                 {
-                    Host = seen?.Host ?? existing.Host, TuyaVersion = seen?.TuyaVersion ?? existing.TuyaVersion, Dps = c.Dps ?? existing.Dps,
+                    Host = seen?.Host ?? existing.Host, TuyaVersion = seen?.TuyaVersion is "3.3" or "3.4" or "3.5" ? seen.TuyaVersion : existing.TuyaVersion,
+                    Dps = c.Dps is null || SameDps(c.Dps, existing.Dps) ? existing.Dps : c.Dps,
                 });
-                updated.Add(existing.Name);
                 continue;
             }
-            if (seen is null) { notFound.Add(c.Name); continue; }
-            var name = c.Name;
-            for (var i = 2; _store.All.Any(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); i++) name = $"{c.Name} {i}";
-            var dev = Save(new SmartDeviceInput
+            if (seen is null) { notOnLan.Add(c.Name); continue; }
+            Add(new SmartDeviceInput
             {
-                Name = name, Provider = Providers.Tuya, Kind = c.Dps is { } dps ? (TuyaDriver.IsLightLayout(dps) ? DeviceKinds.Light : DeviceKinds.Plug) : TuyaCloud.KindOf(c.Category),
-                Host = seen.Host, TuyaId = c.Id, TuyaVersion = seen.TuyaVersion is "3.4" or "3.5" ? seen.TuyaVersion : "3.3", Dps = c.Dps, Model = c.Product,
+                Name = c.Name, Provider = Providers.Tuya, Host = seen.Host, TuyaId = c.Id, Dps = c.Dps, Model = c.Product,
+                Kind = c.Dps is { } dps ? (TuyaDriver.IsLightLayout(dps) ? DeviceKinds.Light : DeviceKinds.Plug) : TuyaCloud.KindOf(c.Category),
+                TuyaVersion = seen.TuyaVersion is "3.4" or "3.5" ? seen.TuyaVersion : "3.3",
             });
-            added.Add(dev.Name);
         }
-        return new JsonObject { ["added"] = added, ["updated"] = updated, ["notOnLan"] = notFound };
+        foreach (var f in tuyaLan.Values.Where(f => _vault.Get(SecretKeys.TuyaLocalKey(f.TuyaId!)) is null && _store.All.All(d => d.TuyaId != f.TuyaId)))
+            needs.Add($"Tuya {f.Host}: collega l'account Smart Life per leggerne la chiave");
+
+        // TP-Link Tapo: the cloud gives names and MACs; the LAN search or the ARP table gives the IP.
+        var tapoCloud = tapoTask.Result;
+        var tapoLan = lan.Where(d => d.Provider == Providers.Tapo).ToList();
+        if (tapoCloud is not null)
+        {
+            var missing = tapoCloud.Where(c => !tapoLan.Any(l => SameMac(l.Mac, c.Mac))).Select(c => c.Mac).ToList();
+            var arp = missing.Count > 0 ? await _macResolver(missing, ct).ConfigureAwait(false) : new Dictionary<string, string>();
+            foreach (var c in tapoCloud)
+            {
+                var host = tapoLan.FirstOrDefault(l => SameMac(l.Mac, c.Mac))?.Host ?? arp.GetValueOrDefault(c.Mac);
+                var existing = _store.All.FirstOrDefault(d => d.Provider == Providers.Tapo && (SameMac(d.Mac, c.Mac) || host is not null && d.Host == host));
+                if (existing is not null)
+                {
+                    Updated(existing, existing with { Host = host ?? existing.Host, Mac = existing.Mac ?? c.Mac, Model = existing.Model ?? c.Model });
+                    continue;
+                }
+                if (host is null) { notOnLan.Add(c.Name); continue; }
+                Add(new SmartDeviceInput { Name = c.Name, Provider = Providers.Tapo, Kind = c.Kind, Host = host, Mac = c.Mac, Model = c.Model });
+            }
+        }
+
+        // LAN-only devices: Magic Home and Broadlink need no account; Tapo found without a cloud list.
+        foreach (var f in lan.Where(f => f.Provider is Providers.MagicHome or Providers.Broadlink or Providers.Tapo))
+        {
+            var existing = _store.All.FirstOrDefault(d => d.Provider == f.Provider && (SameMac(d.Mac, f.Mac) || d.Host == f.Host));
+            if (existing is not null)
+            {
+                Updated(existing, existing with { Host = f.Host, Mac = existing.Mac ?? f.Mac, DevType = existing.DevType ?? f.DevType });
+                continue;
+            }
+            if (f.Provider == Providers.Tapo)
+            {
+                if (tapoEmail is null) { needs.Add($"Tapo {f.Host}: aggiungi l'account TP-Link"); continue; }
+            }
+            if (f.Note is not null && f.Provider == Providers.Broadlink) { needs.Add($"{f.Name} ({f.Host}): {f.Note}"); continue; }
+            Add(new SmartDeviceInput
+            {
+                Name = f.Name ?? Providers.Label(f.Provider), Provider = f.Provider, Kind = f.Kind, Host = f.Host, Mac = f.Mac, Model = f.Model, DevType = f.DevType,
+            });
+        }
+
+        return new JsonObject
+        {
+            ["added"] = added, ["updated"] = updated, ["notOnLan"] = notOnLan, ["needs"] = needs, ["errors"] = errors,
+            ["devices"] = _store.All.Count,
+        };
     }
 }
