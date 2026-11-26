@@ -5,6 +5,9 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 ## [Unreleased]
 
 ## [2.7.0] - 2026-11-26
+### Fixed
+- Tuya: una risposta cifrata su 256 che iniziava per caso con `{` veniva letta come testo e lo stato risultava vuoto.
+
 ### Added
 - **Casa smart**: il PC comanda in rete locale luci, prese e telecomandi di **Magic Home**, **TP-Link Tapo**,
   **Broadlink** (IR e RF) e **Smart Life/Tuya** (protocolli 3.3, 3.4 e 3.5). Nuovo modulo dell'agent

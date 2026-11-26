@@ -154,8 +154,10 @@ public static class TuyaProtocol
             // Optional 4-byte return code before the data.
             if (payload.Length >= 4 && payload.Length % 16 is 4 or 3 && payload[0] == 0 && payload[1] == 0 && payload[2] == 0) payload = payload[4..];
             if (payload.Length == 0) return new Frame(seq, cmd, Array.Empty<byte>());
-            if (payload.Length >= 15 && payload[0] == (byte)'3' && payload[1] == (byte)'.') payload = payload[15..];
-            if (payload.Length > 0 && payload[0] == (byte)'{') return new Frame(seq, cmd, payload.ToArray()); // plain JSON (3.1 replies)
+            // Only a length that is not a whole number of AES blocks can carry the plain "3.x" header or plain JSON: an
+            // encrypted payload may start with '{' or "3." by chance (1 in 256 replies starts with '{').
+            if (payload.Length % 16 == 15 && payload[0] == (byte)'3' && payload[1] == (byte)'.') payload = payload[15..];
+            if (payload.Length % 16 != 0 && payload[0] == (byte)'{') return new Frame(seq, cmd, payload.ToArray()); // plain JSON (errors, 3.1)
             if (payload.Length % 16 != 0) throw new SmartHomeException("Tuya: risposta con lunghezza inattesa (versione del protocollo errata?)");
             byte[] plain;
             try { plain = EcbDecrypt(key, payload); }

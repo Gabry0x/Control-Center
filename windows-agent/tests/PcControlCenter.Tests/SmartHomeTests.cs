@@ -565,3 +565,28 @@ public class SmartHomePluginTests
         Assert.DoesNotContain(h.Engine.GetDescriptors(), d => d.Type == "smarthome.remote_learn" && d.AiToolName is not null);
     }
 }
+
+public class TuyaCiphertextEdgeCaseTests
+{
+    [Theory]
+    [InlineData("3.3")]
+    [InlineData("3.4")]
+    public void Encrypted_payloads_starting_with_a_brace_or_version_bytes_are_still_decrypted(string version)
+    {
+        // Find keys whose ciphertext starts with '{' and with "3.", which the old parser took for plain text.
+        var json = System.Text.Encoding.UTF8.GetBytes("""{"dps":{"1":true}}""");
+        foreach (var first in new[] { (byte)'{', (byte)'3' })
+        {
+            byte[]? frame = null; byte[]? key = null;
+            for (var i = 0; i < 200_000 && frame is null; i++)
+            {
+                key = System.Text.Encoding.ASCII.GetBytes(i.ToString("D16"));
+                var f = TuyaProtocol.Pack(version, key, 1, TuyaProtocol.Status, json);
+                var p = version == "3.3" ? f.AsSpan(16 + 15) : f.AsSpan(16); // 3.3 status carries the plain version header
+                if (p[0] == first && (first != (byte)'3' || p[1] == (byte)'.')) frame = f;
+            }
+            Assert.NotNull(frame);
+            Assert.Equal(json, TuyaProtocol.Unpack(version, key!, frame!).Payload);
+        }
+    }
+}
