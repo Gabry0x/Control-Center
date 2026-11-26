@@ -259,7 +259,8 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
         ) {
             composable("home") {
                 HomeScreen(onPair = { nav.navigate("pair") }, onSettings = { openTab("settings") },
-                    onOpenSection = { id -> container.sectionRequest.value = id; openTab("workspace") }, onOpenMacros = { nav.navigate("macros") })
+                    onOpenSection = { id -> container.sectionRequest.value = id; openTab("workspace") }, onOpenMacros = { nav.navigate("macros") },
+                    onSmartHome = { nav.navigate("smarthome") })
             }
             composable("workspace") { WorkspaceScreen(onEditButton = { s, b -> nav.navigate("editor/$s?button=${b ?: ""}") }, onMacros = { nav.navigate("macros") }) }
             composable("editor/{section}?button={button}", arguments = listOf(navArgument("button") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
@@ -268,10 +269,11 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             composable("macros") { MacrosScreen { nav.popBackStack() } }
             composable("ai") { AiScreen() }
             composable("plugins") { PluginsScreen() }
-            composable("settings") { SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") }) }
+            composable("settings") { SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") }, onSmartHome = { nav.navigate("smarthome") }) }
             composable("pair?link={link}", arguments = listOf(navArgument("link") { type = NavType.StringType; nullable = true; defaultValue = null })) { e -> PairingScreen(e.arguments?.getString("link")) { nav.popBackStack() } }
             composable("diagnostics") { DiagnosticsScreen { nav.popBackStack() } }
             composable("git") { GitScreen { nav.popBackStack() } }
+            composable("smarthome") { com.pcc.app.features.smarthome.SmartHomeScreen { nav.popBackStack() } }
         }
     }
     }

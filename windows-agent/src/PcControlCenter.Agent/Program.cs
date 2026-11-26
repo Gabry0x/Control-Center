@@ -38,6 +38,9 @@ platform = platform with { NowPlaying = new PcControlCenter.Agent.Desktop.SmtcNo
 #endif
 if (OperatingSystem.IsWindows())
     platform = platform with { Sonar = new PcControlCenter.Plugins.Audio.SonarHttpApi(PcControlCenter.Plugins.Audio.SonarHttpApi.DefaultCorePropsPath) };
+var smartHome = PcControlCenter.Plugins.SmartHome.SmartHomeService.CreateDefault(options.DataDirectory,
+    new ProtectedSecretVault(Path.Combine(options.DataDirectory, "smarthome", "secrets.bin")));
+platform = platform with { SmartHome = smartHome };
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory);
 
 builder.Services.AddSingleton(options);
@@ -62,6 +65,7 @@ builder.Services.AddSingleton(platform.Hardware);
 builder.Services.AddSingleton(platform.SystemInfo);
 builder.Services.AddSingleton(platform.NowPlaying);
 builder.Services.AddSingleton(platform.Mixer);
+builder.Services.AddSingleton(smartHome);
 
 builder.Services.AddSingleton<HardwareHub>();
 builder.Services.AddSingleton<ProcessMetrics>();

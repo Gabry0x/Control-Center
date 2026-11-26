@@ -103,6 +103,7 @@ public static class Endpoints
             updates.ApkPath is { } apk && File.Exists(apk)
                 ? Results.File(apk, "application/vnd.android.package-archive", Path.GetFileName(apk), enableRangeProcessing: true)
                 : Results.NotFound(new { error = "No APK downloaded yet" }));
+        SmartHomeEndpoints.Map(secured);
         secured.MapPost("/update/agent/install", (UpdateService updates) => Guard(() => new { installing = updates.InstallAgentUpdate() }));
     }
 

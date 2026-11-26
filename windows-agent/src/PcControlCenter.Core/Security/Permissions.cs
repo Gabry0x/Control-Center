@@ -20,6 +20,8 @@ public static class Permissions
     public const string WindowControl = "window.control";
     public const string WebSearch = "web.search";
     public const string MessageSend = "message.send";
+    public const string SmartHomeRead = "smarthome.read";
+    public const string SmartHomeControl = "smarthome.control";
 
     public static readonly IReadOnlyDictionary<string, string> Descriptions = new Dictionary<string, string>
     {
@@ -40,5 +42,7 @@ public static class Permissions
         [WindowControl] = "List, focus, minimize, maximize and close application windows",
         [WebSearch] = "Search the web (the query is sent to the search engine) and read the result titles and links",
         [MessageSend] = "Prepare and send messages (WhatsApp) — every send needs your explicit confirmation",
+        [SmartHomeRead] = "Read the state of smart lights, plugs and remotes on the local network",
+        [SmartHomeControl] = "Switch smart lights and plugs, change colour and brightness, send IR/RF remote buttons",
     };
 }

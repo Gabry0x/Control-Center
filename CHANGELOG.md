@@ -3,6 +3,16 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+### Added
+- **Casa smart**: il PC comanda in rete locale luci, prese e telecomandi di **Magic Home**, **TP-Link Tapo**,
+  **Broadlink** (IR e RF) e **Smart Life/Tuya** (protocolli 3.3, 3.4 e 3.5). Nuovo modulo dell'agent
+  `com.pcc.smarthome` con azioni per accendere/spegnere, luminosità, colore, bianco caldo/freddo e tasti dei
+  telecomandi: funzionano da pulsanti, macro e AI ("spegni tutte le luci", per nome o per stanza).
+- Nuovi widget **Casa smart** (luci e prese con interruttore, slider di luminosità, colori rapidi e bianchi) e
+  **Telecomando** (i tasti imparati dal Broadlink).
+- Schermata **Impostazioni → Casa smart**: ricerca dei dispositivi in rete, aggiunta manuale, account TP-Link,
+  importazione delle local key Tuya dal progetto cloud (una volta sola, poi solo LAN), apprendimento dei tasti.
+- Password e chiavi restano sul PC cifrate con DPAPI e non vengono mai restituite all'app né scritte nell'audit.
 
 ## [2.6.1] - 2026-11-25
 ### Added
