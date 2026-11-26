@@ -3,6 +3,8 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+
+## [2.7.0] - 2026-11-26
 ### Added
 - **Casa smart**: il PC comanda in rete locale luci, prese e telecomandi di **Magic Home**, **TP-Link Tapo**,
   **Broadlink** (IR e RF) e **Smart Life/Tuya** (protocolli 3.3, 3.4 e 3.5). Nuovo modulo dell'agent
