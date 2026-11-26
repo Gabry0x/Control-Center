@@ -45,8 +45,30 @@ data class SmartDeviceInput(
 
 @Serializable data class TapoAccount(val configured: Boolean = false, val email: String? = null)
 @Serializable data class TuyaCloudAccount(val configured: Boolean = false, val region: String? = null, val regions: List<String> = emptyList())
-@Serializable data class SmartAccounts(val tapo: TapoAccount = TapoAccount(), val tuyaCloud: TuyaCloudAccount = TuyaCloudAccount())
-@Serializable data class TuyaImportResult(val added: List<String> = emptyList(), val updated: List<String> = emptyList(), val notOnLan: List<String> = emptyList())
+@Serializable data class SmartLifeAccount(val configured: Boolean = false, val username: String? = null, val pending: Boolean = false)
+@Serializable data class SmartAccounts(
+    val tapo: TapoAccount = TapoAccount(), val tuyaCloud: TuyaCloudAccount = TuyaCloudAccount(), val smartLife: SmartLifeAccount = SmartLifeAccount(),
+)
+
+/** QR the Smart Life app scans to link the account: [qr] is its text, [png] the image (base64), [shownOnPc] if the PC shows it too. */
+@Serializable data class SmartLifeQr(val qr: String, val png: String? = null, val shownOnPc: Boolean = false)
+@Serializable data class SmartLifePoll(val done: Boolean = false, val accounts: SmartAccounts? = null)
+
+/** Result of "Sincronizza": accounts + LAN search → devices. */
+@Serializable data class SmartSyncResult(
+    val added: List<String> = emptyList(), val updated: List<String> = emptyList(), val notOnLan: List<String> = emptyList(),
+    val needs: List<String> = emptyList(), val errors: List<String> = emptyList(), val devices: Int = 0,
+) {
+    /** One line for a snackbar, in Italian. */
+    fun summary(): String = buildString {
+        append(when {
+            added.isEmpty() && updated.isEmpty() -> "Nessun dispositivo nuovo"
+            else -> "Aggiunti ${added.size}, aggiornati ${updated.size}"
+        })
+        if (notOnLan.isNotEmpty()) append(". Non trovati in rete: ${notOnLan.joinToString()}")
+        if (errors.isNotEmpty()) append(". ${errors.joinToString("; ")}")
+    }
+}
 
 object SmartHome {
     const val LIGHT = "light"

@@ -7,6 +7,8 @@ namespace PcControlCenter.Agent.Api;
 /// carry passwords and local keys, and actions are written to the audit log with their parameters.
 /// Secrets are write-only: responses never contain them.
 /// </summary>
+public sealed record SmartLifeQrInput(string? UserCode, bool? ShowOnPc);
+
 public static class SmartHomeEndpoints
 {
     public static void Map(RouteGroupBuilder secured)
@@ -20,12 +22,32 @@ public static class SmartHomeEndpoints
         g.MapPut("/accounts/tapo", (TapoAccountInput input, SmartHomeService s) => Guard(() => { s.SetTapoAccount(input); return s.Accounts(); }));
         g.MapPut("/accounts/tuya", (TuyaCloudInput input, SmartHomeService s) => Guard(() => { s.SetTuyaCloud(input); return s.Accounts(); }));
         g.MapDelete("/accounts/{provider}", (string provider, SmartHomeService s) => Guard(() => { s.ClearAccount(provider); return s.Accounts(); }));
-        g.MapPost("/tuya/import", async (SmartHomeService s, CancellationToken ct) =>
-        {
-            try { return Results.Ok(await s.ImportTuyaAsync(ct)); }
-            catch (Exception ex) when (ex is SmartHomeException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
-            { return Results.BadRequest(new { error = ex is TaskCanceledException ? "Il cloud Tuya non risponde" : ex.Message }); }
-        });
+        g.MapPost("/accounts/smartlife/qr", async (SmartLifeQrInput input, SmartHomeService s, PcControlCenter.Agent.Services.DesktopPrompts desktop, CancellationToken ct) =>
+            await Cloud(async () =>
+            {
+                var qr = await s.StartSmartLifeLoginAsync(input.UserCode, ct);
+                var shown = input.ShowOnPc != false && desktop.ShowQr(qr, "Collega Smart Life",
+                    "Apri l'app Smart Life → icona di scansione in alto a destra e inquadra questo codice, poi conferma l'accesso.\n\nIl codice scade dopo qualche minuto.");
+                using var data = new QRCoder.QRCodeGenerator().CreateQrCode(qr, QRCoder.QRCodeGenerator.ECCLevel.M);
+                return new { qr, png = Convert.ToBase64String(new QRCoder.PngByteQRCode(data).GetGraphic(8)), shownOnPc = shown };
+            }));
+        g.MapPost("/accounts/smartlife/poll", async (SmartHomeService s, PcControlCenter.Agent.Services.DesktopPrompts desktop, CancellationToken ct) =>
+            await Cloud(async () =>
+            {
+                var done = await s.PollSmartLifeLoginAsync(ct);
+                if (done) desktop.DismissQr();
+                return new { done, accounts = s.Accounts() };
+            }));
+        // Accounts + LAN search → devices. "/tuya/import" is the 2.7.0 name, kept for older apps.
+        g.MapPost("/sync", async (SmartHomeService s, CancellationToken ct) => await Cloud(() => s.SyncAsync(ct)));
+        g.MapPost("/tuya/import", async (SmartHomeService s, CancellationToken ct) => await Cloud(() => s.SyncAsync(ct)));
+    }
+
+    private static async Task<IResult> Cloud<T>(Func<Task<T>> action)
+    {
+        try { return Results.Ok(await action()); }
+        catch (Exception ex) when (ex is SmartHomeException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or ArgumentException or InvalidOperationException)
+        { return Results.BadRequest(new { error = ex is TaskCanceledException ? "Il cloud non risponde" : ex.Message }); }
     }
 
     private static IResult Guard<T>(Func<T> action)

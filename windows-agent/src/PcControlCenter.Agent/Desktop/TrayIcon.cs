@@ -7,7 +7,7 @@ using QRCoder;
 namespace PcControlCenter.Agent.Desktop;
 
 /// <summary>System tray icon: status, pairing QR code, paired devices, updates, data folder, exit.</summary>
-public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceRegistry devices, UpdateService updates, IHostApplicationLifetime lifetime) : IHostedService
+public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceRegistry devices, UpdateService updates, IHostApplicationLifetime lifetime, DesktopPrompts prompts) : IHostedService
 {
     private Thread? _thread;
     private NotifyIcon? _icon;
@@ -55,6 +55,8 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
         _ui = SynchronizationContext.Current; // WinForms context, installed by the first control
         updates.AgentUpdateReady += v => _ui?.Post(_ => ShowUpdateReady(v), null);
         if (updates.Status.AgentUpdateReady) ShowUpdateReady(updates.Status.LatestVersion ?? "");
+        prompts.QrRequested += (content, title, text) => _ui?.Post(_ => ShowQr(content, title, text), null);
+        prompts.QrDismissed += () => _ui?.Post(_ => { _qrForm?.Close(); _qrForm = null; }, null);
         Application.Run();
     }
 
@@ -74,6 +76,25 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
         form.Controls.Add(label);
         form.Controls.Add(picture);
         form.ShowDialog();
+    }
+
+    private Form? _qrForm;
+
+    /// <summary>Non-modal QR window (e.g. Smart Life login): closed by the user or when the login completes.</summary>
+    private void ShowQr(string content, string title, string text)
+    {
+        _qrForm?.Close();
+        using var data = new QRCodeGenerator().CreateQrCode(content, QRCodeGenerator.ECCLevel.M);
+        var png = new PngByteQRCode(data).GetGraphic(8);
+        var form = new Form { Text = title, Width = 460, Height = 580, StartPosition = FormStartPosition.CenterScreen, TopMost = true };
+        var picture = new PictureBox { Image = Image.FromStream(new MemoryStream(png)), SizeMode = PictureBoxSizeMode.Zoom, Dock = DockStyle.Top, Height = 400 };
+        var label = new Label { Dock = DockStyle.Fill, Font = new Font(FontFamily.GenericSansSerif, 11), Text = text };
+        form.Controls.Add(label);
+        form.Controls.Add(picture);
+        form.FormClosed += (_, _) => { if (_qrForm == form) _qrForm = null; };
+        _qrForm = form;
+        form.Show();
+        form.Activate();
     }
 
     private void ShowUpdateReady(string version)

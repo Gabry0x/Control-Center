@@ -1,7 +1,9 @@
 package com.pcc.core
 
 import com.pcc.core.model.ActionJson
+import com.pcc.core.smarthome.SmartAccounts
 import com.pcc.core.smarthome.SmartHome
+import com.pcc.core.smarthome.SmartSyncResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -38,5 +40,18 @@ class SmartHomeTest {
         assertNull(SmartHome.hueOf("#808080"))
         assertEquals(Triple(255, 128, 0), SmartHome.rgb("#ff8000"))
         assertNull(SmartHome.rgb("rosso"))
+    }
+
+    @Test
+    fun accounts_and_sync_results_parse_the_agent_json() {
+        val acc = ActionJson.json.decodeFromString(SmartAccounts.serializer(),
+            """{"smartLife":{"configured":true,"username":"g•••@example.com"},"tapo":{"configured":false,"email":null},"tuyaCloud":{"configured":false,"region":null,"regions":["eu"]}}""")
+        assertTrue(acc.smartLife.configured)
+        val old = ActionJson.json.decodeFromString(SmartAccounts.serializer(), """{"tapo":{"configured":true},"tuyaCloud":{"configured":false}}""")
+        assertEquals(false, old.smartLife.configured) // 2.7.0 agents
+        val r = ActionJson.json.decodeFromString(SmartSyncResult.serializer(),
+            """{"added":["Lampada","Presa PC"],"updated":[],"notOnLan":["Presa garage"],"needs":[],"errors":["TP-Link: email o password errate"],"devices":5}""")
+        assertEquals("Aggiunti 2, aggiornati 0. Non trovati in rete: Presa garage. TP-Link: email o password errate", r.summary())
+        assertEquals("Nessun dispositivo nuovo", SmartSyncResult().summary())
     }
 }

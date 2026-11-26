@@ -51,11 +51,14 @@ response ever contains a password, Tuya local key or cloud secret.
 | PUT | `/smarthome/devices` | add (no `id`) or edit: `{id?,name,provider:magichome\|tapo\|broadlink\|tuya,kind:light\|plug\|remote,host,room?,mac?,tuyaId?,tuyaVersion?,localKey?,devType?,protocol?}` |
 | DELETE | `/smarthome/devices/{id}` | also forgets its local key |
 | POST | `/smarthome/discover` | LAN search of all brands (≈7 s): `[{provider,host,name,mac,model,kind,tuyaId,tuyaVersion,devType,addedAs,note}]` |
-| GET | `/smarthome/accounts` | `{tapo:{configured,email (masked)},tuyaCloud:{configured,region,regions}}` |
+| GET | `/smarthome/accounts` | `{smartLife:{configured,username (masked),pending},tapo:{configured,email (masked)},tuyaCloud:{configured,region,regions}}` |
+| POST | `/smarthome/accounts/smartlife/qr` | `{userCode,showOnPc?}` → `{qr,png (base64),shownOnPc}`: QR for the Smart Life app (also shown in a window on the PC) |
+| POST | `/smarthome/accounts/smartlife/poll` | `{done,accounts}`: `done` once the user approved in the app (tokens saved encrypted on the PC); the QR expires after 5 min |
 | PUT | `/smarthome/accounts/tapo` | `{email,password}` |
 | PUT | `/smarthome/accounts/tuya` | `{accessId,accessSecret,region}` |
-| DELETE | `/smarthome/accounts/{tapo\|tuya}` | |
-| POST | `/smarthome/tuya/import` | reads ids/names/local keys from the Tuya cloud project, finds devices on the LAN: `{added,updated,notOnLan}` |
+| DELETE | `/smarthome/accounts/{smartlife\|tapo\|tuya}` | |
+| POST | `/smarthome/sync` | reads every linked account (Smart Life or Tuya project: ids, names, local keys; TP-Link: names, MACs), searches the LAN (MAC → IP also via the ARP table) and adds/updates devices; Magic Home and Broadlink are added from the LAN: `{added,updated,notOnLan,needs,errors,devices}` |
+| POST | `/smarthome/tuya/import` | 2.7.0 name of `/smarthome/sync` |
 
 ## Real-time events
 
