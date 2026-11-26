@@ -3,6 +3,8 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+
+## [2.7.0] - 2026-11-26
 ### Added
 - **Casa smart: collega i tuoi account** e tocca **Sincronizza**: il PC legge l'elenco dei tuoi dispositivi, li
   trova in rete e li aggiunge con i nomi che hanno nelle app (i nomi cambiati qui restano; gli IP si aggiornano).
