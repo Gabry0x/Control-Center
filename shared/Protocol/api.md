@@ -60,6 +60,24 @@ response ever contains a password, Tuya local key or cloud secret.
 | POST | `/smarthome/sync` | reads every linked account (Smart Life or Tuya project: ids, names, local keys; TP-Link: names, MACs), searches the LAN (MAC → IP also via the ARP table) and adds/updates devices; Magic Home and Broadlink are added from the LAN: `{added,updated,notOnLan,needs,errors,devices}` |
 | POST | `/smarthome/tuya/import` | 2.7.0 name of `/smarthome/sync` |
 
+## JARVIS (`/jarvis`, same authentication)
+
+Text assistant running on the PC. The AI is remote: by default the official Gemini API through its OpenAI-compatible
+endpoint (`https://generativelanguage.googleapis.com/v1beta/openai`) with a Google AI Studio key; any OpenAI-compatible
+endpoint works with `provider: "custom"`. Tools are the Action Engine's AI tools (source `ai`: source policy,
+confirmations and audit apply). Speech is handled on the phone.
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/jarvis/state` | `{state, enabled, configured, model, lines, pendingConfirmations, memory}` |
+| POST | `/jarvis/ask` | `{text}` → `{answer, state}` (may chain up to 6 tool rounds) |
+| POST | `/jarvis/stop` · `/jarvis/clear` | cancel the request in progress · forget the conversation |
+| DELETE | `/jarvis/memory` | forget saved preferences |
+| POST | `/jarvis/confirm/{id}` | `{approve}` answers a risky action requested by JARVIS |
+| GET/PUT | `/jarvis/settings` | `{enabled, provider: gemini\|custom, baseUrl, model, fallbackModels, timeoutSeconds, reasoningEffort, fastModel, localIntents, smartToolSelection, disableThinking}`; PUT also takes `apiKey` / `clearApiKey` (write-only, DPAPI; GET returns only `hasApiKey`). `provider: gemini` always uses the official endpoint |
+| POST | `/jarvis/test` | checks endpoint and key: `{ok, models}` or `{ok:false, error}` |
+| GET | `/jarvis/diagnostics` · `/jarvis/trace` | measured latencies, request counts, last tool executions |
+
 ## Real-time events
 
 `GET /events?hardwareMs=3000&systemMs=15000` (WebSocket, same Bearer header). Messages:
@@ -68,6 +86,7 @@ response ever contains a password, Tuya local key or cloud secret.
 {"event":"hardware","data":{"cpu":{"name":"…","usage":{"value":12.5,"unit":"%","source":"GetSystemTimes"},"temperature":{"value":null,"unit":"°C","unavailable":"…"}},"gpu":{…},"ram":{…}}}
 {"event":"system","data":{"machineName":"…","os":"…","uptimeSeconds":123,"disks":[…],"network":[…]}}
 {"event":"action","type":"application.launch","status":"succeeded","source":"user","message":"Discord started"}
+{"event":"jarvis","type":"state|line|action|confirm|confirm_resolved|cleared|error","data":{…}}
 ```
 
 A sensor that cannot be read always has `value: null` and an `unavailable` reason — never an estimate.

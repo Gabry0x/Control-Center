@@ -3,6 +3,16 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+### Added
+- **JARVIS è tornato, con Gemini.** Chiedigli a voce o per iscritto di aprire app, cercare sul web, gestire musica,
+  volume, WhatsApp e casa smart: esegue le azioni sul PC e ti risponde.
+  - L'AI è l'**API ufficiale Gemini** con una chiave **gratuita** di Google AI Studio (aistudio.google.com/apikey),
+    da inserire in JARVIS → Impostazioni. Modello predefinito `gemini-flash-latest`, con riserve se finisci il limite
+    gratuito. Si può usare anche qualsiasi endpoint compatibile OpenAI (LM Studio, Ollama, OpenRouter…).
+  - **Leggero sul PC**: nessun modello vocale o AI nell'agent. Il microfono usa il riconoscimento vocale del telefono
+    e le risposte possono essere lette dalla voce del telefono.
+  - Widget **JARVIS** nella libreria della Home e voce in Impostazioni → Strumenti.
+  - Le impostazioni del vecchio JARVIS (FreeLLMAPI) vengono portate su Gemini al primo avvio.
 
 ## [2.7.1] - 2026-11-26
 ### Added
