@@ -68,6 +68,29 @@ builder.Services.AddSingleton(platform.Mixer);
 builder.Services.AddSingleton(smartHome);
 builder.Services.AddSingleton<PcControlCenter.Agent.Services.DesktopPrompts>();
 
+// JARVIS: text assistant. The LLM runs remotely (Gemini API by default, or any OpenAI-compatible endpoint) and the
+// Action Engine is its tool runner; no speech or AI model is loaded in the agent (voice is handled by the phone).
+var jarvisSettings = new JarvisSettingsStore(options.DataDirectory);
+builder.Services.AddSingleton(jarvisSettings);
+builder.Services.AddSingleton(new PcControlCenter.Core.Jarvis.JarvisMemory(Path.Combine(options.DataDirectory, "jarvis", "memory.json")));
+builder.Services.AddSingleton<JarvisConfirmations>();
+var llmClient = new PcControlCenter.Core.Jarvis.OpenAiCompatibleClient(jarvisSettings.Llm);
+builder.Services.AddSingleton(llmClient);
+builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.ILlmClient>(llmClient);
+builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.JarvisDiagnostics>();
+builder.Services.AddSingleton(sp =>
+{
+    sp.GetRequiredService<PluginManager>(); // make sure every module's actions are registered before the tools are listed
+    var o = jarvisSettings.Options;
+    return new PcControlCenter.Core.Jarvis.JarvisAssistant(sp.GetRequiredService<ActionEngine>(), sp.GetRequiredService<PcControlCenter.Core.Jarvis.ILlmClient>(),
+        sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisMemory>(), sp.GetRequiredService<JarvisConfirmations>(),
+        () => options.AgentName, diagnostics: sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisDiagnostics>())
+    {
+        UseLocalIntents = o.LocalIntents,
+        SmartToolSelection = o.SmartToolSelection,
+        FastModel = () => string.IsNullOrWhiteSpace(jarvisSettings.Options.FastModel) ? null : jarvisSettings.Options.FastModel.Trim(),
+    };
+});
 builder.Services.AddSingleton<HardwareHub>();
 builder.Services.AddSingleton<ProcessMetrics>();
 builder.Services.AddHostedService<AutoCommitService>();

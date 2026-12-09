@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.Memory
@@ -109,6 +110,7 @@ internal fun widgetIcon(id: String): Pair<ImageVector, Color> = when (id) {
     "processes" -> Icons.Rounded.Insights to Tokens.cyan
     "smarthome" -> Icons.Rounded.Lightbulb to Tokens.cyan
     "remote" -> Icons.Rounded.SettingsRemote to Tokens.violetLight
+    "jarvis" -> Icons.Rounded.AutoAwesome to Tokens.violet
     else -> Icons.Rounded.Widgets to Tokens.violet
 }
 

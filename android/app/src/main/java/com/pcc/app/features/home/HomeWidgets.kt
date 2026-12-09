@@ -421,6 +421,30 @@ private fun EqBands(gains: List<Double>, enabled: Boolean, height: Int) {
     }
 }
 
+// ---------------------------------------------------------------- JARVIS
+
+/** Compact JARVIS entry: sparkle, title, live state (or a hint), chevron. Opens the JARVIS screen. */
+@Composable
+internal fun JarvisWidget(onOpen: () -> Unit) {
+    val jarvis by LocalContainer.current.jarvis.ui.collectAsStateWithLifecycle()
+    GlassCard(tint = Tokens.violet, onClick = onOpen, glow = Tokens.violet, neonBorder = true, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Tokens.pad, vertical = 14.dp)) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Tokens.violet, Tokens.cyan))), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("JARVIS", style = MaterialTheme.typography.titleSmall)
+                Text(if (jarvis.phase == com.pcc.core.jarvis.JarvisPhase.STANDBY) "Tocca per parlare o scrivere" else com.pcc.app.features.jarvis.phaseLabel(jarvis.phase),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.size(32.dp).clip(CircleShape).background(Tokens.violet.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Apri JARVIS", tint = Tokens.violet)
+            }
+        }
+    }
+}
+
 private fun Modifier.clickableButton(onClick: () -> Unit) = this.then(
     Modifier.clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
 )

@@ -89,6 +89,9 @@ public static class Endpoints
         secured.MapGet("/devices", (DeviceRegistry d) => Results.Ok(d.List().Select(x => new { x.Id, x.Name, x.PairedAt, x.LastSeen })));
         secured.MapDelete("/devices/{id}", (string id, DeviceRegistry d) => d.Revoke(id) ? Results.Ok(new { revoked = id }) : Results.NotFound());
 
+        // ---- JARVIS (text assistant; the AI runs on Gemini or another remote endpoint) ---------
+        JarvisEndpoints.Map(secured);
+
         // ---- Diagnostics: measured RAM/CPU of the agent (and of duplicate instances) ----------
         secured.MapGet("/diagnostics", (ProcessMetrics metrics, HardwareHub hub) => Results.Ok(new JsonObject
         {
