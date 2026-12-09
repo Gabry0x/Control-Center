@@ -154,7 +154,7 @@ private fun HudTabButton(tab: HudTab, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Weather icon and temperature; with room, the sky and the place underneath ("Poco nuvoloso · Milazzo"). */
+/** Weather icon and temperature; with room, the sky and the place underneath ("Poco nuvoloso · Firenze"). */
 @Composable
 private fun WeatherBadge(w: WeatherNow, showLabel: Boolean) {
     val kind = Weather.kind(w.code)

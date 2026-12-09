@@ -33,7 +33,7 @@ class GeoTest {
 
     @Test fun `known places are located in the right country, offline`() {
         fun at(lat: Double, lon: Double) = CountryOutlines.locate(lines(), lat, lon)
-        assertEquals("IT", at(38.22, 15.24))   // Milazzo, Sicily
+        assertEquals("IT", at(43.77, 11.26))   // Firenze, Tuscany
         assertEquals("IT", at(45.46, 9.19))    // Milano
         assertEquals("IT", at(40.0, 9.0))      // Sardinia
         assertEquals("SM", at(43.94, 12.45))   // San Marino, an enclave of Italy
@@ -51,7 +51,7 @@ class GeoTest {
         val us = CountryOutlines.find(lines(), "US")!!
         assertTrue(us.focus.minLon > -130, "USA focus includes Alaska: ${us.focus}")
         val it = CountryOutlines.find(lines(), "IT")!!
-        assertTrue(it.focus.contains(37.5, 14.0) && it.focus.contains(40.0, 9.0), "Sicily and Sardinia are in view")
+        assertTrue(it.focus.contains(37.5, 14.0) && it.focus.contains(40.0, 9.0), "Tuscany and Sardinia are in view")
     }
 
     @Test fun `projection keeps the country inside the area and its proportions`() {
@@ -69,7 +69,7 @@ class GeoTest {
 
     @Test fun `refresh policy, manual country and formatting`() {
         val now = 10_000_000L
-        val fresh = SavedLocation("IT", city = "Milazzo", latitude = 38.22, longitude = 15.24, timestamp = now - 60_000)
+        val fresh = SavedLocation("IT", city = "Firenze", latitude = 43.77, longitude = 11.26, timestamp = now - 60_000)
         assertFalse(GeoPolicy.shouldRefresh(fresh, null, now))
         assertTrue(GeoPolicy.shouldRefresh(fresh.copy(timestamp = now - GeoPolicy.REFRESH_AFTER_MS), null, now))
         assertTrue(GeoPolicy.shouldRefresh(null, null, now))
@@ -77,14 +77,14 @@ class GeoTest {
 
         val manualSame = GeoPolicy.effective(fresh, "it")!!
         assertEquals(LocationSource.MANUAL, manualSame.source)
-        assertEquals("Milazzo", manualSame.city)
+        assertEquals("Firenze", manualSame.city)
         val manualOther = GeoPolicy.effective(fresh, "FR")!!
         assertEquals("FR", manualOther.countryCode)
         assertNull(manualOther.city)
         assertNull(manualOther.latitude)
         assertEquals(fresh, GeoPolicy.effective(fresh, null))
 
-        assertEquals("38,22° N · 15,24° E", GeoPolicy.formatCoordinates(38.2213, 15.2401))
+        assertEquals("43,77° N · 11,26° E", GeoPolicy.formatCoordinates(43.7713, 11.2601))
         assertEquals("33,87° S · 151,21° E", GeoPolicy.formatCoordinates(-33.87, 151.21))
         assertEquals("Italia", GeoPolicy.countryName("it"))
         assertEquals("5 min fa", GeoPolicy.formatAge(5 * 60_000L))

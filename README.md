@@ -1,19 +1,275 @@
+<div align="center">
+
 # PC Control Center
 
-Piattaforma modulare **Android + Windows** per controllare, monitorare e automatizzare il PC:
-dashboard costruibili dall'utente, pulsanti e macro senza programmare, plugin con permessi,
-assistente AI che agisce tramite strumenti controllati, integrazione GitHub.
+**Controlla, monitora e automatizza il tuo PC Windows dal telefono o dal tablet Android.**
 
+Dashboard olografica a widget · mixer SteelSeries Sonar · Spotify · casa smart · assistente JARVIS con Gemini ·
+aggiornamenti automatici · tutto in rete locale, senza cloud obbligatorio.
+
+![Android 8+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
+![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4?logo=windows&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?logo=kotlin&logoColor=white)
+![.NET 8](https://img.shields.io/badge/.NET-8-512BD4?logo=dotnet&logoColor=white)
+![Licenza MIT](https://img.shields.io/badge/licenza-MIT-informational)
+
+<img src="docs/images/home-hero.png" alt="Barra in alto con meteo, orologio e mappa olografica" width="100%">
+
+</div>
+
+---
+
+## Indice
+
+- [Cos'è](#cosè)
+- [Funzioni](#funzioni)
+  - [Home modulare a widget](#home-modulare-a-widget)
+  - [Stile olografico e mappa del paese](#stile-olografico-e-mappa-del-paese)
+  - [Audio: Sonar, mixer ed equalizzatore](#audio-sonar-mixer-ed-equalizzatore)
+  - [Spotify, app, sistema e hardware](#spotify-app-sistema-e-hardware)
+  - [Casa smart e sincronizzazione account](#casa-smart-e-sincronizzazione-account)
+  - [JARVIS con Gemini](#jarvis-con-gemini)
+  - [Pulsanti, macro, plugin e AI](#pulsanti-macro-plugin-e-ai)
+  - [Aggiornamenti automatici](#aggiornamenti-automatici)
+- [Installazione](#installazione)
+- [Configurazione](#configurazione)
+- [Sicurezza e privacy](#sicurezza-e-privacy)
+- [Come funziona](#come-funziona)
+- [Sviluppo e build locale](#sviluppo-e-build-locale)
+- [Rilasci e firma dell'APK](#rilasci-e-firma-dellapk)
+- [Struttura del repository](#struttura-del-repository)
+- [Stato e limiti noti](#stato-e-limiti-noti)
+- [Documentazione](#documentazione)
+
+## Cos'è
+
+PC Control Center è composto da due parti che parlano tra loro **solo in rete locale**:
+
+| | Cosa fa | Tecnologia |
+|---|---|---|
+| **Agent Windows** | Gira in background sul PC con un'icona nella tray. Esegue le azioni (avviare app, volume, Sonar, Spotify, luci…) e legge sensori e stato. | .NET 8, Minimal API + WebSocket, TLS self-signed |
+| **App Android** | Telefono o tablet diventa un pannello di controllo: dashboard a widget, pulsanti, macro, casa smart, JARVIS. | Kotlin, Jetpack Compose, Material 3 |
+
+Il collegamento si fa una volta sola con un **QR code** mostrato dal PC. Da quel momento l'app parla con l'agent
+via HTTPS con certificato pinnato.
+
+## Funzioni
+
+### Home modulare a widget
+
+La Home dell'app è una griglia che costruisci tu: aggiungi, sposti, ridimensioni e rimuovi i widget, e il layout si
+adatta da solo alla larghezza dello schermo (4, 6, 8 o 12 colonne, con un layout salvato per ogni dimensione).
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/dashboard-edit.png" alt="Modalità Personalizza della Home"></td>
+<td width="50%" valign="top"><img src="docs/images/widget-library.png" alt="Libreria dei widget"></td>
+</tr>
+<tr>
+<td align="center"><sub>Modalità <i>Personalizza</i>: maniglia per trascinare, impostazioni, rimozione e
+bordi per ridimensionare (contenuti segnaposto dei test)</sub></td>
+<td align="center"><sub>Libreria dei widget: scegli la dimensione e tocca <i>Aggiungi</i></sub></td>
+</tr>
+</table>
+
+Widget disponibili:
+
+| Categoria | Widget |
+|---|---|
+| Sistema | CPU, GPU, RAM, Disco, Archiviazione, Temperatura CPU/GPU, Rete (download/upload), Info sistema, Processi più pesanti, Applicazioni attive |
+| Controllo | Controlli rapidi (blocca, sospendi, riavvia, spegni), Scorciatoie (app, audio, sistema, macro) |
+| Audio e musica | Spotify, SteelSeries Sonar, Equalizzatore (APO) |
+| Casa | Casa smart (luci e prese), Telecomando (tasti Broadlink IR/RF) |
+| Olografici | Mappa olografica, Orologio |
+| Assistente | JARVIS *(con la PR di JARVIS, vedi sotto)* |
+
+I widget non scorrono al loro interno: se il contenuto non entra, il widget viene impaginato più largo e
+rimpicciolito (fino al 55%) mantenendo le proporzioni. Alcuni widget hanno opzioni, come il grafico *sparkline*
+per CPU, GPU e RAM.
+
+### Stile olografico e mappa del paese
+
+Tema scuro “HUD” con bordi al neon, font Chakra Petch, barra in alto con orologio e **meteo** (Open-Meteo, gratis e
+senza account) ed effetti animati disattivabili.
+
+<img src="docs/images/topbar-clock.png" alt="Barra in alto con meteo e widget orologio" width="100%">
+
+<table>
+<tr>
+<td width="60%"><img src="docs/images/holo-map.png" alt="Mappa olografica grande"></td>
+<td width="40%"><img src="docs/images/country-picker.png" alt="Scelta del paese"></td>
+</tr>
+<tr>
+<td align="center"><sub>Mappa olografica: paese, regione e città</sub></td>
+<td align="center"><sub>Scelta manuale del paese</sub></td>
+</tr>
+</table>
+
+La **mappa olografica** mostra il contorno del paese in cui ti trovi (dati Natural Earth inclusi nell'app, funziona
+offline) con un mirino sulla tua posizione:
+
+- posizione approssimata dal telefono (rete, *fused* o GPS a bassa precisione), salvata per 30 minuti;
+- senza permesso o senza segnale stima il paese da rete mobile, SIM o fuso orario (*Paese stimato*);
+- puoi anche scegliere il paese a mano e tornare all'automatico quando vuoi.
+
+### Audio: Sonar, mixer ed equalizzatore
+
+- **SteelSeries Sonar**: volume e mute di Master, Gioco, Chat, Media, Aux e Microfono, preset EQ per canale. Ogni
+  canale ha un **VU meter a LED** con picco trattenuto e un *wave meter* con i livelli reali letti da Windows (circa
+  12 volte al secondo, solo mentre il widget è a schermo; nessun audio viene catturato).
+- **Volume di Windows**: master, per dispositivo e per applicazione; cambio del dispositivo predefinito.
+- **Equalizzatore a 10 bande** tramite [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), con preset.
+
+### Spotify, app, sistema e hardware
+
+- **Spotify**: brano, artista, copertina, avanzamento, play/pausa, avanti/indietro, shuffle, repeat e volume, senza
+  account sviluppatore (usa i controlli multimediali di Windows).
+- **Applicazioni**: avvia, chiudi e riavvia app per nome (Steam, Discord, Chrome, VS Code, OBS… e tutto ciò che è nel
+  menu Start), con alias personalizzati.
+- **Sistema**: blocca, sospendi, disconnetti, riavvia, spegni (le azioni critiche chiedono sempre conferma).
+- **Hardware**: utilizzo e temperature di CPU/GPU, RAM, dischi, rete. Per le temperature serve
+  [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) avviato; se un dato non c'è,
+  l'app dice perché invece di inventare valori.
+- **Web, file e Git**: apri siti e cartelle, stato/commit/branch/push di un repository (push solo se abilitato e con
+  conferma).
+- **WhatsApp**: invio di messaggi ai contatti della tua rubrica in *Moduli → WhatsApp* (chiede sempre conferma).
+
+### Casa smart e sincronizzazione account
+
+Il PC comanda luci, prese e telecomandi **in rete locale**, aprendo una connessione solo quando serve (nessun polling).
+
+| Marca | Cosa puoi fare | Cosa serve |
+|---|---|---|
+| **Smart Life / Tuya** | accensione, luminosità, colore, bianchi; prese | collegare l'account con lo *User Code* e un QR (le local key si leggono da sole) |
+| **TP-Link Tapo** | prese P1xx, lampadine e strisce L5xx/L9xx: accensione, luminosità, colore, bianco 2500-6500 K | account TP-Link (lo stesso dell'app Tapo) |
+| **Magic Home** | accensione, colore, luminosità, bianco caldo/freddo | niente, vengono trovate in rete |
+| **Broadlink** (RM mini 3, RM pro, RM4) | telecomandi IR e RF: impara i tasti e inviali | dispositivo non bloccato nell'app Broadlink |
+
+**Collega i tuoi account e tocca *Sincronizza***: il PC legge l'elenco dei dispositivi, li trova in rete e li
+aggiunge con i nomi che hanno nelle app originali. Le azioni funzionano da pulsanti, macro, widget e AI
+(“spegni tutte le luci”, per nome o per stanza). Password e token restano sul PC, cifrati con DPAPI.
+
+Si gestisce da **Impostazioni → Casa smart**; nella Home ci sono i widget *Casa smart* e *Telecomando*.
+
+### JARVIS con Gemini
+
+> [!NOTE]
+> JARVIS è nella [PR #11](../../pull/11), non ancora unita a `main`: arriverà con la prossima versione.
+
+JARVIS è l'assistente che esegue le azioni sul PC e ti risponde. Chiedigli a voce o per iscritto di aprire app,
+cercare sul web, gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
+
+- L'AI è l'**API ufficiale Gemini** con una **chiave gratuita** di Google AI Studio
+  ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)), da inserire in *JARVIS → Impostazioni*.
+  Modello predefinito `gemini-flash-latest`, con modelli di riserva quando finisce il limite gratuito.
+- Funziona anche con qualsiasi endpoint compatibile OpenAI (LM Studio, Ollama, OpenRouter…).
+- **Leggero sul PC**: nessun modello vocale o AI caricato nell'agent. Il microfono usa il riconoscimento vocale del
+  telefono e le risposte possono essere lette dalla voce del telefono.
+- Le azioni rischiose chiedono conferma e ogni azione finisce nel registro con origine `ai`.
+- Widget *JARVIS* nella Home e voce in *Impostazioni → Strumenti*.
+
+> [!WARNING]
+> I proxy che trasformano l'abbonamento Google AI Pro in una API (login di Gemini CLI) non sono supportati: i termini
+> di Gemini CLI lo vietano e l'account rischia la sospensione. Usa la chiave gratuita di AI Studio.
+
+### Pulsanti, macro, plugin e AI
+
+- **Pulsanti e macro senza programmare**: ogni pulsante è un'azione descritta in JSON; le macro concatenano più
+  azioni con pause.
+- **Plugin con permessi**: i moduli dichiarano le azioni che offrono e i permessi che usano; i plugin dichiarativi
+  combinano azioni esistenti senza eseguire codice di terzi.
+- **Assistente AI nell'app** (*Impostazioni → AI*): OpenAI, Anthropic, Gemini o Ollama locale. Modalità disabilitato,
+  solo analisi, conferma ogni modifica, esecuzione delle sole azioni sicure. Può anche creare sezioni, pulsanti e
+  macro per te, con anteprima.
+
+### Aggiornamenti automatici
+
+L'agent controlla le **release GitHub** all'avvio e ogni 6 ore e scarica installer e APK in
+`%LOCALAPPDATA%\PcControlCenter\updates`.
+
+- **Agent**: notifica nella tray → clic → conferma amministratore; l'agent si riavvia da solo e le impostazioni
+  restano.
+- **App**: all'avvio, se il PC ha una versione più nuova, chiede di aggiornare e scarica l'APK direttamente dal PC
+  (Android chiede di confermare l'installazione). Anche da *Impostazioni → Aggiornamenti*.
+- Il repository è privato: l'agent usa il login GitHub già salvato da git sul PC (Git Credential Manager) oppure un
+  token impostato dalla tray (*GitHub token for updates…*, token fine-grained con permesso *Contents: read-only*).
+
+## Installazione
+
+### 1. PC (Windows 10/11 x64)
+
+1. Dalla pagina [Releases](../../releases) scarica `PcControlCenter-Agent-Setup-x.y.z.exe` e installalo.
+   (In alternativa c'è il pacchetto zip, o la pre-release **latest** con l'ultima build di `main`.)
+2. All'avvio compare l'icona nella tray. L'agent parte da solo a ogni accesso.
+3. Se Windows lo chiede, consenti l'accesso solo alle **reti private**.
+
+Per sviluppo, dalla cartella del repository:
+
+```powershell
+scripts\install-agent.ps1 -Firewall      # PowerShell da amministratore per le regole firewall
 ```
-android/          App Android (Kotlin, Jetpack Compose, Material 3) — :core (logica, testata) + :app (UI)
-windows-agent/    Agent Windows (.NET 8): Core (Action Engine, plugin), Plugins, Platform.Windows, Agent (API)
-shared/           Contratti JSON Schema, protocollo, esempi (workspace, plugin)
-documentation/    Architettura, roadmap/stato, moduli, plugin, sicurezza, test
-scripts/          Setup GitHub, installazione agent, test
-.github/workflows CI (test + build) e Release (APK + installer Windows)
-```
+
+`-Firewall` apre solo sulle reti private TCP 5287 (API), UDP 5288 (ricerca del PC) e UDP 6666/6667/7000 (ricerca
+dispositivi Tuya).
+
+### 2. Telefono o tablet (Android 8.0+)
+
+1. Scarica `PcControlCenter-x.y.z.apk` dalla stessa release e installalo (consenti l'installazione da origini
+   sconosciute se richiesto).
+2. Sul PC fai **doppio clic sull'icona nella tray**: compare il QR code di pairing.
+3. Inquadra il QR con la fotocamera, oppure in app *Impostazioni → PCs → Pair* (codice di 6 cifre valido 10 minuti).
+
+### 3. Componenti opzionali
+
+| Componente | A cosa serve |
+|---|---|
+| [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | temperature, frequenze e ventole |
+| [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) | equalizzatore a 10 bande |
+| SteelSeries GG con Sonar | mixer Sonar e VU meter |
+| Chiave [Google AI Studio](https://aistudio.google.com/apikey) | JARVIS con Gemini (gratis) |
+
+## Configurazione
+
+| Dove | Cosa |
+|---|---|
+| Home → **Personalizza** | aggiungi, sposta, ridimensiona e rimuovi widget |
+| Impostazioni → **Casa smart** | ricerca in rete, account Smart Life e TP-Link, *Sincronizza*, apprendimento tasti |
+| Impostazioni → **AI** | provider, modello, endpoint e API key (salvata nel Keystore di Android) |
+| JARVIS → **Impostazioni** | chiave Gemini, modello, modelli di riserva, voce |
+| Impostazioni → **Aggiornamenti** | controllo e installazione della nuova versione |
+| Moduli → **WhatsApp** → contacts | rubrica, es. `{"Marco": "+39 333 1234567"}` |
+| Tray dell'agent | QR di pairing, token GitHub per gli aggiornamenti, uscita |
+
+## Sicurezza e privacy
+
+- **Solo rete locale**: le richieste da IP pubblici sono rifiutate; firewall solo sul profilo *Privato*.
+- **TLS** con certificato self-signed generato sul PC e **pinnato** dall'app al pairing.
+- **Pairing** con codice monouso di 6 cifre (10 minuti, blocco dopo 5 errori); token per dispositivo, revocabile.
+- **Nessuna shell**: solo azioni tipizzate e validate; i file eseguibili non si possono aprire.
+- **Conferme**: spegnimento, riavvio, sleep, logoff e push sempre; le azioni sensibili richieste da AI o automazioni
+  chiedono conferma.
+- **Segreti**: sul telefono nell'Android Keystore (AES-256-GCM); sul PC cifrati con DPAPI. Mai nel repository, nei
+  log o negli export.
+
+Dettagli in [documentation/SECURITY.md](documentation/SECURITY.md).
 
 ## Come funziona
+
+```mermaid
+flowchart LR
+    subgraph Phone["App Android"]
+        UI["Home a widget<br/>pulsanti, macro, JARVIS"] --> Core["core<br/>Action Engine client"]
+    end
+    subgraph PC["Agent Windows"]
+        API["API REST + WebSocket"] --> Engine["Action Engine<br/>permessi, conferme, audit"]
+        Engine --> Mods["Moduli<br/>app, audio, Sonar, Spotify,<br/>hardware, Git, casa smart"]
+    end
+    Core -- "HTTPS + certificato pinnato<br/>(solo LAN)" --> API
+    Mods -- "LAN" --> Devices["Luci, prese,<br/>telecomandi"]
+    Engine -. "solo JARVIS" .-> Gemini["API Gemini"]
+    PC -. "aggiornamenti" .-> GH["GitHub Releases"]
+```
+
 Ogni pulsante, macro, comando AI o plugin produce una **ActionDefinition** (dati, non codice):
 
 ```json
@@ -21,53 +277,110 @@ Ogni pulsante, macro, comando AI o plugin produce una **ActionDefinition** (dati
   "parameters": { "application": "discord" } }
 ```
 
-L'**Action Engine** (lato agent e lato app) la valida contro il descriptor registrato dal modulo, controlla
-permessi e policy AI, chiede conferma se serve, la esegue e la registra. L'interfaccia e i tool dell'AI sono
-generati dai descriptor: un nuovo modulo aggiunge azioni senza ricompilare l'app.
+L'**Action Engine** la valida contro il descriptor registrato dal modulo, controlla permessi e policy AI, chiede
+conferma se serve, la esegue e la registra. L'interfaccia e i tool dell'AI sono generati dai descriptor: un nuovo
+modulo aggiunge azioni senza ricompilare l'app. Elenco completo in [documentation/MODULES.md](documentation/MODULES.md).
 
-## Avvio rapido
-**PC (Windows 10/11 x64)** — dalla [pagina Releases](../../releases) installare `PcControlCenter-Agent-Setup-x.y.z.exe`,
-oppure in sviluppo:
-```powershell
-scripts\install-agent.ps1 -Firewall      # PowerShell da amministratore per le regole firewall
-```
-Doppio clic sull'icona nella tray → QR code di pairing.
+## Sviluppo e build locale
 
-**Telefono (Android 8+)** — installare l'APK, inquadrare il QR con la fotocamera (oppure Impostazioni → PCs → Pair).
+Requisiti: **.NET 8 SDK** per l'agent; **JDK 17** e **Android SDK** (API 35) per l'app.
 
-**Aggiornamenti automatici** — l'agent controlla le release GitHub all'avvio e ogni 6 ore e scarica l'installer e
-l'APK in `%LOCALAPPDATA%\PcControlCenter\updates`. Il repository è privato: l'agent usa il login GitHub già salvato
-da git sul PC (Git Credential Manager) oppure un token impostato dall'icona nella tray (*GitHub token for updates…*,
-token fine-grained con permesso *Contents: read-only*). Agent: notifica nella tray → clic → conferma
-amministratore, l'agent si riavvia da solo con le impostazioni intatte. App: all'avvio, se il PC ha una versione
-più nuova, chiede di aggiornare e scarica l'APK dal PC (Android chiede di confermare l'installazione); anche da
-Impostazioni → Aggiornamenti. L'APK deve essere firmato con la stessa chiave (secret `ANDROID_KEYSTORE_*`).
+### Test
 
-**AI** — Impostazioni → AI: provider (OpenAI, Anthropic, Gemini o Ollama locale), modello, endpoint, API key
-(salvata nel Keystore). Modalità: disabilitato, solo analisi, conferma ogni modifica, esecuzione azioni sicure.
-
-**Opzionali**: [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) per
-temperature e sensori, [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) per l'equalizzatore,
-SteelSeries GG con Sonar per i canali Sonar.
-
-**WhatsApp**: in *Moduli → WhatsApp → contacts* inserisci la rubrica (`{"Marco": "+39 333 1234567"}`); l'invio di
-un messaggio chiede sempre conferma.
-
-## Sviluppo
 ```bash
-scripts/test-all.sh                                   # test agent + core Android (nessun SDK richiesto)
-cd windows-agent && dotnet run --project src/PcControlCenter.Agent    # agent (su Linux: solo moduli multipiattaforma)
-cd android && ./gradlew :app:installDebug             # richiede Android SDK
+scripts/test-all.sh          # test agent + core Android (non serve l'Android SDK)
 ```
-Prima pubblicazione su GitHub: `scripts/setup-github.sh` (o `.ps1`) — autenticazione OAuth con GitHub CLI,
-creazione repo pubblico/privato, primo push solo dopo conferma.
 
-## Stato
-Vedi [documentation/ROADMAP.md](documentation/ROADMAP.md): per ogni funzione indica se è testata
-automaticamente, da verificare su hardware reale, parziale o non realizzabile con API documentate
-(es. ChatMix e EQ interno di Sonar, playlist Spotify senza Web API).
+### Agent Windows
 
-Documentazione: [Architettura](documentation/ARCHITECTURE.md) · [Moduli](documentation/MODULES.md) ·
-[Plugin](documentation/PLUGINS.md) · [Sicurezza](documentation/SECURITY.md) · [API](shared/Protocol/api.md) · [Test](documentation/TESTING.md)
+```powershell
+cd windows-agent
+dotnet test                                                     # test
+dotnet run --project src/PcControlCenter.Agent                  # avvio in sviluppo
 
-Licenza: MIT.
+# Build completa con tray e controlli multimediali (come la CI):
+dotnet publish src/PcControlCenter.Agent -c Release -r win-x64 --self-contained true `
+  -p:WindowsDesktop=true -p:PublishSingleFile=true -o ..\publish\agent
+```
+
+> [!IMPORTANT]
+> Senza `-p:WindowsDesktop=true` l'agent viene compilato senza icona nella tray e senza Spotify/SMTC: va bene per i
+> test (anche su Linux, con i soli moduli multipiattaforma), non per l'uso reale.
+
+L'installer viene creato con Inno Setup da `scripts/installer`.
+
+### App Android
+
+```bash
+cd android
+./gradlew :core:test                 # logica, senza Android SDK
+./gradlew :app:assembleDebug         # APK in app/build/outputs/apk/debug/
+./gradlew :app:installDebug          # installa sul dispositivo collegato
+./gradlew -p ui-tests test           # test UI della dashboard (Compose Desktop) + screenshot in ui-tests/build/shots
+```
+
+Su Windows usa `gradlew.bat`. Le schermate dell'app in questo README vengono dai test UI: **Actions → README screenshots → Run
+workflow** le rigenera e le salva in `docs/screenshots/` senza usare lo spazio degli artifact (le versioni ritagliate
+usate qui sono in `docs/images/`).
+
+### Prima pubblicazione su GitHub
+
+`scripts/setup-github.sh` (o `.ps1`): login OAuth con GitHub CLI, creazione del repository e primo push solo dopo
+conferma.
+
+## Rilasci e firma dell'APK
+
+- Ogni push su `main` aggiorna la pre-release **latest** (APK debug + agent zip).
+- Una release versionata parte da un tag `vX.Y.Z` (si può creare dalla pagina *Releases → Draft a new release*, target
+  `main`): il workflow `release.yml` compila installer, zip dell'agent e APK firmato e usa le note del
+  [CHANGELOG](CHANGELOG.md).
+
+> [!IMPORTANT]
+> **Firma**: Android installa un aggiornamento solo se l'APK è firmato con la **stessa chiave**. Crea un keystore una
+> volta e aggiungi in *Settings → Secrets and variables → Actions* questi quattro secret:
+> `ANDROID_KEYSTORE_BASE64` (il file `.jks` in base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+> `ANDROID_KEY_PASSWORD`. Senza, ogni build è firmata con una chiave di debug diversa e per aggiornare bisogna
+> disinstallare l'app (perdendo le impostazioni).
+>
+> ```bash
+> keytool -genkeypair -v -keystore release.jks -alias pcc -keyalg RSA -keysize 2048 -validity 10000
+> base64 -w0 release.jks > release.jks.b64     # contenuto per ANDROID_KEYSTORE_BASE64
+> ```
+
+> [!NOTE]
+> Le CI caricano APK e agent come artifact di GitHub Actions. Se lo spazio artifact dell'account è pieno i job
+> falliscono all'ultimo passo anche con il codice corretto: elimina i vecchi artifact dalle singole esecuzioni
+> nella scheda *Actions* (sezione *Artifacts* in fondo alla pagina dell'esecuzione).
+
+## Struttura del repository
+
+```
+android/          App Android: :core (logica JVM, testata) + :app (UI Compose) + ui-tests (test UI desktop)
+windows-agent/    Agent .NET 8: Core (Action Engine), Plugins (moduli), Platform.Windows, Agent (API, tray)
+shared/           Contratti JSON Schema, protocollo REST/WebSocket, esempi di workspace e plugin
+documentation/    Architettura, roadmap e stato, moduli, plugin, sicurezza, test
+scripts/          Installazione agent, setup GitHub, test, installer Inno Setup
+docs/             Immagini e screenshot del README
+.github/workflows CI (test + build), Release (APK + installer), README screenshots
+```
+
+## Stato e limiti noti
+
+[documentation/ROADMAP.md](documentation/ROADMAP.md) indica per ogni funzione se è testata automaticamente, da
+verificare su hardware reale, parziale o non realizzabile con API documentate. In breve:
+
+- **Casa smart**: i protocolli sono testati su dispositivi simulati; la prima prova sui dispositivi reali potrebbe
+  richiedere aggiustamenti. I vecchi firmware Tapo *securePassthrough* non sono supportati.
+- **Sonar**: usa l'API locale non documentata di SteelSeries GG; un aggiornamento di GG può cambiarla (in quel caso
+  si torna ai controlli di volume di Windows). ChatMix hardware ed EQ interno di Sonar non sono supportati.
+- **Spotify**: la playlist corrente richiederebbe la Spotify Web API, non implementata.
+
+## Documentazione
+
+[Architettura](documentation/ARCHITECTURE.md) · [Moduli e azioni](documentation/MODULES.md) ·
+[Plugin](documentation/PLUGINS.md) · [Sicurezza](documentation/SECURITY.md) · [API](shared/Protocol/api.md) ·
+[Test](documentation/TESTING.md) · [Roadmap](documentation/ROADMAP.md) · [Changelog](CHANGELOG.md)
+
+## Licenza
+
+[MIT](LICENSE)
