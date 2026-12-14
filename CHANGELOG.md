@@ -4,6 +4,15 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.8.6] - 2026-12-14
+### Fixed
+- Aurora non resta più in silenzio per minuti quando Gemini è lento o sovraccarico. Prima ogni tentativo aspettava
+  fino al timeout intero (60 s), lo ripeteva e poi provava gli altri modelli Gemini: fino a 6 minuti prima della
+  riserva, mentre il telefono rinuncia dopo 4, quindi la riserva non arrivava mai. Ora, se Gemini non inizia a
+  rispondere entro 15 secondi (o si ferma per 15 secondi a metà), Aurora passa subito alla riserva (FreeLLMAPI o
+  OpenAI, che hanno 25 secondi). Senza riserva prova il modello Gemini successivo senza ripetere quello bloccato.
+- Quando l'AI non risponde in tempo, Aurora lo dice in italiano ("probabilmente è sovraccarico").
+
 ## [2.8.5] - 2026-12-14
 ### Added
 - Aurora olografica: nuova schermata dell'assistente con un ologramma centrale viola/ciano (nucleo luminoso,
