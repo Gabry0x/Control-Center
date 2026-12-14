@@ -116,6 +116,9 @@ public sealed class JarvisSettingsStore(string dataDirectory)
             catch (IOException) { }
             return fresh;
         }
+        // 2.8.2 defaulted FreeLLMAPI to Docker's localhost:3001; the desktop app (what Windows users install) is on 31415.
+        if (options.FreeLlmApiUrl == LlmSettings.OldFreeLlmApiBaseUrl) options.FreeLlmApiUrl = LlmSettings.FreeLlmApiBaseUrl;
+        if (options.Provider == "freellmapi" && options.BaseUrl == LlmSettings.OldFreeLlmApiBaseUrl) options.BaseUrl = LlmSettings.FreeLlmApiBaseUrl;
         return options;
     }
 

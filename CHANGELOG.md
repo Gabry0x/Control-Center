@@ -3,6 +3,10 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+### Fixed
+- FreeLLMAPI: l'indirizzo predefinito ora è quello dell'app desktop per Windows, `http://127.0.0.1:31415/v1`
+  (prima `localhost:3001`, che vale solo per l'installazione con Docker). Le impostazioni salvate con il vecchio
+  indirizzo vengono aggiornate da sole.
 
 ## [2.8.2] - 2026-12-14
 ### Added
@@ -10,7 +14,7 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   il programma gratuito che riunisce i livelli gratuiti di molti servizi AI con le tue chiavi in un unico indirizzo.
   Si installa a parte sul PC (Microsoft Store o GitHub) e Aurora lo usa in due modi, da Impostazioni di Aurora:
   - come **riserva** quando Gemini è esaurito (in alternativa a OpenAI), con la sua chiave unificata;
-  - come **motore principale** (preset "FreeLLMAPI": indirizzo `http://localhost:3001/v1`, modello `auto`).
+  - come **motore principale** (preset "FreeLLMAPI", modello `auto`).
 
 ## [2.8.1] - 2026-12-14
 ### Added
