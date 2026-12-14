@@ -202,6 +202,9 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
             }
 
+            SpotifySection()
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
             Text("Comportamento", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(fastModel, { fastModel = it.trim() }, label = { Text("Modello veloce per richieste brevi (vuoto = no)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Toggle("Comandi comuni senza AI", "Apri app, ricerche, volume, messaggi: eseguiti subito, senza consumare richieste del piano gratuito", localIntents) { localIntents = it }
@@ -249,6 +252,73 @@ private fun FreeLlmApiHelp(onOpen: () -> Unit) {
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     TextButton(onClick = onOpen) { Text("Apri FreeLLMAPI su GitHub") }
 }
+
+/**
+ * Links the user's Spotify account so "Aurora, metti …" starts the music. Needs Premium and the user's own free app on
+ * developer.spotify.com (Spotify's rule since February 2026). The login opens in the PC's browser.
+ */
+@Composable
+private fun SpotifySection() {
+    val c = LocalContainer.current
+    val snackbar = LocalSnackbar.current
+    val uri = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<JsonObject?>(null) }
+    var clientId by remember { mutableStateOf("") }
+    fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
+    val connected = (status?.get("connected") as? JsonPrimitive)?.booleanOrNull == true
+    val login = status?.s("login")
+
+    LaunchedEffect(Unit) { c.jarvis.spotifyStatus().onSuccess { status = it; clientId = it.s("clientId").orEmpty() } }
+    var watching by remember { mutableStateOf(false) }
+    // While the login page is open on the PC, follow it until Spotify answers.
+    LaunchedEffect(watching) {
+        if (!watching) return@LaunchedEffect
+        var last: JsonObject? = null
+        while (true) {
+            kotlinx.coroutines.delay(2000)
+            last = c.jarvis.spotifyStatus().getOrNull() ?: break
+            status = last
+            if (last.s("login") != "waiting") break
+        }
+        when (last?.s("login")) {
+            "connected" -> snackbar.showSnackbar("✓ Spotify collegato ad Aurora")
+            "error" -> snackbar.showSnackbar("✗ Spotify: " + (last?.s("error") ?: "collegamento non riuscito"))
+        }
+        watching = false
+    }
+
+    Text("Spotify", style = MaterialTheme.typography.titleMedium)
+    Text(when {
+        connected -> "Collegato. Chiedi ad Aurora \"metti Blinding Lights\" o \"qualcosa di rilassante\": la musica parte su Spotify (sul PC se è aperto)."
+        login == "waiting" -> "Accedi a Spotify nella pagina che si è aperta nel browser del PC…"
+        else -> "Per far partire la musica serve Spotify Premium e una tua app gratuita per sviluppatori (regola di Spotify). Una volta sola:\n" +
+            "1. Apri developer.spotify.com/dashboard e crea un'app (nome a piacere, API: Web API).\n" +
+            "2. In Redirect URI aggiungi esattamente ${SPOTIFY_REDIRECT}\n" +
+            "3. Copia qui il Client ID e premi Collega: il login si apre nel browser del PC.\n" +
+            "Senza collegamento Aurora apre solo la ricerca nell'app Spotify."
+    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (status?.s("login") == "error") Text("Ultimo tentativo: " + (status?.s("error") ?: "errore"), style = MaterialTheme.typography.bodySmall, color = Tokens.danger)
+    if (!connected) {
+        TextButton(onClick = { uri.openUri("https://developer.spotify.com/dashboard") }) { Text("Apri developer.spotify.com") }
+        OutlinedTextField(clientId, { clientId = it.trim() }, label = { Text("Client ID della tua app Spotify") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (connected) OutlinedButton(onClick = {
+            scope.launch { c.jarvis.spotifyDisconnect().onSuccess { status = it; snackbar.showSnackbar("Spotify scollegato") } }
+        }) { Text("Scollega") }
+        else OutlinedButton(enabled = clientId.isNotBlank() && login != "waiting", onClick = {
+            scope.launch {
+                c.jarvis.spotifySetClientId(clientId)
+                    .mapCatching { c.jarvis.spotifyConnect().getOrThrow() }
+                    .onSuccess { status = it; watching = true; snackbar.showSnackbar("Login di Spotify aperto sul PC") }
+                    .onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Collegamento non riuscito")) }
+            }
+        }) { Text("Collega") }
+    }
+}
+
+private const val SPOTIFY_REDIRECT = "http://127.0.0.1:43821/callback"
 
 @Composable
 private fun Toggle(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {

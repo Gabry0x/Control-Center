@@ -107,6 +107,7 @@ public static class Endpoints
                 ? Results.File(apk, "application/vnd.android.package-archive", Path.GetFileName(apk), enableRangeProcessing: true)
                 : Results.NotFound(new { error = "No APK downloaded yet" }));
         SmartHomeEndpoints.Map(secured);
+        SpotifyEndpoints.Map(secured);
         secured.MapPost("/update/agent/install", (UpdateService updates) => Guard(() => new { installing = updates.InstallAgentUpdate() }));
     }
 

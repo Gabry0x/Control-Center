@@ -692,7 +692,11 @@ public sealed class JarvisAssistant
             - Web nel browser: search_browser per mostrare la ricerca; open_search_result per aprire il risultato N dell'ultima ricerca;
               open_url per un indirizzo; get_page_content per leggere per intero una pagina; search_web solo per un elenco di link.
             - WhatsApp: whatsapp_send_message con contatto e testo; il sistema chiede la conferma all'utente prima di inviare.
-            - Volume: set_system_volume / change_system_volume / set_mute. Musica: strumenti spotify_*.
+            - Volume: set_system_volume / change_system_volume / set_mute.
+            - Musica: spotify_play_music fa partire su Spotify un brano (type track, query "titolo artista"), un artista, un album o una
+              playlist. Per un mood o un'attività ("qualcosa di rilassante", "musica per allenarmi") scegli tu una playlist adatta:
+              type playlist e poche parole chiave (es. "chill relax", "workout", "lofi study"). Poi di' in breve cosa sta suonando.
+              Pausa, avanti, indietro, volume: gli altri strumenti spotify_*.
             - Casa smart: list_smart_devices per conoscere i nomi, poi set_smart_device_power, set_light_brightness, set_light_color,
               set_light_white_temperature, press_remote_button.
             Regole:

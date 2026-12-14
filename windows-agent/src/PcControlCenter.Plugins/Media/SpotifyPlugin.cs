@@ -3,10 +3,11 @@ namespace PcControlCenter.Plugins.Media;
 /// <summary>
 /// Spotify control without a developer account: Windows SMTC (now playing, cover, progress, shuffle, repeat,
 /// play/pause/next/previous) targeted at the Spotify session, falling back to media keys when SMTC is not
-/// available. Volume uses Spotify's own session in the Windows mixer. Playlists require the Spotify Web API
-/// (not implemented; see documentation/MODULES.md).
+/// available. Volume uses Spotify's own session in the Windows mixer. Starting a chosen song, album, artist or playlist
+/// (spotify_play_music) uses the user's own account through the Web API (<see cref="SpotifyAccount"/>, Premium);
+/// without it the search is only opened in the Spotify app.
 /// </summary>
-public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INowPlayingService? media = null) : BuiltinPlugin
+public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INowPlayingService? media = null, SpotifyAccount? account = null, IShellOpener? shell = null) : BuiltinPlugin
 {
     protected override string Id => "com.pcc.spotify";
     protected override string Name => "Spotify & Media";
@@ -23,6 +24,7 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
         yield return Explicit("spotify.pause", "Pause", "spotify_pause", "pause");
         yield return Explicit("spotify.play", "Play", "spotify_play", "play");
         foreach (var h in SmtcHandlers()) yield return h;
+        yield return PlayMusic();
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
         {
             Type = "spotify.set_volume", Title = "Spotify volume", Category = "media",
@@ -136,5 +138,114 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
             Parameters = new[] { new ParameterSpec { Name = "mode", Kind = ParameterKind.Enum, Required = true, EnumValues = new[] { "none", "track", "list" } } },
         }, async (ctx, ct) => media is { IsSupported: true } && await media.CommandAsync("Spotify", "repeat", ctx.GetString("mode"), ct)
             ? ActionResult.Ok("Repeat " + ctx.GetString("mode")) : ActionResult.Fail("Spotify session not available or repeat not supported"));
+    }
+
+    public static readonly string[] MusicTypes = { "track", "artist", "album", "playlist" };
+
+    private IActionHandler PlayMusic() => new DelegateActionHandler(new ActionTypeDescriptor
+    {
+        Type = "spotify.play_music", Title = "Play music", Category = "media",
+        Description = "Starts music on Spotify: a song, an artist, an album or a playlist, found with Spotify's own search. " +
+                      "For a mood or activity ('qualcosa di rilassante', 'musica per allenarmi') use type=playlist and a short query that " +
+                      "describes it (e.g. 'chill relax', 'workout motivation', 'lofi studio', 'cena jazz'). Say what is playing from the result.",
+        RequiredPermissions = new[] { P.MediaControl }, AiToolName = "spotify_play_music",
+        Parameters = new[]
+        {
+            new ParameterSpec { Name = "query", Kind = ParameterKind.String, Required = true, MaxLength = 200, Description = "What to search on Spotify: title and/or artist, album, or the mood words" },
+            new ParameterSpec { Name = "type", Kind = ParameterKind.Enum, EnumValues = MusicTypes, Default = "track", Description = "track = a song, artist = that artist's music, album, playlist (also for moods)" },
+        },
+    }, async (ctx, ct) =>
+    {
+        var query = ctx.RequireString("query").Trim();
+        var type = ctx.GetString("type") ?? "track";
+        if (account is not { IsConnected: true })
+        {
+            if (shell is null) return ActionResult.Fail("Spotify is not connected to Aurora (connect it in Aurora's settings in the app)");
+            shell.Open("spotify:search:" + Uri.EscapeDataString(query));
+            return ActionResult.Ok($"Opened the Spotify search for \"{query}\". Spotify is not connected to Aurora, so playback could not start by itself: " +
+                                   "the user must press play, or connect Spotify (Premium) in Aurora's settings", new JsonObject { ["query"] = query, ["played"] = false });
+        }
+        try
+        {
+            var found = await FindAsync(account, query, type, ct);
+            if (found is null) return ActionResult.Fail($"Spotify found no {type} for \"{query}\"");
+            var device = await DeviceAsync(account, ct);
+            if (device is null) return ActionResult.Fail("Spotify is not open on any device: open Spotify on the PC (or the phone) and retry");
+            var body = type == "track" ? new JsonObject { ["uris"] = new JsonArray(found.Uri) } : new JsonObject { ["context_uri"] = found.Uri };
+            using var res = await account.SendAsync(HttpMethod.Put, "/me/player/play?device_id=" + Uri.EscapeDataString(device.Value.Id), body.ToJsonString(), ct);
+            if (!res.IsSuccessStatusCode) return ActionResult.Fail(PlayError((int)res.StatusCode, await res.Content.ReadAsStringAsync(ct)));
+            return ActionResult.Ok($"Playing {found.Kind} \"{found.Name}\"" + (found.By is null ? "" : $" by {found.By}") + $" on {device.Value.Name}", new JsonObject
+            {
+                ["played"] = true, ["type"] = found.Kind, ["name"] = found.Name, ["by"] = found.By, ["uri"] = found.Uri, ["device"] = device.Value.Name,
+            });
+        }
+        catch (SpotifyNotConnectedException) { return ActionResult.Fail("Spotify is not connected to Aurora any more: connect it again in Aurora's settings"); }
+        catch (InvalidOperationException e) { return ActionResult.Fail(e.Message); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return ActionResult.Fail("Spotify did not answer: " + e.Message); }
+    });
+
+    public sealed record Found(string Kind, string Name, string? By, string Uri);
+
+    /// <summary>First real result of <paramref name="type"/> (Spotify can return null entries in playlist results).</summary>
+    public static async Task<Found?> FindAsync(SpotifyAccount account, string query, string type, CancellationToken ct)
+    {
+        using var res = await account.SendAsync(HttpMethod.Get, $"/search?type={type}&limit=5&q={Uri.EscapeDataString(query)}", null, ct);
+        var text = await res.Content.ReadAsStringAsync(ct);
+        if (!res.IsSuccessStatusCode) throw new InvalidOperationException($"Spotify search failed ({(int)res.StatusCode}): {ErrorMessage(text)}");
+        var items = (JsonNode.Parse(text)?[type + "s"]?["items"] as JsonArray)?.OfType<JsonObject>().Where(i => i["uri"] is not null).ToList();
+        if (items is not { Count: > 0 }) return null;
+        var item = items[0];
+        string? by = type switch
+        {
+            "track" or "album" => string.Join(", ", (item["artists"] as JsonArray)?.OfType<JsonObject>().Select(a => a["name"]?.ToString()).Where(n => n is not null) ?? Array.Empty<string?>()),
+            "playlist" => item["owner"]?["display_name"]?.ToString(),
+            _ => null,
+        };
+        return new Found(type, item["name"]?.ToString() ?? query, string.IsNullOrWhiteSpace(by) ? null : by, item["uri"]!.ToString());
+    }
+
+    /// <summary>The active device, else this PC, else any; Spotify is started on the PC when no device is online.</summary>
+    private async Task<(string Id, string Name)?> DeviceAsync(SpotifyAccount account, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 12; attempt++)
+        {
+            using (var res = await account.SendAsync(HttpMethod.Get, "/me/player/devices", null, ct))
+            {
+                var text = await res.Content.ReadAsStringAsync(ct);
+                if (!res.IsSuccessStatusCode) throw new InvalidOperationException(PlayError((int)res.StatusCode, text));
+                var devices = (JsonNode.Parse(text)?["devices"] as JsonArray)?.OfType<JsonObject>().Where(d => d["id"] is not null && d["is_restricted"]?.GetValue<bool>() != true).ToList() ?? new();
+                var pick = devices.FirstOrDefault(d => d["is_active"]?.GetValue<bool>() == true)
+                           ?? devices.FirstOrDefault(d => string.Equals(d["name"]?.ToString(), Environment.MachineName, StringComparison.OrdinalIgnoreCase))
+                           ?? devices.FirstOrDefault(d => d["type"]?.ToString() == "Computer")
+                           ?? devices.FirstOrDefault();
+                if (pick is not null) return (pick["id"]!.ToString(), pick["name"]?.ToString() ?? "Spotify");
+            }
+            if (attempt == 0) shell?.Open("spotify:"); // start the desktop app, then wait for it to come online
+            await Task.Delay(SpotifyDeviceWait, ct);
+        }
+        return null;
+    }
+
+    /// <summary>Pause between checks while the Spotify app starts (tests shorten it).</summary>
+    public static TimeSpan SpotifyDeviceWait { get; set; } = TimeSpan.FromSeconds(1);
+
+    private static string ErrorMessage(string body)
+    {
+        try { return JsonNode.Parse(body)?["error"]?["message"]?.ToString() ?? body; } catch (System.Text.Json.JsonException) { return body; }
+    }
+
+    public static string PlayError(int status, string body)
+    {
+        var reason = "";
+        try { reason = JsonNode.Parse(body)?["error"]?["reason"]?.ToString() ?? ""; } catch (System.Text.Json.JsonException) { }
+        return (status, reason) switch
+        {
+            (403, "PREMIUM_REQUIRED") or (403, _) when body.Contains("premium", StringComparison.OrdinalIgnoreCase) =>
+                "Spotify allows starting music from other apps only with a Premium account",
+            (404, _) => "Spotify has no active device: open Spotify on the PC and retry",
+            (403, _) => "Spotify refused the command: " + ErrorMessage(body) + " (in development mode the account must be Premium and listed in the app's User Management)",
+            (429, _) => "Too many requests to Spotify, retry in a moment",
+            _ => $"Spotify error {status}: {ErrorMessage(body)}",
+        };
     }
 }
