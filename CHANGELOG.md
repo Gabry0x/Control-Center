@@ -15,6 +15,15 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
     caratteri, le più vecchie solo come domanda e risposta finale, al massimo 6 scambi. Prima i risultati (anche le
     pagine web lette, fino a 14.000 caratteri) venivano rimandati per diverse richieste successive.
 
+### Added
+- Memoria a lungo termine di Aurora: salva da sola gli appunti utili e duraturi (persone, date, progetti, decisioni,
+  ciò che le chiedi di ricordare) come file Markdown leggibili, uno per appunto, e li cerca per parole chiave (senza
+  modelli pesanti: la RAM dell'agente non cambia). A ogni richiesta manda al modello solo i 3 appunti pertinenti,
+  accorciati, e può cercarne altri con `search_notes`. Gli appunti si possono leggere e modificare a mano.
+- La cartella della memoria si sceglie nelle impostazioni di Aurora: per averla anche su Google Drive basta una
+  cartella di Google Drive per desktop (es. `G:\Il mio Drive\Aurora`) o di OneDrive, sincronizzata dal loro
+  programma, senza login né chiavi. Vuota = `jarvis\notes` nella cartella dati dell'agente.
+
 ## [2.8.7] - 2026-12-14
 ### Changed
 - Ricerche web più approfondite. Prima "cerca …" leggeva solo i titoli dei primi risultati. Ora Aurora usa il nuovo

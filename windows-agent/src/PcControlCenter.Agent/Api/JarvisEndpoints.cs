@@ -12,7 +12,8 @@ public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, strin
     string? Provider = null, string? ReasoningEffort = null,
     string? FastModel = null, bool? LocalIntents = null, bool? SmartToolSelection = null, bool? DisableThinking = null,
     bool? OpenAiBackup = null, string? OpenAiModel = null, string? OpenAiKey = null, bool ClearOpenAiKey = false,
-    string? BackupProvider = null, string? FreeLlmApiUrl = null, string? FreeLlmApiModel = null, string? FreeLlmApiKey = null, bool ClearFreeLlmApiKey = false);
+    string? BackupProvider = null, string? FreeLlmApiUrl = null, string? FreeLlmApiModel = null, string? FreeLlmApiKey = null, bool ClearFreeLlmApiKey = false,
+    string? NotesFolder = null);
 
 /// <summary>
 /// /api/v1/jarvis — the phone talks to JARVIS (text; speech is recognized and spoken on the phone, so the agent loads
@@ -48,6 +49,13 @@ public static class JarvisEndpoints
         j.MapPost("/clear", (JarvisAssistant jarvis) => { jarvis.ClearConversation(); return Results.Ok(new { cleared = true }); });
 
         j.MapDelete("/memory", (JarvisMemory memory) => { memory.Clear(); return Results.Ok(new { cleared = true }); });
+        // The memory notes: titles and dates only (the text stays on the PC; the user reads it in the folder).
+        j.MapGet("/notes", (JarvisAssistant jarvis) => Results.Ok(new
+        {
+            folder = jarvis.Notes?.Folder,
+            count = jarvis.Notes?.Count ?? 0,
+            recent = jarvis.Notes?.All().Take(20).Select(n => new { title = n.Title, updated = n.Updated }) ?? Enumerable.Empty<object>(),
+        }));
 
         j.MapPost("/confirm/{id}", (string id, JarvisConfirmRequest req, JarvisConfirmations confirm) =>
             confirm.Answer(id, req.Approve) ? Results.Ok(new { id, approved = req.Approve }) : Results.NotFound(new { error = "This request has expired or was already answered" }));
@@ -80,7 +88,24 @@ public static class JarvisEndpoints
                 BackupProvider = req.BackupProvider is "openai" or "freellmapi" ? req.BackupProvider : o.BackupProvider,
                 FreeLlmApiUrl = req.FreeLlmApiUrl?.Trim() is { Length: > 0 } fu ? fu : o.FreeLlmApiUrl,
                 FreeLlmApiModel = req.FreeLlmApiModel?.Trim() is { Length: > 0 } fmm ? fmm[..Math.Min(fmm.Length, 120)] : o.FreeLlmApiModel,
+                NotesFolder = req.NotesFolder is { } nf ? nf.Trim().Trim('"') : o.NotesFolder,
             };
+            if (next.NotesFolder.Length > 0)
+            {
+                // A full path on this PC that can be created and written (e.g. a Google Drive / OneDrive folder).
+                if (!Path.IsPathFullyQualified(next.NotesFolder) || next.NotesFolder.Length > 260)
+                    return Results.BadRequest(new { error = "Cartella della memoria: scrivi il percorso completo sul PC, per esempio G:\\Il mio Drive\\Aurora" });
+                try
+                {
+                    Directory.CreateDirectory(next.NotesFolder);
+                    var probe = Path.Combine(next.NotesFolder, ".aurora-write-test");
+                    File.WriteAllText(probe, "ok"); File.Delete(probe);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+                {
+                    return Results.BadRequest(new { error = "Non riesco a scrivere nella cartella della memoria: " + e.Message });
+                }
+            }
             if (!Uri.TryCreate(next.FreeLlmApiUrl, UriKind.Absolute, out var freeUrl) || freeUrl.Scheme is not ("http" or "https"))
                 return Results.BadRequest(new { error = "freeLlmApiUrl must be an http(s) URL, e.g. http://127.0.0.1:31415/v1" });
             if (!Uri.TryCreate(next.BaseUrl, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https"))

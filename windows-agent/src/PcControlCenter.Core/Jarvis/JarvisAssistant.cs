@@ -89,6 +89,10 @@ public sealed class JarvisAssistant
     public bool SmartToolSelection { get; set; } = true;
     /// <summary>Per-tool execution timeout.</summary>
     public TimeSpan ToolTimeout { get; set; } = TimeSpan.FromSeconds(25);
+    /// <summary>Long-term memory (notes in a folder, possibly synchronised with a cloud drive); null = none.</summary>
+    public AuroraNotes? Notes { get; init; }
+    /// <summary>Notes added to the prompt for a request: the few that match it, short.</summary>
+    public const int AutoNotes = 3;
     /// <summary>Model used for short requests that need the AI (e.g. "auto:fast"); null = always the configured model.</summary>
     public Func<string?>? FastModel { get; set; }
 
@@ -432,14 +436,15 @@ public sealed class JarvisAssistant
         List<string> recentTools;
         lock (_lock) recentTools = _recentTools.ToList();
         var selected = SmartToolSelection ? ToolSelector.Select(all, userText, recentTools) : all;
-        var tools = BuildTools(selected, out var byName);
-        var allNames = all.Select(t => t.Name).Concat(new[] { RememberTool, ForgetTool }).ToList();
+        var tools = BuildTools(selected, userText, out var byName);
+        var allNames = all.Select(t => t.Name).Concat(new[] { RememberTool, ForgetTool, SaveNoteTool, SearchNotesTool, DeleteNoteTool }).ToList();
+        var recalled = Notes?.Search(userText, AutoNotes, minScore: 1.0, excerptChars: 300) ?? Array.Empty<NoteHit>();
 
         List<JsonObject> messages;
         lock (_lock)
         {
             _history.Add(new JsonObject { ["role"] = "user", ["content"] = contextNote + userText });
-            messages = new List<JsonObject> { new() { ["role"] = "system", ["content"] = SystemPrompt(byName.Keys) } };
+            messages = new List<JsonObject> { new() { ["role"] = "system", ["content"] = SystemPrompt(byName.Keys, recalled) } };
             messages.AddRange(CompactHistory());
         }
 
@@ -521,8 +526,11 @@ public sealed class JarvisAssistant
 
     private const string RememberTool = "remember_preference";
     private const string ForgetTool = "forget_preference";
+    private const string SaveNoteTool = "save_note";
+    private const string SearchNotesTool = "search_notes";
+    private const string DeleteNoteTool = "delete_note";
 
-    private JsonArray BuildTools(IEnumerable<AiToolDefinition> defs, out Dictionary<string, AiToolDefinition?> byName)
+    private JsonArray BuildTools(IEnumerable<AiToolDefinition> defs, string userText, out Dictionary<string, AiToolDefinition?> byName)
     {
         byName = new Dictionary<string, AiToolDefinition?>(StringComparer.Ordinal);
         var tools = new JsonArray();
@@ -537,6 +545,20 @@ public sealed class JarvisAssistant
             Schema(("key", "short name of the preference"), ("value", "what to remember"))));
         if (_memory.All().Count > 0)
             tools.Add(Tool(ForgetTool, "Deletes a saved preference by key.", Schema(("key", "name of the preference"))));
+        if (Notes is not null)
+        {
+            byName[SaveNoteTool] = null; byName[SearchNotesTool] = null;
+            tools.Add(Tool(SaveNoteTool, "Saves a note in your long-term memory (a file the user can read): facts worth keeping about the user, " +
+                "people, dates, projects, decisions, or anything the user asks you to remember. Same title = the note is updated (rewrite it whole).",
+                Schema(("title", "short, specific title, e.g. 'Compleanno di Marco'"), ("text", "the facts, concise"))));
+            tools.Add(Tool(SearchNotesTool, "Searches your long-term memory notes by keywords. Use it before saying you don't know something about the user.",
+                Schema(("query", "keywords"))));
+            if (Regex.IsMatch(IntentRouter.Norm(userText), @"dimentic|scord|cancell|elimin|togli|rimuov"))
+            {
+                byName[DeleteNoteTool] = null;
+                tools.Add(Tool(DeleteNoteTool, "Deletes a memory note by its exact title.", Schema(("title", "title of the note"))));
+            }
+        }
         return tools;
     }
 
@@ -545,6 +567,33 @@ public sealed class JarvisAssistant
         ["type"] = "function",
         ["function"] = new JsonObject { ["name"] = name, ["description"] = description, ["parameters"] = schema.DeepClone() },
     };
+
+    private (string Result, string Status) NoteTool(string name, JsonObject args)
+    {
+        if (Notes is null) return (ToolResult("failed", "Memory notes are not available", null), "failed");
+        string Arg(string k) => args[k]?.ToString()?.Trim() ?? "";
+        try
+        {
+            switch (name)
+            {
+                case SaveNoteTool:
+                    if (Arg("title").Length == 0 || Arg("text").Length == 0) return (ToolResult("invalid", "title and text are required", null), "invalid");
+                    var saved = Notes.Save(Arg("title"), Arg("text"));
+                    return (ToolResult("succeeded", $"Saved the note '{saved.Title}'", null), "succeeded");
+                case SearchNotesTool:
+                    var hits = Notes.Search(Arg("query"), 5);
+                    var data = new JsonArray(hits.Select(h => (JsonNode)new JsonObject { ["title"] = h.Note.Title, ["updated"] = h.Note.Updated.ToString("yyyy-MM-dd"), ["text"] = h.Excerpt }).ToArray());
+                    return (ToolResult("succeeded", hits.Count == 0 ? "No note matches" : $"{hits.Count} note(s) found", data), "succeeded");
+                default:
+                    var deleted = Notes.Delete(Arg("title"));
+                    return (ToolResult(deleted ? "succeeded" : "failed", deleted ? $"Deleted the note '{Arg("title")}'" : $"No note titled '{Arg("title")}'", null), deleted ? "succeeded" : "failed");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return (ToolResult("failed", "The memory folder is not usable: " + e.Message, null), "failed");
+        }
+    }
 
     private static JsonObject Schema(params (string Name, string Description)[] props)
     {
@@ -585,6 +634,7 @@ public sealed class JarvisAssistant
             def = known;
         }
 
+        if (def is null && call.Name is SaveNoteTool or SearchNotesTool or DeleteNoteTool) return NoteTool(call.Name, args);
         if (def is null) // memory tools
         {
             var key = args["key"]?.ToString()?.Trim() ?? "";
@@ -672,7 +722,7 @@ public sealed class JarvisAssistant
     /// The system prompt. Guidance for a group of tools is included only when those tools are offered for this request:
     /// the prompt is sent with every call, so every line costs tokens many times over.
     /// </summary>
-    private string SystemPrompt(ICollection<string> offered)
+    private string SystemPrompt(ICollection<string> offered, IReadOnlyList<NoteHit> recalled)
     {
         var now = _time.GetLocalNow();
         var prefs = _memory.All();
@@ -698,6 +748,11 @@ public sealed class JarvisAssistant
                   una playlist: type playlist e poche parole chiave ("chill relax", "workout"). Poi di' in breve cosa sta suonando.
                 """.TrimEnd());
         if (Has("list_smart_devices")) guide.AppendLine("- Casa smart: list_smart_devices per i nomi, poi gli strumenti set_* / press_remote_button.");
+        if (Has(SaveNoteTool))
+            guide.AppendLine("- Memoria: save_note per conservare in breve fatti utili e duraturi (persone, date, progetti, decisioni, ciò che ti chiede di ricordare), " +
+                             "senza dirlo ogni volta; search_notes per cercare nei tuoi appunti prima di dire che non sai.");
+        if (recalled.Count > 0)
+            memory += "\nDai tuoi appunti (usali solo se c'entrano):\n" + string.Join("\n", recalled.Select(h => $"- {h.Note.Title}: {h.Excerpt.Replace('\n', ' ')}"));
         return $"""
             Sei Aurora, l'assistente personale dell'utente sul PC Windows "{_pcName()}". Parli di te al femminile. Ora: {now.ToString("dddd d MMMM yyyy, HH:mm", it)}.
             Intelligente, sicura ma mai arrogante, cordiale, con una leggera ironia solo quando ci sta; varia le frasi, niente formule fisse.
