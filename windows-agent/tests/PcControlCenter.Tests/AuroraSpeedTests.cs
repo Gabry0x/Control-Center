@@ -15,6 +15,9 @@ public class AuroraSpeedTests
     [InlineData("Aurora, ci sei?")]
     [InlineData("Aurora, svegliati")]
     [InlineData("tutto bene?")]
+    [InlineData("come va Aurora?")]
+    [InlineData("Aurora come va")]
+    [InlineData("ciao, come va?")]
     public async Task Greetings_and_small_talk_are_answered_on_the_pc(string text)
     {
         var llm = new ScriptedLlm();
@@ -70,6 +73,51 @@ public class AuroraSpeedTests
         bodies.Clear();
         await jarvis.AskAsync("pensa bene: conviene un ESP32 o un Raspberry per la stazione meteo?");
         Assert.Equal("high", bodies[0]["reasoning_effort"]!.GetValue<string>());          // …hard ones reason more
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_generic_400_while_reasoning_is_sent_is_retried_without_it(bool stream)
+    {
+        // Gemini answers "Request contains an invalid argument." (no hint about thinking) when a model
+        // does not accept the reasoning_effort it was sent.
+        var bodies = new List<JsonNode>();
+        var client = new OpenAiCompatibleClient(() => LlmSettings.Default with { ApiKey = "AIza-test", FallbackModels = Array.Empty<string>() }, new Handler(req =>
+        {
+            var body = JsonNode.Parse(req.Content!.ReadAsStringAsync().GetAwaiter().GetResult())!;
+            bodies.Add(body);
+            if (body["reasoning_effort"] is not null)
+                return Json(HttpStatusCode.BadRequest, """[{"error":{"code":400,"message":"Request contains an invalid argument.","status":"INVALID_ARGUMENT"}}]""");
+            return body["stream"]?.GetValue<bool>() == true
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
+                    "data: {\"model\":\"m\",\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"Tutto bene, grazie!\"}}]}\n\ndata: [DONE]\n\n",
+                    Encoding.UTF8, "text/event-stream") }
+                : Json(HttpStatusCode.OK, """{"model":"m","choices":[{"message":{"role":"assistant","content":"Tutto bene, grazie!"}}]}""");
+        }));
+        ILlmClient llm = stream ? client : new NonStreaming(client);
+        var jarvis = new JarvisAssistant(new TestHost().Engine, llm, new JarvisMemory(), new AutoConfirm(true), () => "PC")
+            { TierModel = t => t == AiTier.Quick ? ("gemini-flash-lite-latest", "none") : t == AiTier.Deep ? ("gemini-flash-latest", "medium") : null };
+
+        Assert.Equal("Tutto bene, grazie!", await jarvis.AskAsync("raccontami una barzelletta"));
+        Assert.All(bodies, b => Assert.Equal("gemini-flash-lite-latest", b["model"]!.GetValue<string>()));
+        Assert.Null(bodies[^1]["reasoning_effort"]);                                       // last try: no reasoning at all
+
+        bodies.Clear();
+        Assert.Equal("Tutto bene, grazie!", await jarvis.AskAsync("pensa bene: conviene un ESP32 o un Raspberry?"));
+        Assert.Null(bodies[^1]["reasoning_effort"]);
+        Assert.Equal("gemini-flash-latest", bodies[^1]["model"]!.GetValue<string>());
+
+        bodies.Clear();
+        await jarvis.AskAsync("pensa bene: e per una serra?");
+        Assert.Single(bodies);                                                             // the refusal is remembered
+    }
+
+    private sealed class NonStreaming(OpenAiCompatibleClient inner) : ILlmClient, ILlmModelScope
+    {
+        public Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct) => inner.CompleteAsync(messages, tools, ct);
+        public IDisposable Use(string model) => inner.Use(model);
+        public IDisposable Use(string model, string? effort) => inner.Use(model, effort);
     }
 
     [Theory]

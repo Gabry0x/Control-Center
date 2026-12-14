@@ -13,6 +13,13 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   modello per le richieste difficili scelti nelle Impostazioni di Aurora (sezione "Modello in base alla richiesta"), con il
   livello di ragionamento. Vuoti = il modello principale ("auto" per FreeLLMAPI). Su Gemini restano i valori automatici.
 
+### Fixed
+- "Il motore AI non risponde: AI request failed (400) … Request contains an invalid argument": Gemini rifiuta con un 400
+  generico il livello di ragionamento (`reasoning_effort`) che un modello non supporta. Ora ogni 400 ricevuto mentre era
+  stato inviato un livello di ragionamento fa ritentare lo stesso modello con il livello configurato e poi senza
+  ragionamento (fino a 2 tentativi in più, prima del modello di riserva); il rifiuto viene ricordato e non si ripete.
+  Il messaggio d'errore ora indica anche il modello che ha risposto.
+
 ## [2.9.2] - 2026-12-14
 ### Changed
 - Aurora sceglie il modello in base alla richiesta (Gemini), senza chiamate in più: le decide il PC con regole locali.
