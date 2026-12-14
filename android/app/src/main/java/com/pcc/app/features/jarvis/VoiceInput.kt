@@ -44,7 +44,7 @@ class VoiceInput(context: Context) {
      * Listens for one utterance. [onPartial] gets the text while the user speaks (request mode only); [onDone] gets the
      * recognizer's alternatives, best first, or the error code (a SpeechRecognizer.ERROR_* value).
      */
-    fun listen(wake: Boolean, onPartial: (String) -> Unit, onDone: (results: List<String>, error: Int?) -> Unit) {
+    fun listen(wake: Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit = {}, onDone: (results: List<String>, error: Int?) -> Unit) {
         cancel()
         val onDevice = wake && !onDeviceUnavailable && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(app)
         val r = recognizer?.takeIf { recognizerOnDevice == onDevice } ?: run {
@@ -69,7 +69,8 @@ class VoiceInput(context: Context) {
             }
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            // The recognizer's own measure of the user's voice (about -2..10 dB): drives the hologram while listening.
+            override fun onRmsChanged(rmsdB: Float) { if (id == session && !wake) onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onEvent(eventType: Int, params: Bundle?) {}

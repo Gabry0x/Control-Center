@@ -4,6 +4,18 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.8.5] - 2026-12-14
+### Added
+- Aurora olografica: nuova schermata dell'assistente con un ologramma centrale viola/ciano (nucleo luminoso,
+  anelli concentrici, particelle, onde di energia, linee digitali) che cambia con lo stato: riposo, attivazione,
+  ascolto, elaborazione, risposta. L'ologramma reagisce al volume reale: della tua voce mentre ascolta (livello del
+  riconoscimento vocale) e della voce di Aurora mentre parla (analisi dell'audio della sintesi vocale; se il
+  telefono non lo permette, impulsi a ogni parola).
+- Il testo detto da Aurora compare sotto l'ologramma man mano che lo pronuncia, con la parola corrente evidenziata,
+  scorrimento automatico, e resta visibile qualche secondo dopo la fine.
+- Tocca l'ologramma per interrompere Aurora e parlarle subito. La cronologia della conversazione è in un pannello
+  a parte (icona in alto).
+
 ## [2.8.4] - 2026-12-14
 ### Fixed
 - La riserva (FreeLLMAPI o OpenAI) ora interviene anche quando Gemini è sovraccarico o non risponde (503 "high demand",

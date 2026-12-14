@@ -11,6 +11,20 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.unit.sp
+import com.pcc.app.ui.components.AuroraHologram
+import com.pcc.app.ui.components.AuroraMode
+import com.pcc.app.ui.components.AuroraSpokenText
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,7 +85,6 @@ import com.pcc.app.LocalContainer
 import com.pcc.app.LocalSnackbar
 import com.pcc.app.net.ConnectionState
 import com.pcc.app.ui.components.GlassCard
-import com.pcc.app.ui.components.StatusPill
 import com.pcc.app.ui.theme.Tokens
 import com.pcc.core.jarvis.JarvisLine
 import com.pcc.core.jarvis.JarvisPhase
@@ -79,12 +92,18 @@ import com.pcc.core.jarvis.JarvisReducer
 import kotlinx.coroutines.launch
 
 /**
- * Aurora: the assistant running on the PC, powered by Gemini. The orb shows its state live (standby, listening,
+ * Aurora: the assistant running on the PC, powered by Gemini. The screen is centred on her hologram
+ * ([AuroraHologram]), driven by the real voice system: the phone's recognizer (listening, with the user's voice level),
+ * the phone's TTS (speaking, with the level of her voice and the words as they are pronounced) and the PC's state
+ * (thinking, executing). Tapping her while she talks interrupts her and listens. The conversation is in a sheet.
+ *
+ * Previously: The orb shows its state live (standby, listening,
  * thinking, executing, speaking, error); below are the action in progress and the conversation. The mic button listens
  * for a request with the phone's speech recognizer, the ear button turns "Aurora, svegliati" on or off (on by default,
  * also in the background through AuroraListenService),
  * and the answers can be read aloud by the phone. No audio is processed on the PC.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun JarvisScreen(onBack: () -> Unit) {
     val c = LocalContainer.current
@@ -103,13 +122,6 @@ fun JarvisScreen(onBack: () -> Unit) {
     val connected = connection == ConnectionState.CONNECTED
     LaunchedEffect(connected) { if (connected) c.jarvis.refresh() }
     LaunchedEffect(Unit) { c.jarvis.notices.collect { snackbar.showSnackbar(it) } }
-    // While the phone listens or talks, the orb shows it (the PC only knows about thinking and executing).
-    val phase = when {
-        ears == JarvisController.Ears.REQUEST -> JarvisPhase.LISTENING
-        speaking && (ui.phase == JarvisPhase.STANDBY || ui.phase == JarvisPhase.SPEAKING) -> JarvisPhase.SPEAKING
-        else -> ui.phase
-    }
-
     fun send(spoken: String? = null) {
         val text = (spoken ?: input).trim()
         if (text.isEmpty() || sending) return
@@ -158,11 +170,34 @@ fun JarvisScreen(onBack: () -> Unit) {
         }
     }
 
+    // Hologram state from the real system: phone listening/speaking, PC thinking/executing, wake moment.
+    val awakenedAt by c.jarvis.awakenedAt.collectAsStateWithLifecycle()
+    var awakening by remember { mutableStateOf(false) }
+    LaunchedEffect(awakenedAt) {
+        if (awakenedAt > 0 && System.currentTimeMillis() - awakenedAt < 1500) { awakening = true; delay(1100); awakening = false }
+    }
+    val listening = ears == JarvisController.Ears.REQUEST
+    val mode = when {
+        ui.phase == JarvisPhase.ERROR && !listening && !speaking -> AuroraMode.ERROR
+        awakening -> AuroraMode.AWAKENING
+        listening -> AuroraMode.LISTENING
+        speaking -> AuroraMode.SPEAKING
+        sending || ui.phase == JarvisPhase.THINKING || ui.phase == JarvisPhase.EXECUTING -> AuroraMode.THINKING
+        else -> AuroraMode.STANDBY
+    }
+    val currentMode by rememberUpdatedState(mode)
+    val level: () -> Float = remember {
+        { when (currentMode) { AuroraMode.LISTENING -> c.jarvis.micLevel.value; AuroraMode.SPEAKING -> c.jarvis.voice.level.value; else -> 0f } }
+    }
+    val speech by c.jarvis.voice.speech.collectAsStateWithLifecycle()
+    var historyOpen by rememberSaveable { mutableStateOf(false) }
+
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF05030B), Color(0xFF0A0614), Color(0xFF020205))))) {
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Indietro") }
             Column(Modifier.weight(1f)) {
-                Text("Aurora", style = MaterialTheme.typography.titleLarge)
+                Text("AURORA", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 4.sp), color = Tokens.violetLight)
                 Text(if (!connected) "PC non connesso" else ui.model?.let { "Sul tuo PC · $it" } ?: "Sul tuo PC",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -173,57 +208,57 @@ fun JarvisScreen(onBack: () -> Unit) {
             IconButton(onClick = { c.jarvis.voice.setSpeakReplies(!speak) }) {
                 Icon(if (speak) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, if (speak) "Non leggere le risposte" else "Leggi le risposte ad alta voce")
             }
-            IconButton(onClick = { act { c.jarvis.clear() } }, enabled = connected) { Icon(Icons.Rounded.DeleteSweep, "Cancella la conversazione") }
+            IconButton(onClick = { historyOpen = true }) { Icon(Icons.Rounded.History, "Conversazione") }
             IconButton(onClick = { settingsOpen = true }, enabled = connected) { Icon(Icons.Rounded.Settings, "Impostazioni Aurora") }
         }
 
-        val list = rememberLazyListState()
-        LaunchedEffect(ui.lines.size) { if (ui.lines.isNotEmpty()) list.animateScrollToItem((list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) }
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Tokens.pad, vertical = 8.dp)) {
-            item(key = "orb") {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    JarvisOrb(phase)
-                    Spacer(Modifier.height(8.dp))
-                    StatusPill(phase.label(), phase.color())
-                    val earsHint = when {
-                        ears == JarvisController.Ears.REQUEST -> heard ?: "Parla pure"
-                        ears == JarvisController.Ears.WAKE -> "Di' \"Aurora, svegliati\""
-                        else -> null
-                    }
-                    AnimatedVisibility(earsHint != null, enter = fadeIn(), exit = fadeOut()) {
-                        Text(earsHint ?: "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, start = 16.dp, end = 16.dp))
-                    }
+        // Center stage: the hologram, its state, and what Aurora says (or what she hears) right under it.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val wide = maxWidth > maxHeight * 1.15f
+            val holoSize = if (wide) minOf(maxHeight * 0.92f, maxWidth * 0.48f) else minOf(maxWidth * 0.92f, maxHeight * 0.56f)
+            val hologram = @Composable {
+                AuroraHologram(mode, level, Modifier.size(holoSize).clickable(
+                    interactionSource = remember { MutableInteractionSource() }, indication = null,
+                ) { if (speaking || mode == AuroraMode.STANDBY) mic() })
+            }
+            val panel = @Composable { m: Modifier ->
+                Column(m, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(mode.label().uppercase(), style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 3.sp), color = mode.tint())
                     AnimatedVisibility(ui.action != null && ui.phase == JarvisPhase.EXECUTING, enter = fadeIn(), exit = fadeOut()) {
-                        Text(ui.action?.let { JarvisReducer.describe(it.tool) } ?: "", style = MaterialTheme.typography.labelLarge, color = Tokens.cyan, modifier = Modifier.padding(top = 6.dp))
+                        Text(ui.action?.let { JarvisReducer.describe(it.tool) } ?: "", style = MaterialTheme.typography.labelLarge, color = Tokens.cyan, modifier = Modifier.padding(top = 4.dp))
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(10.dp))
+                    when {
+                        !connected -> Notice("Collegati al PC per parlare con Aurora.")
+                        ui.error != null && !listening && !speaking -> Notice(ui.error!!, action = "Impostazioni") { settingsOpen = true }
+                        ui.loaded && !ui.configured -> Notice("Inserisci la chiave API gratuita di Google AI Studio (aistudio.google.com/apikey) per usare Gemini.", action = "Imposta") { settingsOpen = true }
+                    }
+                    when {
+                        listening -> Text(heard ?: "Parla pure…", style = MaterialTheme.typography.titleMedium, color = Tokens.cyanLight.copy(alpha = if (heard == null) 0.6f else 1f),
+                            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp))
+                        speech != null -> AuroraSpokenText(speech, Modifier.fillMaxWidth().weight(1f, fill = false).padding(horizontal = 12.dp))
+                        connected -> Text((if (wakeWord) "Di' \"Aurora, svegliati\", tocca Aurora o scrivi qui sotto." else "Tocca Aurora o scrivi qui sotto. Accendi l'orecchio in alto per svegliarla con \"Aurora, svegliati\".") +
+                            "\nEsempio: \"Apri Chrome e cerca i migliori oscilloscopi USB\".",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
+                    }
+                    if (speaking) Text("Tocca Aurora per interromperla", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.padding(top = 6.dp))
                 }
             }
-            if (!connected) item(key = "offline") { Notice("Collegati al PC per parlare con Aurora.") }
-            else if (ui.error != null) item(key = "error") {
-                Notice(ui.error!!, action = "Impostazioni") { settingsOpen = true }
+            if (wide) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { hologram() }
+                panel(Modifier.weight(1f).fillMaxHeight().padding(vertical = 24.dp, horizontal = 8.dp))
+            } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                hologram()
+                panel(Modifier.fillMaxWidth().weight(1f).padding(horizontal = Tokens.pad))
             }
-            else if (ui.loaded && !ui.configured) item(key = "setup") {
-                Notice("Inserisci la chiave API gratuita di Google AI Studio (aistudio.google.com/apikey) per usare Gemini.", action = "Imposta") { settingsOpen = true }
-            }
-            if (ui.lines.isEmpty() && connected) item(key = "hint") {
-                Text((if (wakeWord) "Di' \"Aurora, svegliati\", premi il microfono o scrivi qui sotto." else "Premi il microfono o scrivi qui sotto. Riaccendi l'orecchio in alto per svegliare Aurora con \"Aurora, svegliati\", anche ad app chiusa.") +
-                    "\nEsempio: \"Apri Chrome e cerca i migliori oscilloscopi USB\" oppure \"Accendi la luce della scrivania\".",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
-            }
-            items(ui.lines.withIndex().toList(), key = { "line-${it.index}" }) { (_, line) -> Bubble(line) }
-            item(key = "end") { Spacer(Modifier.height(8.dp)) }
         }
 
-        // Controls: mic (dictation on the phone), stop, and a text field for typed requests.
+        // Controls: mic (listening on the phone) or stop, and a text field for typed requests.
         Row(Modifier.fillMaxWidth().padding(Tokens.pad), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text("Scrivi ad Aurora…") }, singleLine = true, enabled = connected,
                 shape = RoundedCornerShape(Tokens.radiusM),
                 trailingIcon = { IconButton(onClick = { send() }, enabled = input.isNotBlank() && !sending) { Icon(Icons.AutoMirrored.Rounded.Send, "Invia") } })
             val busy = (ui.phase != JarvisPhase.STANDBY && ui.phase != JarvisPhase.ERROR) || speaking
-            val listening = ears == JarvisController.Ears.REQUEST
             if (busy && !listening) FilledIconButton(onClick = { act { c.jarvis.stop() } }, modifier = Modifier.size(56.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = Tokens.danger, contentColor = Color.White)) { Icon(Icons.Rounded.Stop, "Ferma Aurora") }
             else FilledIconButton(onClick = { mic() }, enabled = connected && !sending, modifier = Modifier.size(56.dp),
@@ -231,6 +266,21 @@ fun JarvisScreen(onBack: () -> Unit) {
                 Icon(if (connected && !listening) Icons.Rounded.Mic else Icons.Rounded.MicOff, if (listening) "Smetti di ascoltare" else "Parla con Aurora")
             }
         }
+    }
+    }
+    if (historyOpen) ModalBottomSheet(onDismissRequest = { historyOpen = false }) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.pad), verticalAlignment = Alignment.CenterVertically) {
+            Text("Conversazione", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            TextButton(onClick = { act { c.jarvis.clear() } }, enabled = connected) { Icon(Icons.Rounded.DeleteSweep, null); Spacer(Modifier.width(6.dp)); Text("Cancella") }
+        }
+        val list = rememberLazyListState()
+        LaunchedEffect(ui.lines.size) { if (ui.lines.isNotEmpty()) list.scrollToItem(ui.lines.size - 1) }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), state = list,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Tokens.pad, vertical = 8.dp)) {
+            if (ui.lines.isEmpty()) item { Text("Ancora nessun messaggio.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
+            items(ui.lines.withIndex().toList(), key = { "line-${it.index}" }) { (_, line) -> Bubble(line) }
+        }
+        Spacer(Modifier.height(24.dp))
     }
     if (settingsOpen) JarvisSettingsSheet(onDismiss = { settingsOpen = false })
 }
@@ -260,4 +310,19 @@ private fun Notice(text: String, action: String? = null, onAction: () -> Unit = 
             if (action != null) TextButton(onClick = onAction) { Text(action) }
         }
     }
+}
+
+private fun AuroraMode.label(): String = when (this) {
+    AuroraMode.STANDBY -> "In attesa"
+    AuroraMode.AWAKENING -> "Mi sto attivando"
+    AuroraMode.LISTENING -> "Ti ascolto"
+    AuroraMode.THINKING -> "Sto elaborando"
+    AuroraMode.SPEAKING -> "Sto parlando"
+    AuroraMode.ERROR -> "Si è verificato un problema"
+}
+
+private fun AuroraMode.tint(): Color = when (this) {
+    AuroraMode.LISTENING, AuroraMode.AWAKENING -> Tokens.cyanLight
+    AuroraMode.ERROR -> Tokens.danger
+    else -> Tokens.violetLight
 }
