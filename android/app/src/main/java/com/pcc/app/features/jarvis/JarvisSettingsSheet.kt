@@ -89,6 +89,8 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
     var freeModel by remember { mutableStateOf("") }
     var freeKey by remember { mutableStateOf("") }
     var hasFreeKey by remember { mutableStateOf(false) }
+    var notesFolder by remember { mutableStateOf("") }
+    var notesInUse by remember { mutableStateOf("") }
 
     fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
     fun JsonObject.b(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull
@@ -107,6 +109,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             openAiBackup = o.b("openAiBackup") != false; openAiModel = o.s("openAiModel").orEmpty(); hasOpenAiKey = o.b("hasOpenAiKey") == true
             backupProvider = o.s("backupProvider") ?: "freellmapi"; freeUrl = o.s("freeLlmApiUrl").orEmpty(); freeModel = o.s("freeLlmApiModel").orEmpty()
             hasFreeKey = o.b("hasFreeLlmApiKey") == true
+            notesFolder = o.s("notesFolder").orEmpty(); notesInUse = o.s("notesFolderInUse").orEmpty()
         }.onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Impostazioni non disponibili")); onDismiss() }
     }
 
@@ -205,6 +208,15 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             SpotifySection()
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
+            Text("Memoria", style = MaterialTheme.typography.titleMedium)
+            Text("Aurora salva gli appunti importanti come file di testo in una cartella del PC e, a ogni richiesta, manda al modello " +
+                "solo quelli pertinenti. Per averli anche su Google Drive usa una cartella di Google Drive per desktop " +
+                "(per esempio G:\\Il mio Drive\\Aurora) o di OneDrive: la sincronizzazione la fa il loro programma." +
+                (if (notesInUse.isNotBlank()) "\nIn uso: $notesInUse" else ""),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(notesFolder, { notesFolder = it }, label = { Text("Cartella della memoria sul PC (vuoto = predefinita)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
             Text("Comportamento", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(fastModel, { fastModel = it.trim() }, label = { Text("Modello veloce per richieste brevi (vuoto = no)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Toggle("Comandi comuni senza AI", "Apri app, ricerche, volume, messaggi: eseguiti subito, senza consumare richieste del piano gratuito", localIntents) { localIntents = it }
@@ -225,6 +237,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                         put("backupProvider", backupProvider)
                         if (freeUrl.isNotBlank()) put("freeLlmApiUrl", freeUrl); if (freeModel.isNotBlank()) put("freeLlmApiModel", freeModel)
                         if (freeKey.isNotBlank()) put("freeLlmApiKey", freeKey.trim())
+                        put("notesFolder", notesFolder.trim())
                     }
                     c.jarvis.updateSettings(changes)
                         .onSuccess { apiKey = ""; openAiKey = ""; freeKey = ""; hasFreeKey = it.b("hasFreeLlmApiKey") == true; hasKey = it.b("hasApiKey") == true; hasOpenAiKey = it.b("hasOpenAiKey") == true; snackbar.showSnackbar("✓ Impostazioni di Aurora salvate"); onDismiss() }

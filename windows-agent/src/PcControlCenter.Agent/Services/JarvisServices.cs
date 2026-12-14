@@ -44,11 +44,19 @@ public sealed class JarvisOptions
     public string FreeLlmApiUrl { get; set; } = LlmSettings.FreeLlmApiBaseUrl;
     /// <summary>FreeLLMAPI model for the backup: "auto" lets its router choose.</summary>
     public string FreeLlmApiModel { get; set; } = LlmSettings.FreeLlmApiModel;
+    /// <summary>
+    /// Folder of Aurora's memory notes; empty = "jarvis\notes" in the agent's data folder. Can be a folder synchronised by
+    /// Google Drive / OneDrive for desktop (e.g. G:\Il mio Drive\Aurora).
+    /// </summary>
+    public string NotesFolder { get; set; } = "";
 }
 
 /// <summary>jarvis.json + jarvis-key.bin (DPAPI, current user). The key never leaves the PC: the phone can only set it.</summary>
 public sealed class JarvisSettingsStore(string dataDirectory)
 {
+    /// <summary>Folder of the memory notes now in use.</summary>
+    public string NotesFolder => string.IsNullOrWhiteSpace(Options.NotesFolder) ? Path.Combine(dataDirectory, "jarvis", "notes") : Options.NotesFolder.Trim();
+
     private readonly string _path = Path.Combine(dataDirectory, "jarvis.json");
     private readonly string _keyPath = Path.Combine(dataDirectory, "jarvis-key.bin");
     private readonly SecretFile _openAiKey = new(Path.Combine(dataDirectory, "jarvis-openai-key.bin"));
@@ -188,6 +196,7 @@ public sealed class JarvisSettingsStore(string dataDirectory)
             ["fastModel"] = o.FastModel, ["localIntents"] = o.LocalIntents, ["smartToolSelection"] = o.SmartToolSelection, ["disableThinking"] = o.DisableThinking,
             ["openAiBackup"] = o.OpenAiBackup, ["openAiModel"] = o.OpenAiModel, ["hasOpenAiKey"] = HasOpenAiKey,
             ["backupProvider"] = o.BackupProvider, ["freeLlmApiUrl"] = o.FreeLlmApiUrl, ["freeLlmApiModel"] = o.FreeLlmApiModel, ["hasFreeLlmApiKey"] = HasFreeLlmApiKey,
+            ["notesFolder"] = o.NotesFolder, ["notesFolderInUse"] = NotesFolder,
         };
     }
 }

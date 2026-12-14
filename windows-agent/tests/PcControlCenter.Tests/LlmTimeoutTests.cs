@@ -96,13 +96,14 @@ public class LlmTimeoutTests
     {
         var settings = LlmSettings.Default with
         {
-            ApiKey = "AIza-test", Timeout = TimeSpan.FromSeconds(60), FirstTokenTimeout = TimeSpan.FromMilliseconds(800),
+            ApiKey = "AIza-test", Timeout = TimeSpan.FromSeconds(60), FirstTokenTimeout = TimeSpan.FromSeconds(2),
             FallbackModels = Array.Empty<string>(),
         };
-        var body = string.Concat(Enumerable.Repeat(": keep-alive\n", 8)) + Sse;
+        var body = string.Concat(Enumerable.Repeat(": keep-alive\n", 10)) + Sse;
         var client = new OpenAiCompatibleClient(() => settings, new Handler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(body, TimeSpan.FromMilliseconds(150))) })));
-        // ~15 lines 150 ms apart: over 2 s in total, far more than 800 ms, but never silent that long.
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(body, TimeSpan.FromMilliseconds(250))) })));
+        // ~17 lines 250 ms apart: over 4 s in total, twice the 2 s limit, but never silent that long. The margin (8x
+        // between two lines) is wide on purpose: CI machines can delay timers by several hundred milliseconds.
         Assert.Equal("ciao", await Collect(client));
     }
 

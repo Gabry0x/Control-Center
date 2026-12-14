@@ -91,6 +91,7 @@ builder.Services.AddSingleton(sp =>
         UseLocalIntents = o.LocalIntents,
         SmartToolSelection = o.SmartToolSelection,
         FastModel = () => string.IsNullOrWhiteSpace(jarvisSettings.Options.FastModel) ? null : jarvisSettings.Options.FastModel.Trim(),
+        Notes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.NotesFolder),
     };
 });
 builder.Services.AddSingleton<HardwareHub>();

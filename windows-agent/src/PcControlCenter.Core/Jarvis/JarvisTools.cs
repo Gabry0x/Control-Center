@@ -12,19 +12,25 @@ namespace PcControlCenter.Core.Jarvis;
 /// </summary>
 public static class ToolSelector
 {
-    /// <summary>Always offered: the everyday actions.</summary>
+    /// <summary>
+    /// Always offered: the everyday actions. Kept short on purpose: every tool definition is sent with every request
+    /// (about 250–1000 characters each); the others come with the topics below or once they have been used.
+    /// </summary>
     public static readonly HashSet<string> Core = new(StringComparer.Ordinal)
     {
-        "launch_application", "manage_window", "list_windows", "close_application", "list_applications",
-        "research_web", "search_web", "search_browser", "open_url", "open_website", "open_search_result", "get_page_content",
-        "set_system_volume", "change_system_volume", "set_mute",
-        "spotify_play_music", "spotify_play_pause", "spotify_pause", "spotify_play", "spotify_next_track", "spotify_previous_track", "spotify_now_playing",
-        "whatsapp_open", "whatsapp_send_message", "whatsapp_status", "whatsapp_save_contact",
-        "get_hardware_status", "remember_preference", "forget_preference",
+        "launch_application", "manage_window", "close_application", "research_web", "open_url",
+        "set_system_volume", "change_system_volume", "spotify_play_music",
     };
 
     private static readonly (Regex Pattern, string[] Categories, string[] Tools)[] Topics =
     {
+        (Rx(@"cerca|ricerc|google|youtube|bing|sito|pagina|link|risultat|internet|web|browser|chrome|edge|firefox|\.(?:com|it|org|net)\b"), Array.Empty<string>(),
+            new[] { "search_web", "search_browser", "open_website", "open_search_result", "get_page_content" }),
+        (Rx(@"whatsapp|messagg|scrivi|manda|contatt|chat"), Array.Empty<string>(),
+            new[] { "whatsapp_open", "whatsapp_send_message", "whatsapp_status", "whatsapp_save_contact" }),
+        (Rx(@"app\b|applicazion|programm|install|finestr|aperte|aperti"), Array.Empty<string>(), new[] { "list_applications", "list_windows" }),
+        (Rx(@"muto|silenz|audio"), Array.Empty<string>(), new[] { "set_mute" }),
+        (Rx(@"stato del pc|come sta il pc|temperatur|cpu|gpu|ram|hardware|ventol|disco"), Array.Empty<string>(), new[] { "get_hardware_status" }),
         (Rx(@"spegn|riavvi|ibern|sospend|blocca|bloccare|disconnett|shutdown|restart"), new[] { "system" }, Array.Empty<string>()),
         (Rx(@"cartell|file|document|apri .*\\|desktop|download"), new[] { "files" }, Array.Empty<string>()),
         (Rx(@"process|memoria|ram|cpu|gpu|temperatur|ventol|prestazion|lento|carico"), new[] { "hardware" }, new[] { "get_running_processes", "get_pc_context", "get_system_info" }),
