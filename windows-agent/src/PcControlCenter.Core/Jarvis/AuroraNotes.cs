@@ -80,7 +80,7 @@ public sealed class AuroraNotes
 
     /// <summary>File of the user's own presentation (name, studies, interests…): sent with every request, not only when it matches.</summary>
     public const string ProfileFile = "profilo.md";
-    /// <summary>Characters of the profile sent with every request.</summary>
+    /// <summary>Most characters of the profile sent with a request (core sections + the ones the request is about).</summary>
     public const int MaxProfileChars = 1200;
 
     /// <summary>
@@ -95,6 +95,81 @@ public sealed class AuroraNotes
             return _notes.Select(n => n.Note).FirstOrDefault(IsProfile);
         }
     }
+
+    /// <summary>Profile sections always sent with it: who the user is and how they want to be answered.</summary>
+    private const string CoreSections = @"^(?:nome|come (?:vuoi che )?(?:ti |mi )?chiam\w*|chiamami|soprannome|come preferisc\w* (?:le )?rispost\w*|rispost\w*|stile|nota\b|note\b|importante)";
+    /// <summary>Characters of one profile section, so a long one does not push the others out.</summary>
+    public const int MaxProfileSectionChars = 450;
+
+    /// <summary>Words of a request that call for a profile section even if the section does not contain them.</summary>
+    private static readonly (string Section, string Request)[] SectionTopics =
+    {
+        (@"^(?:studi|lavor|scuol|univers)", @"\b(?:studi\w*|universit\w*|esam\w*|lezion\w*|corso|tirocini\w*|lavor\w*|laurea|tesi)\b"),
+        (@"^progett", @"\b(?:progett\w*|lavorando|sto facendo|sviluppo|server|codice|programm\w*)\b"),
+        (@"^(?:interess|hobby|passion)", @"\b(?:consigl\w*|idea|idee|regal\w*|hobby|passion\w*|piac\w*|annoi\w*|tempo libero|weekend|cosa (?:posso|potrei) fare)\b"),
+        (@"^music", @"\b(?:music\w*|canzon\w*|spotify|playlist|artist\w*|album|ascolt\w*|metti)\b"),
+        (@"^(?:orari|abitudin|routine|giornat)", @"\b(?:orari\w*|domani|oggi|stasera|settimana|giornata|organizz\w*|programm\w* (?:la|il)|abitudin\w*|sveglia|quando)\b"),
+        (@"^(?:citta|zona|dove|luogo|abito)", @"\b(?:dove|meteo|vicino|zona|citta|posti|locali|ristorant\w*|tempo fa)\b"),
+    };
+
+    /// <summary>
+    /// The part of the profile a request needs, on one line: the core sections (name, how to call the user, how they want
+    /// answers, important notes) always, the others (studies, projects, interests, music, habits…) only when the request
+    /// is about them; within <paramref name="budget"/> characters. Sections are lines like "**Nome:** …" or "## Nome".
+    /// </summary>
+    public static string ProfileDigest(AuroraNote profile, string request, int budget = MaxProfileChars)
+    {
+        var sections = ProfileSections(profile.Text);
+        if (sections.Count <= 1) return Clip(Flatten(profile.Text), budget);
+        var req = Fold(request);
+        var terms = Words(request).Where(w => w.Length >= 4 && !Stop.Contains(w)).Distinct().ToList();
+        bool Core((string Label, string Text) s) => Regex.IsMatch(Fold(s.Label), CoreSections);
+        bool Wanted((string Label, string Text) s) =>
+            SectionTopics.Any(t => Regex.IsMatch(Fold(s.Label), t.Section) && Regex.IsMatch(req, t.Request))
+            || Words(s.Text).Any(w => terms.Any(t => Match(w, t)));
+        string Part((string Label, string Text) s, int max) => Clip((s.Label.Length > 0 ? s.Label + ": " : "") + Flatten(s.Text), max);
+        var parts = sections.Where(Core).Select(s => Part(s, MaxProfileSectionChars)).ToList();
+        // The sections the request is about share what is left, so two relevant ones both fit (shorter) instead of one.
+        var wanted = sections.Where(s => !Core(s) && Wanted(s)).ToList();
+        var left = budget - parts.Sum(p => p.Length + 3);
+        if (wanted.Count > 0 && left > 60)
+            parts.AddRange(wanted.Select(s => Part(s, Math.Min(MaxProfileSectionChars, left / wanted.Count - 3))));
+        var sb = new StringBuilder();
+        foreach (var part in parts.Where(p => p.Length > 0))
+        {
+            if (sb.Length + part.Length + 3 > budget) { if (sb.Length == 0) sb.Append(Clip(part, budget)); continue; }
+            if (sb.Length > 0) sb.Append(" · ");
+            sb.Append(part);
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>(label, text) of each "**Label:** text" / "## Label" section; text before the first one has no label.</summary>
+    public static List<(string Label, string Text)> ProfileSections(string text)
+    {
+        var list = new List<(string Label, string Text)>();
+        string label = "";
+        var body = new StringBuilder();
+        void Flush() { if (body.ToString().Trim().Length > 0 || label.Length > 0) list.Add((label, body.ToString().Trim())); body.Clear(); }
+        foreach (var line in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            var m = Regex.Match(line, @"^\s*(?:#{2,6}\s*(?<l>[^:\n]+?)\s*:?\s*$|\*\*(?<l>[^*:\n]+?)\s*:?\s*\*\*\s*:?\s*(?<rest>.*)$)");
+            if (m.Success)
+            {
+                Flush();
+                label = m.Groups["l"].Value.Trim();
+                body.AppendLine(m.Groups["rest"].Value);
+            }
+            else body.AppendLine(line);
+        }
+        Flush();
+        return list;
+    }
+
+    private static string Flatten(string text) =>
+        Regex.Replace(Regex.Replace(text, @"\*\*|^\s*(?:[-*]|\d+\.)\s+", "", RegexOptions.Multiline), @"\s*\n\s*", " · ").Trim(' ', '·');
+
+    private static string Clip(string s, int max) => s.Length > max ? s[..Math.Max(0, max - 1)].TrimEnd() + "…" : s;
 
     public static bool IsProfile(AuroraNote note) =>
         string.Equals(Path.GetFileName(note.File), ProfileFile, StringComparison.OrdinalIgnoreCase)

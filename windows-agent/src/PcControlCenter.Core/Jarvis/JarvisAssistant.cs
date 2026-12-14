@@ -94,7 +94,7 @@ public sealed class JarvisAssistant
     /// <summary>Notes added to the prompt for a request: the few that match it, short.</summary>
     public const int AutoNotes = 3;
     /// <summary>Most characters of memory (profile + notes) added to a request: the memory never inflates the prompt.</summary>
-    public int MemoryBudgetChars { get; set; } = 2000;
+    public int MemoryBudgetChars { get; set; } = 2400;
     /// <summary>A project note matching the request is sent longer (its state, decisions, problems).</summary>
     public const int ProjectChars = 900;
     /// <summary>Learn lasting facts about the user from the conversations (one AI call when a conversation is over).</summary>
@@ -462,14 +462,15 @@ public sealed class JarvisAssistant
         if (firstTurn && Notes?.LastConversation() is { } last && Regex.IsMatch(IntentRouter.Norm(userText), @"\b(?:continu\w*|riprend\w*|dove eravamo|stavamo|l ultima volta|di prima|di ieri|eravamo rimasti)\b")
             && !recalled.Any(h => h.Note.File == last.File))
             recalled.Insert(0, new NoteHit(last, 0, last.Text.Length > 600 ? "…" + last.Text[^600..] : last.Text));
-        var budget = MemoryBudgetChars - (profileNeeded ? Math.Min(profile!.Text.Length, AuroraNotes.MaxProfileChars) : 0);
+        var about = profileNeeded ? AuroraNotes.ProfileDigest(profile!, userText) : null;
+        var budget = MemoryBudgetChars - (about?.Length ?? 0);
         recalled = recalled.TakeWhile(h => (budget -= h.Note.Title.Length + h.Excerpt.Length + 4) >= 0 || h == recalled[0] && budget + h.Excerpt.Length > 200).ToList();
 
         List<JsonObject> messages;
         lock (_lock)
         {
             _history.Add(new JsonObject { ["role"] = "user", ["content"] = contextNote + userText });
-            messages = new List<JsonObject> { new() { ["role"] = "system", ["content"] = SystemPrompt(byName.Keys, recalled, profileNeeded ? profile : null, hasProfile: profile is not null) } };
+            messages = new List<JsonObject> { new() { ["role"] = "system", ["content"] = SystemPrompt(byName.Keys, recalled, about, hasProfile: profile is not null) } };
             messages.AddRange(CompactHistory());
         }
 
@@ -841,7 +842,7 @@ public sealed class JarvisAssistant
         @"idea|idee|regal\w*|studi\w*|studiare|esam\w*|universit\w*|lezion\w*|corso|piac\w*|preferit\w*|hobby|passion\w*|ti ricordi|sai (?:chi|cosa|che)|" +
         @"conosci|parlami|raccontami|organizz\w*|programm\w* (?:la|il|della) (?:giornata|settimana|serata)|weekend|stasera|domani)\b");
 
-    private string SystemPrompt(ICollection<string> offered, IReadOnlyList<NoteHit> recalled, AuroraNote? profile = null, bool hasProfile = false)
+    private string SystemPrompt(ICollection<string> offered, IReadOnlyList<NoteHit> recalled, string? profile = null, bool hasProfile = false)
     {
         var now = _time.GetLocalNow();
         var prefs = _memory.All();
@@ -873,12 +874,8 @@ public sealed class JarvisAssistant
                              "(una decisione definitiva cambia solo se l'utente la smentisce). search_notes prima di dire che non sai.");
         if (profile is null && hasProfile && Has(SearchNotesTool))
             memory += "\nC'è un profilo dell'utente nei tuoi appunti: leggilo con search_notes(\"profilo\") solo se la risposta dipende da chi è.";
-        if (profile is { Text.Length: > 0 })
-        {
-            var about = Regex.Replace(profile.Text, @"\s*\n\s*", " · ").Trim(' ', '·');
-            memory += "\nChi è l'utente (dal suo profilo, usalo con naturalezza, non ripeterlo): " +
-                      (about.Length > AuroraNotes.MaxProfileChars ? about[..AuroraNotes.MaxProfileChars] + "…" : about);
-        }
+        if (profile is { Length: > 0 })
+            memory += "\nChi è l'utente (dal suo profilo, usalo con naturalezza, non ripeterlo): " + profile;
         if (recalled.Count > 0)
             memory += "\nDai tuoi appunti (usali solo se c'entrano):\n" + string.Join("\n", recalled.Select(h => $"- {h.Note.Title}{Tag(h.Note)}: {h.Excerpt.Replace('\n', ' ')}"));
         return $"""

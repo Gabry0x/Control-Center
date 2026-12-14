@@ -4,6 +4,13 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.9.1] - 2026-12-14
+### Changed
+- Profilo lungo diviso per sezioni (righe `**Nome:** …` o titoli `## …`): a ogni richiesta che riguarda l'utente vanno
+  sempre il nucleo (nome, come chiamarlo, come preferisce le risposte, note importanti) e le altre sezioni (studio,
+  progetti, interessi, musica, orari, zona) solo se la richiesta ne parla, con un tetto di 1.200 caratteri. Prima un
+  profilo oltre 1.200 caratteri veniva tagliato in fondo e si perdevano proprio le preferenze di risposta.
+
 ## [2.9.0] - 2026-12-14
 ### Added
 - Memoria centrale di Aurora sulla cartella di Google Drive per desktop (l'unica copia vera, condivisa da tutti i
