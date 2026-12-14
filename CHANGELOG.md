@@ -4,6 +4,17 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.8.8] - 2026-12-14
+### Changed
+- Aurora consuma molti meno token per richiesta (importante con i piani gratuiti):
+  - strumenti inviati al modello: da 28 (circa 12.000 caratteri) a 9 per una domanda normale (circa 4.600); gli altri
+    arrivano solo quando la richiesta ne parla (web, WhatsApp, finestre, hardware, casa smart…) o se li ha appena usati;
+  - prompt di sistema dimezzato (da circa 3.100 a 1.600 caratteri), con le istruzioni di ogni gruppo di strumenti solo
+    quando quegli strumenti sono offerti;
+  - cronologia: la richiesta in corso va per intero, quella precedente con i risultati degli strumenti accorciati a 600
+    caratteri, le più vecchie solo come domanda e risposta finale, al massimo 6 scambi. Prima i risultati (anche le
+    pagine web lette, fino a 14.000 caratteri) venivano rimandati per diverse richieste successive.
+
 ## [2.8.7] - 2026-12-14
 ### Changed
 - Ricerche web più approfondite. Prima "cerca …" leggeva solo i titoli dei primi risultati. Ora Aurora usa il nuovo
