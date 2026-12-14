@@ -119,3 +119,100 @@ public class AuroraLearningTests : IDisposable
         Assert.Contains("\"area\":\"universita\"", result);
     }
 }
+
+/// <summary>A long profile is split by sections: the core always, the rest only when the request is about it.</summary>
+public class AuroraProfileSectionsTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "aurora-profile-" + Guid.NewGuid().ToString("N"));
+    public void Dispose() { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); }
+
+    private static string LongProfile()
+    {
+        string Filler(string topic) => string.Join("\n", Enumerable.Range(1, 6).Select(i => $"- Dettaglio {i} su {topic}, scritto per allungare il profilo come uno vero."));
+        return $"""
+            # Profilo
+
+            **Nome:** Luca.
+
+            **Come vuoi che ti chiami Aurora:** Luca, o capo quando scherza.
+
+            **Città / zona:** Toscana, spesso a Firenze.
+
+            **Studio o lavoro:**
+            Studente di ingegneria informatica, terzo anno.
+            {Filler("lo studio")}
+
+            **Interessi e hobby:**
+            - Elettronica e microcontrollori.
+            - Simulatori di volo.
+            {Filler("gli hobby")}
+
+            **Musica che ascolto:**
+            Jazz e colonne sonore.
+
+            **Progetti in corso:**
+            1. **Stazione meteo:** ESP32 con sensore BME280.
+            2. **Server Minecraft:** plugin e crate.
+            {Filler("i progetti")}
+
+            **Orari e abitudini:**
+            - Lezioni la mattina, progetti la sera.
+            {Filler("gli orari")}
+
+            **Come preferisco le risposte:**
+            - Dirette e concrete.
+            - Se sbaglio dimmelo e spiegami perché.
+            {Filler("le risposte")}
+
+            **Nota importante:** Aurora deve dire la sua opinione, non darmi sempre ragione.
+            """.Replace("            ", "");
+    }
+
+    [Fact]
+    public void A_long_profile_keeps_the_core_and_only_the_sections_the_request_is_about()
+    {
+        var profile = new AuroraNote("Profilo", LongProfile().Split('\n', 2)[1].Trim(), DateTime.Now, "profilo.md");
+        Assert.True(profile.Text.Length > 2500);
+
+        var music = AuroraNotes.ProfileDigest(profile, "mettimi un po' di musica adatta a me");
+        Assert.Contains("Nome: Luca.", music);
+        Assert.Contains("Come preferisco le risposte: Dirette e concrete.", music);
+        Assert.Contains("Nota importante: Aurora deve dire la sua opinione", music);   // never cut off at the end
+        Assert.Contains("Jazz", music);
+        Assert.DoesNotContain("BME280", music);
+        Assert.DoesNotContain("ingegneria", music);
+        Assert.InRange(music.Length, 1, AuroraNotes.MaxProfileChars);
+
+        var project = AuroraNotes.ProfileDigest(profile, "aiutami con la stazione meteo, il sensore BME280 non risponde");
+        Assert.Contains("BME280", project);
+        Assert.Contains("Nota importante", project);
+        Assert.DoesNotContain("Jazz", project);
+        Assert.InRange(project.Length, 1, AuroraNotes.MaxProfileChars);
+
+        var study = AuroraNotes.ProfileDigest(profile, "quando devo studiare per gli esami?");
+        Assert.Contains("ingegneria informatica", study);
+        Assert.Contains("Lezioni la mattina", study);
+    }
+
+    [Fact]
+    public async Task The_assistant_sends_the_digest_not_the_whole_profile()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "profilo.md"), LongProfile());
+        var llm = new ScriptedLlm();
+        var jarvis = new JarvisAssistant(new TestHost().Engine, llm, new JarvisMemory(), new AutoConfirm(true), () => "PC")
+            { UseLocalIntents = false, Notes = new AuroraNotes(() => _dir), LearnFromChats = () => false };
+
+        llm.Say("Jazz, allora.");
+        await jarvis.AskAsync("che musica mi consigli stasera?");
+        var system = llm.Calls.Last()[0]["content"]!.ToString();
+        Assert.Contains("Chi è l'utente", system);
+        Assert.Contains("Nota importante", system);
+        Assert.Contains("Jazz", system);
+        Assert.DoesNotContain("Dettaglio 6 su i progetti", system);
+
+        llm.Say("Ok.");
+        await jarvis.AskAsync("alza il volume del pc");
+        Assert.DoesNotContain("Nome: Luca", llm.Calls.Last()[0]["content"]!.ToString());
+    }
+}
