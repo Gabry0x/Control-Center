@@ -13,6 +13,8 @@ public class SpotifyMusicTests
 {
     private const string ClientId = "0123456789abcdef0123456789abcdef";
 
+    public SpotifyMusicTests() => SpotifyPlugin.SpotifyPlayCheckWait = TimeSpan.Zero;
+
     private sealed class Api(Func<HttpRequestMessage, string, HttpResponseMessage> respond) : HttpMessageHandler
     {
         public List<(string Method, string Url, string Body)> Calls { get; } = new();
@@ -95,6 +97,68 @@ public class SpotifyMusicTests
         Assert.True(res.IsSuccess, res.Message);
         Assert.Equal("spotify:search:lofi%20study", host.Shell.Opened.Single());
         Assert.Contains("not connected", res.Message);
+        Assert.Contains("Do NOT call spotify_play", res.Message);                      // pressing play would resume the old song
+    }
+
+    [Fact]
+    public async Task When_spotify_keeps_the_old_song_the_command_is_sent_again()
+    {
+        var plays = 0;
+        var api = new Api((r, _) =>
+        {
+            var url = r.RequestUri!.ToString();
+            if (url.Contains("/api/token")) return Json(HttpStatusCode.OK, """{"access_token":"tok","expires_in":3600}""");
+            if (url.Contains("/search")) return Json(HttpStatusCode.OK, """{"playlists":{"items":[null,{"name":"Lofi Girl","uri":"spotify:playlist:lofi","owner":{"display_name":"Lofi Girl"}}]}}""");
+            if (url.Contains("/me/player/devices")) return Json(HttpStatusCode.OK, Devices);
+            if (url.Contains("/me/player/play")) { plays++; return new HttpResponseMessage(HttpStatusCode.NoContent); }
+            if (url.EndsWith("/me/player"))
+                return Json(HttpStatusCode.OK, plays < 2
+                    ? """{"is_playing":true,"item":{"uri":"spotify:track:old","album":{"uri":"spotify:album:old"}},"context":{"uri":"spotify:album:old"}}"""
+                    : """{"is_playing":true,"item":{"uri":"spotify:track:t1","album":{"uri":"spotify:album:a1"}},"context":{"uri":"spotify:playlist:lofi"}}""");
+            return Json(HttpStatusCode.NotFound, "{}");
+        });
+        var host = new TestHost(spotify: shell => new SpotifyAccount(Connected(), shell, api));
+        var res = await host.Run("spotify.play_music", O(("query", "lofi"), ("type", "playlist")));
+
+        Assert.True(res.IsSuccess, res.Message);
+        Assert.Equal(2, plays);
+        Assert.Contains("\"context_uri\":\"spotify:playlist:lofi\"", api.Calls.Last(c => c.Url.Contains("/me/player/play")).Body);
+    }
+
+    [Fact]
+    public async Task A_command_spotify_never_carries_out_is_reported_as_failed()
+    {
+        var api = new Api((r, _) =>
+        {
+            var url = r.RequestUri!.ToString();
+            if (url.Contains("/api/token")) return Json(HttpStatusCode.OK, """{"access_token":"tok","expires_in":3600}""");
+            if (url.Contains("/search")) return Json(HttpStatusCode.OK, """{"tracks":{"items":[{"name":"Blinding Lights","uri":"spotify:track:0VjI","artists":[{"name":"The Weeknd"}]}]}}""");
+            if (url.Contains("/me/player/devices")) return Json(HttpStatusCode.OK, Devices);
+            if (url.Contains("/me/player/play")) return new HttpResponseMessage(HttpStatusCode.NoContent);
+            if (url.EndsWith("/me/player")) return Json(HttpStatusCode.OK, """{"is_playing":true,"item":{"uri":"spotify:track:old"},"context":null}""");
+            return Json(HttpStatusCode.NotFound, "{}");
+        });
+        var host = new TestHost(spotify: shell => new SpotifyAccount(Connected(), shell, api));
+        var res = await host.Run("spotify.play_music", O(("query", "blinding lights"), ("type", "track")));
+        Assert.False(res.IsSuccess);
+        Assert.Contains("still playing something else", res.Message);
+    }
+
+    [Theory]
+    [InlineData("metti la playlist lofi", true)]
+    [InlineData("Aurora, metti la playlist Chill Vibes su Spotify", true)]
+    [InlineData("puoi mettere la canzone Shape of You?", true)]
+    [InlineData("fammi sentire Vasco Rossi", true)]
+    [InlineData("riprendi la musica", false)]
+    [InlineData("metti in pausa la playlist", false)]
+    [InlineData("passa alla prossima canzone", false)]
+    public void Asking_for_specific_music_hides_the_resume_buttons(string request, bool hidden)
+    {
+        var host = new TestHost();
+        var all = PcControlCenter.Core.Ai.ToolCatalog.Build(host.Engine.GetDescriptors());
+        var names = PcControlCenter.Core.Jarvis.ToolSelector.Select(all, request, new[] { "spotify_play_pause" }).Select(t => t.Name).ToList();
+        Assert.Contains("spotify_play_music", names);
+        Assert.Equal(hidden, !names.Contains("spotify_play_pause"));
     }
 
     [Fact]

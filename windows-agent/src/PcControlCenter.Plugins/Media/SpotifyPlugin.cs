@@ -1,3 +1,4 @@
+using System.Net;
 namespace PcControlCenter.Plugins.Media;
 
 /// <summary>
@@ -43,7 +44,10 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
     private IActionHandler Key(string type, string title, string tool, MediaKey key) => new DelegateActionHandler(new ActionTypeDescriptor
     {
         Type = type, Title = title, Category = "media",
-        Description = $"{title} on Spotify.",
+        Description = key == MediaKey.PlayPause
+            ? "Play / Pause on Spotify: toggles whatever is already loaded. Never use it to start a specific song, artist, album, " +
+              "playlist or mood: that is spotify_play_music."
+            : $"{title} on Spotify.",
         RequiredPermissions = new[] { P.MediaControl }, AiToolName = tool,
     }, async (_, ct) =>
     {
@@ -60,7 +64,10 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
     private IActionHandler Explicit(string type, string title, string tool, string command) => new DelegateActionHandler(new ActionTypeDescriptor
     {
         Type = type, Title = title, Category = "media",
-        Description = $"{title} Spotify (explicit, not a toggle).",
+        Description = command == "play"
+            ? "Resumes the song that was already loaded in Spotify (explicit, not a toggle). Never use it to start a specific song, " +
+              "artist, album, playlist or mood: that is spotify_play_music."
+            : $"{title} Spotify (explicit, not a toggle).",
         RequiredPermissions = new[] { P.MediaControl }, AiToolName = tool,
     }, async (_, ct) =>
     {
@@ -163,7 +170,8 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
             if (shell is null) return ActionResult.Fail("Spotify is not connected to Aurora (connect it in Aurora's settings in the app)");
             shell.Open("spotify:search:" + Uri.EscapeDataString(query));
             return ActionResult.Ok($"Opened the Spotify search for \"{query}\". Spotify is not connected to Aurora, so playback could not start by itself: " +
-                                   "the user must press play, or connect Spotify (Premium) in Aurora's settings", new JsonObject { ["query"] = query, ["played"] = false });
+                                   "the user must choose it and press play, or connect Spotify (Premium) in Aurora's settings. Do NOT call spotify_play or " +
+                                   "spotify_play_pause now: they would resume the previous song, not this one", new JsonObject { ["query"] = query, ["played"] = false });
         }
         try
         {
@@ -172,8 +180,19 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
             var device = await DeviceAsync(account, ct);
             if (device is null) return ActionResult.Fail("Spotify is not open on any device: open Spotify on the PC (or the phone) and retry");
             var body = type == "track" ? new JsonObject { ["uris"] = new JsonArray(found.Uri) } : new JsonObject { ["context_uri"] = found.Uri };
-            using var res = await account.SendAsync(HttpMethod.Put, "/me/player/play?device_id=" + Uri.EscapeDataString(device.Value.Id), body.ToJsonString(), ct);
-            if (!res.IsSuccessStatusCode) return ActionResult.Fail(PlayError((int)res.StatusCode, await res.Content.ReadAsStringAsync(ct)));
+            var playPath = "/me/player/play?device_id=" + Uri.EscapeDataString(device.Value.Id);
+            using (var res = await account.SendAsync(HttpMethod.Put, playPath, body.ToJsonString(), ct))
+                if (!res.IsSuccessStatusCode) return ActionResult.Fail(PlayError((int)res.StatusCode, await res.Content.ReadAsStringAsync(ct)));
+            // Spotify sometimes accepts the command and keeps playing the old song (device just woken up, or a stale
+            // session): check what is playing and send the command once more if it is not what was asked.
+            var playing = await IsPlayingAsync(account, found.Uri, ct);
+            if (playing == false)
+            {
+                using (await account.SendAsync(HttpMethod.Put, playPath, body.ToJsonString(), ct)) { }
+                playing = await IsPlayingAsync(account, found.Uri, ct);
+            }
+            if (playing == false)
+                return ActionResult.Fail($"Spotify accepted the command for {found.Kind} \"{found.Name}\" but is still playing something else on {device.Value.Name}");
             return ActionResult.Ok($"Playing {found.Kind} \"{found.Name}\"" + (found.By is null ? "" : $" by {found.By}") + $" on {device.Value.Name}", new JsonObject
             {
                 ["played"] = true, ["type"] = found.Kind, ["name"] = found.Name, ["by"] = found.By, ["uri"] = found.Uri, ["device"] = device.Value.Name,
@@ -203,6 +222,34 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
         };
         return new Found(type, item["name"]?.ToString() ?? query, string.IsNullOrWhiteSpace(by) ? null : by, item["uri"]!.ToString());
     }
+
+    /// <summary>
+    /// Whether Spotify now plays <paramref name="uri"/> (as the song, or as its album/playlist/artist context); null when it
+    /// cannot be told (no answer, nothing reported yet).
+    /// </summary>
+    public static async Task<bool?> IsPlayingAsync(SpotifyAccount account, string uri, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            await Task.Delay(SpotifyPlayCheckWait, ct);
+            try
+            {
+                using var res = await account.SendAsync(HttpMethod.Get, "/me/player", null, ct);
+                if (res.StatusCode == HttpStatusCode.NoContent || !res.IsSuccessStatusCode) continue;
+                var state = JsonNode.Parse(await res.Content.ReadAsStringAsync(ct));
+                var item = state?["item"]?["uri"]?.ToString();
+                var context = state?["context"]?["uri"]?.ToString();
+                var album = state?["item"]?["album"]?["uri"]?.ToString();
+                if (item == uri || context == uri || album == uri) return true;
+                if (attempt == 2 && item is not null) return false;
+            }
+            catch (Exception e) when (e is HttpRequestException or System.Text.Json.JsonException) { }
+        }
+        return null;
+    }
+
+    /// <summary>Pause before checking what Spotify plays after a command (tests shorten it).</summary>
+    public static TimeSpan SpotifyPlayCheckWait { get; set; } = TimeSpan.FromMilliseconds(700);
 
     /// <summary>The active device, else this PC, else any; Spotify is started on the PC when no device is online.</summary>
     private async Task<(string Id, string Name)?> DeviceAsync(SpotifyAccount account, CancellationToken ct)

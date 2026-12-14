@@ -4,6 +4,15 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.9.4] - 2026-12-14
+### Fixed
+- Spotify: chiedendo una playlist o una canzone precisa ripartiva la traccia che c'era già. L'AI poteva scegliere i comandi
+  "play" / "play-pausa", che riprendono solo quello che Spotify aveva caricato: ora, quando chiedi musica precisa, quei
+  comandi non le vengono proprio offerti e la loro descrizione dice di usare `spotify_play_music`.
+- Dopo il comando di riproduzione Aurora controlla cosa suona davvero; se Spotify è rimasto sul brano vecchio rimanda il
+  comando una volta, e se ancora non cambia lo dice invece di rispondere "fatto".
+- Con Spotify non collegato ad Aurora (si apre solo la ricerca) non preme più play, che farebbe ripartire la canzone di prima.
+
 ## [2.9.3] - 2026-12-14
 ### Added
 - Scelta del modello dall'elenco: accanto ai campi modello (principale, riserva FreeLLMAPI, rapido, difficile) il

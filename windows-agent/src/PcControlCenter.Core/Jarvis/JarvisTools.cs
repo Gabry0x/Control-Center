@@ -44,6 +44,20 @@ public static class ToolSelector
         (Rx(@"luc[ei]|lampad|led|stris|presa|prese|smart|tapo|condizionator|clima|telecomando|tv\b|televis|accend|spegn|colore|luminosit"), new[] { "smarthome" }, Array.Empty<string>()),
     };
 
+    /// <summary>Tools that only resume what Spotify already had loaded.</summary>
+    public static readonly HashSet<string> ResumeTools = new(StringComparer.Ordinal) { "spotify_play", "spotify_play_pause" };
+
+    /// <summary>A request to start a specific song, artist, album, playlist or mood (not "riprendi la musica").</summary>
+    public static bool WantsSpecificMusic(string request)
+    {
+        var t = IntentRouter.Clean(request);
+        if (IntentRouter.IsPlayMusic(t)) return true;
+        var n = IntentRouter.Norm(request);
+        return Regex.IsMatch(n, @"\b(?:mett\w*|riproduc\w*|fai partire|fammi (?:sentire|ascoltare)|suon\w*|ascolt\w*|play)\b") &&
+               Regex.IsMatch(n, @"\b(?:playlist|canzon\w*|brano|brani|album|disco|artista|pezz\w+)\b") &&
+               !Regex.IsMatch(n, @"\b(?:pausa|riprendi|continua|prossim\w|successiv\w|precedent\w)\b");
+    }
+
     private static Regex Rx(string p) => new(p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static IReadOnlyList<AiToolDefinition> Select(IReadOnlyList<AiToolDefinition> all, string request, IEnumerable<string> usedRecently, int max = 30)
@@ -56,6 +70,8 @@ public static class ToolSelector
         var used = usedRecently.ToHashSet(StringComparer.Ordinal);
 
         var chosen = all.Where(t => Core.Contains(t.Name) || extra.Contains(t.Name) || used.Contains(t.Name) || categories.Contains(t.Category)).ToList();
+        // "metti la playlist X": the resume buttons would restart the old song instead of the one asked for.
+        if (WantsSpecificMusic(request)) chosen.RemoveAll(t => ResumeTools.Contains(t.Name));
         if (chosen.Count > max)
             // What the request is about comes first; the everyday core fills the remaining slots.
             chosen = chosen.OrderByDescending(t => categories.Contains(t.Category) || extra.Contains(t.Name) ? 3 : used.Contains(t.Name) ? 2 : 1).Take(max).ToList();
