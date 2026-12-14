@@ -84,7 +84,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
     var openAiModel by remember { mutableStateOf("") }
     var openAiKey by remember { mutableStateOf("") }
     var hasOpenAiKey by remember { mutableStateOf(false) }
-    var backupProvider by remember { mutableStateOf("openai") }
+    var backupProvider by remember { mutableStateOf("freellmapi") }
     var freeUrl by remember { mutableStateOf("") }
     var freeModel by remember { mutableStateOf("") }
     var freeKey by remember { mutableStateOf("") }
@@ -105,7 +105,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             fastModel = o.s("fastModel").orEmpty(); localIntents = o.b("localIntents") != false; smartTools = o.b("smartToolSelection") != false
             noThink = o.b("disableThinking") != false
             openAiBackup = o.b("openAiBackup") != false; openAiModel = o.s("openAiModel").orEmpty(); hasOpenAiKey = o.b("hasOpenAiKey") == true
-            backupProvider = o.s("backupProvider") ?: "openai"; freeUrl = o.s("freeLlmApiUrl").orEmpty(); freeModel = o.s("freeLlmApiModel").orEmpty()
+            backupProvider = o.s("backupProvider") ?: "freellmapi"; freeUrl = o.s("freeLlmApiUrl").orEmpty(); freeModel = o.s("freeLlmApiModel").orEmpty()
             hasFreeKey = o.b("hasFreeLlmApiKey") == true
         }.onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Impostazioni non disponibili")); onDismiss() }
     }
@@ -175,8 +175,8 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                 val ready = if (backupProvider == "freellmapi") hasFreeKey else hasOpenAiKey
                 Toggle("Usa la riserva", if (ready) "Chiave salvata sul PC" else "Inserisci la chiave qui sotto", openAiBackup) { openAiBackup = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(backupProvider == "openai", { backupProvider = "openai" }, { Text("OpenAI") })
                     FilterChip(backupProvider == "freellmapi", { backupProvider = "freellmapi" }, { Text("FreeLLMAPI") })
+                    FilterChip(backupProvider == "openai", { backupProvider = "openai" }, { Text("OpenAI") })
                 }
                 if (backupProvider == "freellmapi") {
                     FreeLlmApiHelp { uri.openUri(FREE_LLM_API_PAGE) }
@@ -236,7 +236,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
     }
 }
 
-private const val FREE_LLM_API_URL = "http://localhost:3001/v1"
+private const val FREE_LLM_API_URL = "http://127.0.0.1:31415/v1"
 private const val FREE_LLM_API_PAGE = "https://github.com/tashfeenahmed/freellmapi"
 
 /** What FreeLLMAPI is and how to get it running on the PC (it's a separate program, not part of the agent). */
@@ -244,7 +244,8 @@ private const val FREE_LLM_API_PAGE = "https://github.com/tashfeenahmed/freellma
 private fun FreeLlmApiHelp(onOpen: () -> Unit) {
     Text("FreeLLMAPI è un programma gratuito (open source, MIT) da installare sul PC: riunisce i livelli gratuiti di molti servizi AI " +
         "(Groq, Cerebras, Mistral, OpenRouter…) con le TUE chiavi e li offre come un unico indirizzo. Installalo (Microsoft Store o GitHub), " +
-        "aggiungi le tue chiavi nella sua pagina http://localhost:3001 e copia qui la chiave unificata.",
+        "aggiungi le tue chiavi dalla sua dashboard (icona nella barra delle applicazioni → Open Dashboard) e copia qui la chiave unificata (Copy Key). " +
+        "L'app desktop risponde su 127.0.0.1:31415 (con Docker invece sulla porta 3001).",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     TextButton(onClick = onOpen) { Text("Apri FreeLLMAPI su GitHub") }
 }
