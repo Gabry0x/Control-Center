@@ -12,7 +12,7 @@ import android.speech.SpeechRecognizer
 import androidx.core.content.ContextCompat
 
 /**
- * Aurora's ears: the phone's own speech recognizer, used inside the app (no system dialog), so it can wait for
+ * Aurora's ears: the phone's own speech recognizer, used by the app (no system dialog), so it can wait for
  * "Aurora, svegliati" and listen again for the reply to a question. Each [listen] is one utterance: the recognizer
  * stops by itself on silence and reports the text (or an error) once. All calls go on the main thread.
  *
@@ -25,11 +25,16 @@ class VoiceInput(context: Context) {
     private var recognizerOnDevice = false
     private var onDeviceUnavailable = false
     private var session = 0
+
+    /** The microphone permission was asked once at the first start (not asked again on every launch). */
+    var askedPermission: Boolean
+        get() = prefs.getBoolean("asked_mic", false)
+        set(v) { prefs.edit().putBoolean("asked_mic", v).apply() }
     private val prefs = app.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
 
-    /** "Aurora, svegliati" while the app is open. Stored on this phone, off until the user turns it on. */
+    /** "Aurora, svegliati" always listening (also in the background, see AuroraListenService). Stored on this phone, on by default. */
     var wakeWord: Boolean
-        get() = prefs.getBoolean("wake_word", false)
+        get() = prefs.getBoolean("wake_word", true)
         set(on) { prefs.edit().putBoolean("wake_word", on).apply() }
 
     fun hasPermission() = ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

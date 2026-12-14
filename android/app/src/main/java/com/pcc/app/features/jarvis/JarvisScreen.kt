@@ -81,7 +81,8 @@ import kotlinx.coroutines.launch
 /**
  * Aurora: the assistant running on the PC, powered by Gemini. The orb shows its state live (standby, listening,
  * thinking, executing, speaking, error); below are the action in progress and the conversation. The mic button listens
- * for a request with the phone's speech recognizer, the ear button turns on "Aurora, svegliati" (while the app is open),
+ * for a request with the phone's speech recognizer, the ear button turns "Aurora, svegliati" on or off (on by default,
+ * also in the background through AuroraListenService),
  * and the answers can be read aloud by the phone. No audio is processed on the PC.
  */
 @Composable
@@ -208,7 +209,7 @@ fun JarvisScreen(onBack: () -> Unit) {
                 Notice("Inserisci la chiave API gratuita di Google AI Studio (aistudio.google.com/apikey) per usare Gemini.", action = "Imposta") { settingsOpen = true }
             }
             if (ui.lines.isEmpty() && connected) item(key = "hint") {
-                Text((if (wakeWord) "Di' \"Aurora, svegliati\", premi il microfono o scrivi qui sotto." else "Premi il microfono o scrivi qui sotto. Con l'orecchio in alto Aurora si sveglia quando dici \"Aurora, svegliati\".") +
+                Text((if (wakeWord) "Di' \"Aurora, svegliati\", premi il microfono o scrivi qui sotto." else "Premi il microfono o scrivi qui sotto. Riaccendi l'orecchio in alto per svegliare Aurora con \"Aurora, svegliati\", anche ad app chiusa.") +
                     "\nEsempio: \"Apri Chrome e cerca i migliori oscilloscopi USB\" oppure \"Accendi la luce della scrivania\".",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
             }

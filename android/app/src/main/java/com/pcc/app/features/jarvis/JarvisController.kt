@@ -31,11 +31,11 @@ import kotlinx.serialization.json.contentOrNull
  * The AI key never comes back to the phone once saved.
  *
  * Listening ([ears]) is all on the phone, with [input]:
- * - WAKE: while the app is open and the wake word is on, the phone waits for "Aurora, svegliati" (one short
- *   recognition after another, paused while Aurora talks or works);
+ * - WAKE: while the wake word is on, the phone waits for "Aurora, svegliati" (one short recognition after another,
+ *   paused while Aurora talks or works), with the app open or, through [AuroraListenService], in the background;
  * - REQUEST: after the wake phrase, the mic button, or when Aurora's answer ends with a question, the next thing said
  *   is sent as the request.
- * Nothing listens while the app is in the background.
+ * With the wake word off, nothing listens while the app is in the background.
  */
 class JarvisController(
     private val agent: () -> AgentClient?,
@@ -67,7 +67,12 @@ class JarvisController(
     /** Errors to show to the user (requests that failed, microphone problems). */
     val notices: SharedFlow<String> = _notices.asSharedFlow()
 
-    private var foreground = false
+    private var appVisible = false
+    private var backgroundListening = false
+    /** The microphone may be used: the app is on screen or the listening service is running. */
+    private val foreground get() = appVisible || backgroundListening
+    /** Starts/stops the background listening service when the wake word changes (set by the app container). */
+    var onWakeWordChanged: (Boolean) -> Unit = {}
     private var failures = 0
     private var retry: Job? = null
 
@@ -110,17 +115,30 @@ class JarvisController(
 
     // ------------------------------------------------------------------ listening
 
-    /** The app came to the foreground or went to the background: the wake word only runs while it's visible. */
+    /** The app came to the foreground or went to the background. */
     fun setForeground(on: Boolean) {
-        foreground = on
-        if (!on) { retry?.cancel(); input.destroyRecognizer(); _ears.value = Ears.OFF; _heard.value = null }
+        appVisible = on
+        if (!foreground) stopAll()
         resumeWaiting()
     }
+
+    /** The listening service started or stopped: with it, the wake word keeps going with the app in the background. */
+    fun setBackgroundListening(on: Boolean) {
+        backgroundListening = on
+        if (!foreground) stopAll()
+        resumeWaiting()
+    }
+
+    private fun stopAll() { retry?.cancel(); input.destroyRecognizer(); _ears.value = Ears.OFF; _heard.value = null }
+
+    fun askedMicPermission() = input.askedPermission
+    fun markMicPermissionAsked() { input.askedPermission = true }
 
     /** Turns "Aurora, svegliati" on or off (the screen asks for the microphone permission first). */
     fun setWakeWord(on: Boolean) {
         input.wakeWord = on
         _wakeWord.value = on
+        onWakeWordChanged(on)
         resumeWaiting()
     }
 

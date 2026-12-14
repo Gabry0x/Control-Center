@@ -149,8 +149,27 @@ class MainActivity : ComponentActivity() {
         when (data.host) { "pair" -> pairingLink.value = data; "spotify-callback" -> spotifyCallback.value = data }
     }
 
-    // Aurora's wake word only listens while the app is on screen.
-    override fun onStart() { super.onStart(); (application as PccApplication).container.jarvis.setForeground(true) }
+    // Aurora: microphone (and, on Android 13+, the notification of the listening service) asked once, at the first start.
+    private val auroraPermissions = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        val jarvis = (application as PccApplication).container.jarvis
+        if (granted[android.Manifest.permission.RECORD_AUDIO] == true) jarvis.setWakeWord(jarvis.wakeWord.value)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val jarvis = (application as PccApplication).container.jarvis
+        jarvis.setForeground(true)
+        val micGranted = jarvis.hasMicPermission()
+        if (jarvis.wakeWord.value && !micGranted && !jarvis.askedMicPermission()) {
+            jarvis.markMicPermissionAsked()
+            auroraPermissions.launch(buildList {
+                add(android.Manifest.permission.RECORD_AUDIO)
+                if (android.os.Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.POST_NOTIFICATIONS)
+            }.toTypedArray())
+        }
+        // The listening service can only start while the app is visible: (re)started at every opening.
+        com.pcc.app.features.jarvis.AuroraListenService.sync(this, jarvis.wakeWord.value && micGranted)
+    }
 
     override fun onStop() {
         super.onStop()

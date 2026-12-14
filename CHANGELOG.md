@@ -5,10 +5,12 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 ## [Unreleased]
 ### Added
 - **JARVIS ora si chiama Aurora** e parla al femminile (app, widget, risposte e prompt del modello).
-- **"Aurora, svegliati"**: con l'app aperta, il telefono aspetta la frase e poi ascolta la richiesta (si attiva con
-  l'icona dell'orecchio nella schermata di Aurora; chiede il permesso del microfono). Si può anche dire tutto insieme:
-  "Aurora svegliati, accendi la luce". Funziona da qualsiasi schermata dell'app e apre Aurora; con l'app chiusa o in
-  background non ascolta nulla.
+- **"Aurora, svegliati"** senza toccare nulla: il telefono aspetta sempre la frase e poi ascolta la richiesta, anche
+  con l'app in background o lo schermo spento, grazie a un servizio con notifica fissa "Aurora ti ascolta" (con il tasto
+  Disattiva). Attivo di default: al primo avvio l'app chiede il permesso del microfono (e delle notifiche su Android 13+).
+  Si può dire tutto insieme: "Aurora svegliati, accendi la luce". Con l'app aperta si apre la schermata di Aurora.
+  Limiti di Android: l'ascolto riparte quando apri l'app (non all'accensione del telefono), il microfono acceso consuma
+  batteria, e alcuni telefoni possono bloccare il riconoscimento vocale a schermo spento o fare un suono a ogni riavvio.
 - **Risposte alle sue domande**: quando la risposta di Aurora finisce con una domanda, dopo averla letta il telefono
   ascolta subito la tua risposta, senza ripetere la frase di attivazione.
 - Il microfono ora ascolta dentro l'app (con la trascrizione mentre parli) invece di aprire la finestra di Google;
