@@ -60,7 +60,7 @@ object GeoPolicy {
     fun timeZoneCity(zoneId: String): String? =
         zoneId.takeIf { '/' in it && !it.startsWith("Etc/") }?.substringAfterLast('/')?.replace('_', ' ')?.takeIf { it.isNotBlank() }
 
-    /** "38,22° N · 15,24° E" */
+    /** "43,77° N · 11,26° E" */
     fun formatCoordinates(lat: Double, lon: Double): String =
         String.format(Locale.ITALY, "%.2f° %s · %.2f° %s", abs(lat), if (lat >= 0) "N" else "S", abs(lon), if (lon >= 0) "E" else "O")
 

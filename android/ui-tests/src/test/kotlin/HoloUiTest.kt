@@ -78,15 +78,15 @@ class HoloUiTest {
         }
     }
 
-    private val milazzo = MapViewState("IT", "Italia", "Sicilia", "Milazzo", 38.22, 15.24, MapStatus.LIVE, "Aggiornata 5 min fa")
+    private val sample = MapViewState("IT", "Italia", "Toscana", "Firenze", 43.77, 11.26, MapStatus.LIVE, "Aggiornata 5 min fa")
 
     @Test fun `large map shows the country, place and actions, without coordinates`() = runDesktopComposeUiTest(width = 1000, height = 520) {
         var refreshed = 0; var picked = 0
-        setContent { Holo { HoloMapCard(milazzo, italy, large = true, onRefresh = { refreshed++ }, onChooseCountry = { picked++ }, onAutomatic = null, onGrant = null,
+        setContent { Holo { HoloMapCard(sample, italy, large = true, onRefresh = { refreshed++ }, onChooseCountry = { picked++ }, onAutomatic = null, onGrant = null,
             modifier = Modifier.fillMaxSize().padding(16.dp)) } }
         onNodeWithText("Italia").assertExists()
-        onNodeWithText("Milazzo, Sicilia").assertExists()
-        onNodeWithText("38,22° N · 15,24° E").assertDoesNotExist()
+        onNodeWithText("Firenze, Toscana").assertExists()
+        onNodeWithText("43,77° N · 11,26° E").assertDoesNotExist()
         onNodeWithText("Posizione rilevata").assertExists()
         onNodeWithContentDescription("Mappa di Italia").assertExists()
         onNodeWithText("Aggiorna").performClick()
@@ -96,7 +96,7 @@ class HoloUiTest {
     }
 
     @Test fun `compact map, manual country, missing permission and no country`() = runDesktopComposeUiTest(width = 460, height = 1200) {
-        val manual = milazzo.copy(status = MapStatus.MANUAL, detail = "Posizione automatica disattivata.")
+        val manual = sample.copy(status = MapStatus.MANUAL, detail = "Posizione automatica disattivata.")
         var automatic = 0; var grant = 0
         val france = CountryOutlines.find(outlines.asSequence(), "FR")!!
         setContent { Holo { Column(Modifier.padding(16.dp)) {
@@ -132,19 +132,19 @@ class HoloUiTest {
             HudTab("plugins", "Plugin", Icons.Rounded.Extension), HudTab("settings", "Impostazioni", Icons.Rounded.Settings))
         val selected = mutableStateOf("home")
         setContent { Holo { Column {
-            HudTopBar(tabs, selected.value, { selected.value = it }, "DESKTOP-TLS16C4", "online", Tokens.ok,
-                weather = com.pcc.core.weather.WeatherNow(17.6, 2, isDay = true, place = "Milazzo"))
+            HudTopBar(tabs, selected.value, { selected.value = it }, "DESKTOP-PC01", "online", Tokens.ok,
+                weather = com.pcc.core.weather.WeatherNow(17.6, 2, isDay = true, place = "Firenze"))
             Row(Modifier.padding(16.dp)) {
-                ClockCard("Milazzo, Italia", Modifier.width(300.dp).height(280.dp))
-                ClockCard("Milazzo, Italia", Modifier.padding(start = 16.dp).width(200.dp).height(180.dp))
+                ClockCard("Firenze, Italia", Modifier.width(300.dp).height(280.dp))
+                ClockCard("Firenze, Italia", Modifier.padding(start = 16.dp).width(200.dp).height(180.dp))
             }
         } } }
         onNodeWithText("PC CONTROL CENTER").assertExists()
         onNodeWithText("18°", useUnmergedTree = true).assertExists()
-        onNodeWithText("POCO NUVOLOSO · MILAZZO", useUnmergedTree = true).assertExists()
+        onNodeWithText("POCO NUVOLOSO · FIRENZE", useUnmergedTree = true).assertExists()
         onNodeWithText("SEZIONI").performClick()
         assertTrue(selected.value == "workspace")
-        onAllNodesWithText("Milazzo, Italia").assertCountEquals(1) // the small clock shows it as a caption (uppercase)
+        onAllNodesWithText("Firenze, Italia").assertCountEquals(1) // the small clock shows it as a caption (uppercase)
         shot("23-topbar-clock")
     }
 

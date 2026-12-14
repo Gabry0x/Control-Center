@@ -21,7 +21,7 @@ data class WeatherNow(
     /** WMO weather code, as returned by Open-Meteo. */
     val code: Int,
     val isDay: Boolean = true,
-    /** Place the weather is for ("Milazzo", "Roma"). */
+    /** Place the weather is for ("Firenze", "Roma"). */
     val place: String? = null,
     /** When it was fetched (epoch ms). */
     val timestamp: Long = 0,

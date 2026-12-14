@@ -14,12 +14,12 @@ import kotlin.test.assertTrue
 
 class WeatherTest {
     @Test fun `forecast response is parsed`() {
-        val body = """{"latitude":38.22,"current":{"time":"2026-11-25T17:00","interval":900,"temperature_2m":14.6,"weather_code":61,"is_day":0}}"""
-        val w = Weather.parseForecast(body, "Milazzo", "38.22,15.24", 1000)!!
+        val body = """{"latitude":43.77,"current":{"time":"2026-11-25T17:00","interval":900,"temperature_2m":14.6,"weather_code":61,"is_day":0}}"""
+        val w = Weather.parseForecast(body, "Firenze", "43.77,11.26", 1000)!!
         assertEquals(14.6, w.temperatureC)
         assertEquals(61, w.code)
         assertFalse(w.isDay)
-        assertEquals("Milazzo", w.place)
+        assertEquals("Firenze", w.place)
         assertEquals(WeatherKind.RAIN, Weather.kind(w.code))
         assertEquals("Pioggia debole", Weather.label(w.code))
     }
@@ -39,11 +39,11 @@ class WeatherTest {
     }
 
     @Test fun `query uses coordinates, then the time zone city, then the country`() {
-        val device = SavedLocation("IT", "Italia", city = "Milazzo", latitude = 38.2196, longitude = 15.2405)
+        val device = SavedLocation("IT", "Italia", city = "Firenze", latitude = 43.7696, longitude = 11.2558)
         val at = Weather.query(device, "Europe/Rome", "IT") as WeatherQuery.At
-        assertEquals("38.22,15.24", at.key)
-        assertEquals("Milazzo", at.label)
-        assertTrue(Weather.forecastUrl(at.latitude, at.longitude).contains("latitude=38.22&longitude=15.24"))
+        assertEquals("43.77,11.26", at.key)
+        assertEquals("Firenze", at.label)
+        assertTrue(Weather.forecastUrl(at.latitude, at.longitude).contains("latitude=43.77&longitude=11.26"))
 
         val estimated = SavedLocation("IT", "Italia", source = LocationSource.ESTIMATED)
         assertEquals(WeatherQuery.Named("Rome", "IT", null), Weather.query(estimated, "Europe/Rome", "IT"))
