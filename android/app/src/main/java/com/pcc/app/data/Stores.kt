@@ -104,7 +104,7 @@ data class AppSettings(
         private val RETIRED_MODELS = mapOf("gemini-2.5-flash" to "gemini-3.8-flash")
 
         val ALL_WIDGETS = listOf("map", "clock", "cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "sonar", "quick", "network", "apps", "equalizer",
-            "cpu_temp", "gpu_temp", "storage", "system", "processes", "smarthome", "remote")
+            "cpu_temp", "gpu_temp", "storage", "system", "processes", "smarthome", "remote", "jarvis")
         /** The widgets of [DashboardState.defaults]: holographic map and clock first, then hardware, Spotify, audio and the rest. */
         val DEFAULT_WIDGETS = DashboardState.PHONE_ORDER
         private val LARGE_BY_DEFAULT = setOf("map", "spotify", "shortcuts", "sonar", "network", "apps", "quick", "equalizer", "storage", "system", "processes", "smarthome", "remote")

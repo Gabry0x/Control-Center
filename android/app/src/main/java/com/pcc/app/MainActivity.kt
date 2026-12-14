@@ -260,7 +260,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             composable("home") {
                 HomeScreen(onPair = { nav.navigate("pair") }, onSettings = { openTab("settings") },
                     onOpenSection = { id -> container.sectionRequest.value = id; openTab("workspace") }, onOpenMacros = { nav.navigate("macros") },
-                    onSmartHome = { nav.navigate("smarthome") })
+                    onSmartHome = { nav.navigate("smarthome") }, onJarvis = { nav.navigate("jarvis") })
             }
             composable("workspace") { WorkspaceScreen(onEditButton = { s, b -> nav.navigate("editor/$s?button=${b ?: ""}") }, onMacros = { nav.navigate("macros") }) }
             composable("editor/{section}?button={button}", arguments = listOf(navArgument("button") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
@@ -268,8 +268,9 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             }
             composable("macros") { MacrosScreen { nav.popBackStack() } }
             composable("ai") { AiScreen() }
+            composable("jarvis") { com.pcc.app.features.jarvis.JarvisScreen(onBack = { nav.popBackStack() }) }
             composable("plugins") { PluginsScreen() }
-            composable("settings") { SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") }, onSmartHome = { nav.navigate("smarthome") }) }
+            composable("settings") { SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") }, onSmartHome = { nav.navigate("smarthome") }, onJarvis = { nav.navigate("jarvis") }) }
             composable("pair?link={link}", arguments = listOf(navArgument("link") { type = NavType.StringType; nullable = true; defaultValue = null })) { e -> PairingScreen(e.arguments?.getString("link")) { nav.popBackStack() } }
             composable("diagnostics") { DiagnosticsScreen { nav.popBackStack() } }
             composable("git") { GitScreen { nav.popBackStack() } }
@@ -279,6 +280,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     }
     }
     ConfirmationDialog()
+    com.pcc.app.features.jarvis.JarvisConfirmDialog()
     com.pcc.app.features.settings.AppUpdateDialog()
 }
 

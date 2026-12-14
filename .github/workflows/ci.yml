@@ -35,10 +35,14 @@ jobs:
       - name: Publish desktop agent (tray + SMTC)
         working-directory: windows-agent
         run: dotnet publish src/PcControlCenter.Agent -c Release -r win-x64 --self-contained true -p:WindowsDesktop=true -p:PublishSingleFile=true -o ../publish/agent
+      # Artifacts only feed "Publish latest build" right after: keep them 1 day so the account's free storage quota
+      # does not fill up, and don't fail the build when the quota is hit anyway.
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: windows-agent
           path: publish/agent
+          retention-days: 1
 
   android:
     name: Android (core tests, lint, APK)
@@ -74,7 +78,9 @@ jobs:
           grep -E 'What went wrong' -A6 build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
+          retention-days: 1
           name: android
           path: |
             android/app/build/outputs/apk/debug/*.apk

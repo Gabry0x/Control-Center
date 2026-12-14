@@ -85,7 +85,7 @@ internal fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.contentOrNu
 private const val WIDE = 4
 
 @Composable
-fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit, onSmartHome: () -> Unit = {}) {
+fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit, onSmartHome: () -> Unit = {}, onJarvis: () -> Unit = {}) {
     val c = LocalContainer.current
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val state by c.events.state.collectAsStateWithLifecycle()
@@ -139,7 +139,7 @@ fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (Strin
                 onCommit = ::saveLayout,
                 onRemove = ::remove,
                 onSettings = { settingsFor = it },
-            ) { item -> HomeWidget(item, settings, onOpenSection, onOpenMacros, onSmartHome) }
+            ) { item -> HomeWidget(item, settings, onOpenSection, onOpenMacros, onSmartHome, onJarvis) }
             if (items.isEmpty()) GlassCard {
                 Text("La dashboard è vuota", style = MaterialTheme.typography.titleMedium)
                 Text("Aggiungi i widget per vedere il PC a colpo d'occhio.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -214,7 +214,7 @@ private fun EditBar(onAdd: () -> Unit, onPreferences: () -> Unit, onDone: () -> 
 }
 
 @Composable
-private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit, onSmartHome: () -> Unit) {
+private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit, onSmartHome: () -> Unit, onJarvis: () -> Unit) {
     val id = item.id
     val large = item.w >= WIDE
     when (id) {
@@ -234,6 +234,7 @@ private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (St
         "processes" -> ProcessesWidget(limit = (item.h * 2 - 2).coerceIn(3, 14))
         "smarthome" -> SmartHomeWidget(large = item.w >= 6, onManage = onSmartHome)
         "remote" -> RemoteWidget(onManage = onSmartHome)
+        "jarvis" -> JarvisWidget(onJarvis)
     }
 }
 

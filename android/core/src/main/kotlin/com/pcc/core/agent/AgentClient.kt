@@ -176,6 +176,21 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     /** Measured RAM/CPU of the Windows agent: {"process": {"agent": {...}, "children": [...], "otherInstances": [...]}}. */
     suspend fun diagnostics(): JsonElement = call("GET", "/diagnostics", JsonElement.serializer(), null, timeoutMs = 15_000)
 
+    // ---- JARVIS (assistant running on the PC, AI through the Gemini API) ----------------------
+    private suspend fun jarvis(method: String, path: String, body: JsonObject? = null, timeoutMs: Long = 30_000): JsonElement =
+        call(method, "/jarvis$path", JsonElement.serializer(), body?.toString() ?: if (method == "GET" || method == "DELETE") null else "{}", timeoutMs = timeoutMs)
+
+    suspend fun jarvisState(): JsonElement = jarvis("GET", "/state")
+    /** A typed or dictated request. Long timeout: the AI may chain several tools. */
+    suspend fun jarvisAsk(text: String): JsonElement = jarvis("POST", "/ask", buildJsonObject { put("text", text) }, timeoutMs = 240_000)
+    suspend fun jarvisStop(): JsonElement = jarvis("POST", "/stop")
+    suspend fun jarvisClear(): JsonElement = jarvis("POST", "/clear")
+    suspend fun jarvisClearMemory(): JsonElement = jarvis("DELETE", "/memory")
+    suspend fun jarvisConfirm(id: String, approve: Boolean): JsonElement = jarvis("POST", "/confirm/$id", buildJsonObject { put("approve", approve) })
+    suspend fun jarvisSettings(): JsonElement = jarvis("GET", "/settings")
+    suspend fun jarvisUpdateSettings(changes: JsonObject): JsonElement = jarvis("PUT", "/settings", changes)
+    suspend fun jarvisTest(): JsonElement = jarvis("POST", "/test", timeoutMs = 20_000)
+
     // ---- Updates ----------------------------------------------------------------------------
     suspend fun updateStatus(): UpdateStatus = call("GET", "/update", UpdateStatus.serializer(), timeoutMs = 10_000)
     /** Asks the agent to check GitHub now (downloads included, so it can take a while). */

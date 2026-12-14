@@ -1,0 +1,86 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
+using PcControlCenter.Agent.Api;
+using PcControlCenter.Agent.Services;
+using PcControlCenter.Core.Jarvis;
+
+namespace PcControlCenter.Tests;
+
+public class JarvisSettingsEndpointTests
+{
+    [Fact]
+    public async Task Gemini_is_the_default_and_a_custom_endpoint_can_be_set()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pcc-jarvis-api-" + Guid.NewGuid().ToString("N"));
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Services.AddSingleton(new JarvisSettingsStore(dir));
+        builder.Services.AddSingleton<JarvisAssistant>(_ => throw new InvalidOperationException("Not used in this test."));
+        builder.Services.AddSingleton<JarvisMemory>();
+        builder.Services.AddSingleton<JarvisConfirmations>();
+        builder.Services.AddSingleton<JarvisDiagnostics>();
+        builder.Services.AddSingleton<ProcessMetrics>();
+        builder.Services.AddSingleton<HardwareHub>(_ => throw new InvalidOperationException("Not used in this test."));
+        builder.Services.AddSingleton(new OpenAiCompatibleClient(() => LlmSettings.Default));
+        builder.Services.AddSingleton<PcControlCenter.Core.Actions.ActionEngine>(_ => throw new InvalidOperationException("Not used in this test."));
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        JarvisEndpoints.Map(app.MapGroup("/api"));
+        try
+        {
+            await app.StartAsync();
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+            using var client = new HttpClient { BaseAddress = new Uri(address) };
+
+            var initial = await client.GetFromJsonAsync<JsonObject>("/api/jarvis/settings");
+            Assert.Equal("gemini", initial!["provider"]!.GetValue<string>());
+            Assert.Equal(LlmSettings.GeminiBaseUrl, initial["baseUrl"]!.GetValue<string>());
+            Assert.False(initial["hasApiKey"]!.GetValue<bool>());
+
+            using var custom = await client.PutAsJsonAsync("/api/jarvis/settings", new { provider = "custom", baseUrl = "http://localhost:1234/v1", model = "qwen3-8b", reasoningEffort = "" });
+            Assert.Equal(HttpStatusCode.OK, custom.StatusCode);
+            var saved = new JarvisSettingsStore(dir).Options;
+            Assert.Equal("http://localhost:1234/v1", saved.BaseUrl);
+            Assert.Equal("", saved.ReasoningEffort);
+
+            // Back to the Gemini preset: the official endpoint is restored whatever baseUrl the client sends.
+            using var gemini = await client.PutAsJsonAsync("/api/jarvis/settings", new { provider = "gemini", baseUrl = "http://evil.example/v1", model = "gemini-flash-latest", apiKey = "AIza-test" });
+            Assert.Equal(HttpStatusCode.OK, gemini.StatusCode);
+            var body = await gemini.Content.ReadFromJsonAsync<JsonObject>();
+            Assert.Equal(LlmSettings.GeminiBaseUrl, body!["baseUrl"]!.GetValue<string>());
+            Assert.DoesNotContain("AIza-test", body.ToJsonString()); // the key is never sent back
+
+            using var invalid = await client.PutAsJsonAsync("/api/jarvis/settings", new { reasoningEffort = "max" });
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        }
+        finally
+        {
+            await app.StopAsync();
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void Settings_of_the_old_FreeLLMAPI_jarvis_are_moved_to_gemini()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pcc-jarvis-old-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "jarvis.json"), """{ "enabled": true, "baseUrl": "http://localhost:3001/v1", "model": "auto", "localIntents": false, "voiceEnabled": true }""");
+            File.WriteAllBytes(Path.Combine(dir, "jarvis-key.bin"), new byte[] { 1, 2, 3 });
+            var store = new JarvisSettingsStore(dir);
+            Assert.Equal(LlmSettings.GeminiBaseUrl, store.Options.BaseUrl);
+            Assert.Equal("gemini-flash-latest", store.Options.Model);
+            Assert.False(store.Options.LocalIntents);
+            Assert.False(store.HasApiKey);
+            Assert.False(File.Exists(Path.Combine(dir, "jarvis-key.bin")));
+            Assert.Contains("\"Provider\"", File.ReadAllText(Path.Combine(dir, "jarvis.json")), StringComparison.OrdinalIgnoreCase);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}
