@@ -1,0 +1,114 @@
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using PcControlCenter.Core.Jarvis;
+
+namespace PcControlCenter.Tests;
+
+/// <summary>Faster answers: small talk on the PC or on a light model, and the answer spoken sentence by sentence.</summary>
+public class AuroraSpeedTests
+{
+    [Theory]
+    [InlineData("ciao Aurora, come stai?")]
+    [InlineData("come va?")]
+    [InlineData("ehi Aurora")]
+    [InlineData("Aurora, ci sei?")]
+    [InlineData("Aurora, svegliati")]
+    [InlineData("tutto bene?")]
+    public async Task Greetings_and_small_talk_are_answered_on_the_pc(string text)
+    {
+        var llm = new ScriptedLlm();
+        var jarvis = new JarvisAssistant(new TestHost().Engine, llm, new JarvisMemory(), new AutoConfirm(true), () => "PC");
+        var answer = await jarvis.AskAsync(text);
+        Assert.NotEmpty(answer);
+        Assert.Empty(llm.Calls);
+        Assert.True(jarvis.LastTurnLocal);
+    }
+
+    [Theory]
+    [InlineData("raccontami una barzelletta", true)]
+    [InlineData("che ne pensi dei gatti?", true)]
+    [InlineData("apri chrome e cerca il meteo", false)]
+    [InlineData("spiegami come funziona un transistor", false)]
+    [InlineData("metti un po' di musica", false)]
+    [InlineData("cosa mi consigli per l'esame?", false)]
+    public void Small_talk_is_told_from_requests_that_need_the_main_model(string text, bool small) =>
+        Assert.Equal(small, JarvisAssistant.IsSmallTalk(text));
+
+    [Fact]
+    public async Task Small_talk_goes_to_the_quick_model_without_reasoning_and_a_refusal_falls_back()
+    {
+        var bodies = new List<JsonNode>();
+        var client = new OpenAiCompatibleClient(() => LlmSettings.Default with { ApiKey = "AIza-test", FallbackModels = Array.Empty<string>() }, new Handler(req =>
+        {
+            var body = JsonNode.Parse(req.Content!.ReadAsStringAsync().GetAwaiter().GetResult())!;
+            bodies.Add(body);
+            return body["reasoning_effort"]?.GetValue<string>() == "none"
+                ? Json(HttpStatusCode.BadRequest, """{"error":{"code":400,"message":"Thinking budget 0 is not supported for this model.","status":"INVALID_ARGUMENT"}}""")
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(
+                    "data: {\"model\":\"m\",\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"Ahah, ecco una barzelletta.\"}}]}\n\ndata: [DONE]\n\n",
+                    Encoding.UTF8, "text/event-stream") };
+        }));
+        var jarvis = new JarvisAssistant(new TestHost().Engine, client, new JarvisMemory(), new AutoConfirm(true), () => "PC")
+            { TierModel = t => t == AiTier.Quick ? ("gemini-flash-lite-latest", "none") : t == AiTier.Deep ? ("gemini-flash-latest", "high") : null };
+
+        Assert.Equal("Ahah, ecco una barzelletta.", await jarvis.AskAsync("raccontami una barzelletta"));
+        Assert.Equal("gemini-flash-lite-latest", bodies[0]["model"]!.GetValue<string>());
+        Assert.Equal("none", bodies[0]["reasoning_effort"]!.GetValue<string>());
+        Assert.Equal("gemini-flash-lite-latest", bodies[1]["model"]!.GetValue<string>());   // same model again…
+        Assert.Equal("low", bodies[1]["reasoning_effort"]!.GetValue<string>());           // …with its usual effort
+
+        bodies.Clear();
+        await jarvis.AskAsync("che ne pensi dei gatti?");
+        Assert.Single(bodies);                                                             // the refusal is remembered
+
+        bodies.Clear();
+        await jarvis.AskAsync("dove si trova Parigi rispetto a Londra?");
+        Assert.Equal("gemini-flash-latest", bodies[0]["model"]!.GetValue<string>());       // normal questions: the main model…
+        Assert.Equal("low", bodies[0]["reasoning_effort"]!.GetValue<string>());
+
+        bodies.Clear();
+        await jarvis.AskAsync("pensa bene: conviene un ESP32 o un Raspberry per la stazione meteo?");
+        Assert.Equal("high", bodies[0]["reasoning_effort"]!.GetValue<string>());          // …hard ones reason more
+    }
+
+    [Theory]
+    [InlineData("raccontami una barzelletta", AiTier.Quick)]
+    [InlineData("rispondi veloce: capitale della Francia?", AiTier.Quick)]
+    [InlineData("chi era Garibaldi?", AiTier.Normal)]
+    [InlineData("scrivimi uno script Python che rinomina i file", AiTier.Deep)]
+    [InlineData("calcola la resistenza per un led a 5 volt", AiTier.Deep)]
+    [InlineData("pensaci bene, cosa mi conviene comprare?", AiTier.Deep)]
+    public void The_tier_is_chosen_from_the_request(string text, AiTier tier) => Assert.Equal(tier, JarvisAssistant.ChooseTier(text, topicTools: false));
+
+    [Fact]
+    public void The_answer_is_cut_into_sentences_as_it_streams()
+    {
+        var c = new SpeechChunker();
+        var said = new List<string>();
+        foreach (var piece in new[] { "Certo! Il transistor ", "è un componente a 3.5 volt. Fun", "ziona come un interruttore.\nPoi c'è", " altro" })
+            said.AddRange(c.Push(piece));
+        said.AddRange(c.Flush());
+        Assert.Equal(new[] { "Certo! Il transistor è un componente a 3.5 volt.", "Funziona come un interruttore.", "Poi c'è altro" }, said);
+    }
+
+    [Fact]
+    public async Task Each_sentence_is_published_for_the_phone_while_the_answer_is_written()
+    {
+        var llm = new ScriptedLlm();
+        var jarvis = new JarvisAssistant(new TestHost().Engine, llm, new JarvisMemory(), new AutoConfirm(true), () => "PC") { UseLocalIntents = false };
+        var speak = new List<JsonObject>();
+        jarvis.Event += e => { if (e.Type == "speak") speak.Add(e.Data); };
+        jarvis.PublishSpeech("r1", 0, "Prima frase.");
+        Assert.Equal("r1", speak.Single()["rid"]!.GetValue<string>());
+        Assert.Equal("Prima frase.", speak.Single()["text"]!.GetValue<string>());
+    }
+
+    private static HttpResponseMessage Json(HttpStatusCode code, string body) =>
+        new(code) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(send(request));
+    }
+}

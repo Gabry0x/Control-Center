@@ -20,10 +20,16 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
+import kotlin.math.roundToLong
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 
 /**
  * The phone side of Aurora. Aurora itself (AI through the Gemini API, tools) runs on the PC; here we mirror its state
@@ -43,6 +49,8 @@ class JarvisController(
     private val scope: CoroutineScope,
     val voice: PhoneVoice,
     private val input: VoiceInput,
+    /** Timings of each request (where the seconds go), written to the app's diagnostics log. */
+    private val log: (String) -> Unit = {},
 ) {
     enum class Ears { OFF, WAKE, REQUEST }
 
@@ -83,7 +91,11 @@ class JarvisController(
     private var retry: Job? = null
 
     init {
-        scope.launch { events.jarvisEvents.collect { (type, data) -> _ui.update { JarvisReducer.apply(it, type, data) } } }
+        scope.launch {
+            events.jarvisEvents.collect { (type, data) ->
+                if (type == "speak") onSpeak(data as? JsonObject) else _ui.update { JarvisReducer.apply(it, type, data) }
+            }
+        }
         scope.launch { events.state.collect { if (it == ConnectionState.CONNECTED) refresh(); resumeWaiting() } }
         scope.launch { voice.speaking.collect { if (!it) resumeWaiting() } }
     }
@@ -104,19 +116,73 @@ class JarvisController(
     fun submit(text: String) {
         val request = text.trim()
         if (request.isEmpty() || _asking.value) return
+        val heardAt = System.currentTimeMillis()
+        val recognitionMs = input.endOfSpeechAt.takeIf { it > 0 && heardAt - it < 30_000 }?.let { heardAt - it }
         scope.launch {
             _asking.value = true
             voice.stop()
             resumeWaiting()
-            val answer = runCatching { (client().jarvisAsk(request) as? JsonObject)?.get("answer").let { (it as? JsonPrimitive)?.contentOrNull.orEmpty() } }
+            val rid = UUID.randomUUID().toString().take(12)
+            streamRid = rid
+            streamed = 0
+            val response = runCatching { client().jarvisAsk(request, rid) as? JsonObject }
+            val answeredAt = System.currentTimeMillis()
             _asking.value = false
-            answer.onSuccess { a ->
-                voice.speak(a) { if (WakePhrase.asksQuestion(a)) listenForRequest() else resumeWaiting() }
+            response.onSuccess { o ->
+                val a = (o?.get("answer") as? JsonPrimitive)?.contentOrNull.orEmpty()
+                val spoken = (o?.get("spoken") as? JsonPrimitive)?.intOrNull ?: 0
+                val after: () -> Unit = {
+                    logTiming(request, recognitionMs, heardAt, answeredAt, o?.get("timing") as? JsonObject)
+                    if (WakePhrase.asksQuestion(a)) listenForRequest() else resumeWaiting()
+                }
+                if (spoken > 0 && streamed > 0) {
+                    // The last sentences may come on the live connection a moment after the HTTP answer.
+                    withTimeoutOrNull(1_500) { while (streamed < spoken) delay(40) }
+                    streamRid = null
+                    voice.endStream(after)
+                } else {
+                    streamRid = null
+                    voice.speak(a, after)
+                }
             }.onFailure {
+                streamRid = null
+                voice.stop()
                 _notices.tryEmit("✗ " + (it.message ?: "Aurora non ha risposto"))
                 resumeWaiting()
             }
         }
+    }
+
+    /** Request being answered and how many of its sentences arrived (the PC sends them while it writes). */
+    private var streamRid: String? = null
+    private var streamed = 0
+
+    private fun onSpeak(data: JsonObject?) {
+        val rid = streamRid ?: return
+        val o = data ?: return
+        if ((o["rid"] as? JsonPrimitive)?.contentOrNull != rid) return
+        val text = (o["text"] as? JsonPrimitive)?.contentOrNull ?: return
+        if (streamed == 0) voice.beginStream()
+        streamed++
+        voice.streamSentence(text)
+    }
+
+    private fun logTiming(request: String, recognitionMs: Long?, heardAt: Long, answeredAt: Long, timing: JsonObject?) {
+        fun n(key: String) = (timing?.get(key) as? JsonPrimitive)?.doubleOrNull?.roundToLong()
+        val voiceMs = voice.lastStartedAt.takeIf { it >= heardAt }?.let { it - heardAt }
+        val where = when {
+            timing == null -> ""
+            (timing["local"] as? JsonPrimitive)?.booleanOrNull == true -> " · risposta del PC senza AI"
+            else -> " · AI " + listOfNotNull((timing["tier"] as? JsonPrimitive)?.contentOrNull, (timing["model"] as? JsonPrimitive)?.contentOrNull).joinToString(" ")
+        }
+        log(
+            "«${request.take(40)}»" +
+                (recognitionMs?.let { " · riconoscimento $it ms" } ?: "") +
+                (n("firstTextMs")?.let { " · prima frase dal PC $it ms" } ?: "") +
+                (n("totalMs")?.let { " · PC $it ms" } ?: "") +
+                " · risposta al telefono ${answeredAt - heardAt} ms" +
+                (voiceMs?.let { " · voce dopo $it ms" } ?: "") + where,
+        )
     }
 
     // ------------------------------------------------------------------ listening

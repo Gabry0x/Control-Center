@@ -25,6 +25,9 @@ class VoiceInput(context: Context) {
     private var recognizerOnDevice = false
     private var onDeviceUnavailable = false
     private var session = 0
+    /** When the recognizer heard the end of the last request (0 = not reported): to measure how long it took to give the text. */
+    var endOfSpeechAt = 0L
+        private set
 
     /** The microphone permission was asked once at the first start (not asked again on every launch). */
     var askedPermission: Boolean
@@ -72,7 +75,7 @@ class VoiceInput(context: Context) {
             // The recognizer's own measure of the user's voice (about -2..10 dB): drives the hologram while listening.
             override fun onRmsChanged(rmsdB: Float) { if (id == session && !wake) onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
+            override fun onEndOfSpeech() { if (id == session && !wake) endOfSpeechAt = System.currentTimeMillis() }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -82,6 +85,10 @@ class VoiceInput(context: Context) {
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !wake)
         if (wake) intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        // A request ends after a shorter pause than the default (recognizers that support it): the answer starts sooner.
+        else intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
+        endOfSpeechAt = 0L
         try { r.startListening(intent) } catch (e: RuntimeException) { finish(emptyList(), SpeechRecognizer.ERROR_CLIENT) }
     }
 
