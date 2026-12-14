@@ -63,10 +63,10 @@ public sealed record LlmSettings(string BaseUrl, string? ApiKey, string Model, I
     public const string OpenAiBaseUrl = "https://api.openai.com/v1";
     /// <summary>
     /// FreeLLMAPI (github.com/tashfeenahmed/freellmapi) running on this PC: one endpoint over the user's own free-tier keys.
-    /// The Windows/macOS desktop app listens on 127.0.0.1:31415 (Docker and server installs use 3001).
+    /// It listens on IPv4 loopback only, so "localhost" can fail where it resolves to ::1 first: 127.0.0.1 always works.
     /// </summary>
-    public const string FreeLlmApiBaseUrl = "http://127.0.0.1:31415/v1";
-    /// <summary>Default written by 2.8.2, which only fits Docker installs: moved to the desktop app's address.</summary>
+    public const string FreeLlmApiBaseUrl = "http://127.0.0.1:3001/v1";
+    /// <summary>Default written by 2.8.2 ("localhost"): moved to 127.0.0.1.</summary>
     public const string OldFreeLlmApiBaseUrl = "http://localhost:3001/v1";
     /// <summary>FreeLLMAPI's router picks the best available model for each request.</summary>
     public const string FreeLlmApiModel = "auto";

@@ -95,7 +95,7 @@ public class JarvisSettingsEndpointTests
     }
 
     [Fact]
-    public void FreeLLMAPI_docker_address_from_2_8_2_moves_to_the_desktop_app()
+    public void FreeLLMAPI_localhost_from_2_8_2_moves_to_127_0_0_1()
     {
         var dir = Path.Combine(Path.GetTempPath(), "pcc-jarvis-port-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -103,8 +103,8 @@ public class JarvisSettingsEndpointTests
         {
             File.WriteAllText(Path.Combine(dir, "jarvis.json"), """{ "provider": "freellmapi", "baseUrl": "http://localhost:3001/v1", "model": "auto", "freeLlmApiUrl": "http://localhost:3001/v1" }""");
             var o = new JarvisSettingsStore(dir).Options;
-            Assert.Equal("http://127.0.0.1:31415/v1", o.BaseUrl);
-            Assert.Equal("http://127.0.0.1:31415/v1", o.FreeLlmApiUrl);
+            Assert.Equal("http://127.0.0.1:3001/v1", o.BaseUrl);
+            Assert.Equal("http://127.0.0.1:3001/v1", o.FreeLlmApiUrl);
         }
         finally { Directory.Delete(dir, true); }
     }

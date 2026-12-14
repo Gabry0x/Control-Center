@@ -4,8 +4,8 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 ### Fixed
-- FreeLLMAPI: l'indirizzo predefinito ora è quello dell'app desktop per Windows, `http://127.0.0.1:31415/v1`
-  (prima `localhost:3001`, che vale solo per l'installazione con Docker). Le impostazioni salvate con il vecchio
+- FreeLLMAPI: l'indirizzo predefinito ora è `http://127.0.0.1:3001/v1` invece di `localhost:3001`. FreeLLMAPI ascolta
+  solo su IPv4 e su alcuni PC "localhost" porta a IPv6 e non risponde. Le impostazioni salvate con il vecchio
   indirizzo vengono aggiornate da sole.
 
 ## [2.8.2] - 2026-12-14
