@@ -4,6 +4,15 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.8.7] - 2026-12-14
+### Changed
+- Ricerche web più approfondite. Prima "cerca …" leggeva solo i titoli dei primi risultati. Ora Aurora usa il nuovo
+  strumento `research_web`: cerca, legge in parallelo le prime 3 pagine (una per sito, saltando video e social, al
+  massimo 7 secondi per pagina) e tiene i brani più pertinenti alla domanda. Risponde con i dati concreti trovati
+  (numeri, nomi, date) in poche frasi e cita una o due fonti per nome del sito. Se i brani non bastano, rifà la ricerca
+  con parole diverse (al massimo tre volte).
+- "Cerca su Google/YouTube …" continua ad aprire la ricerca nel browser come prima.
+
 ## [2.8.6] - 2026-12-14
 ### Fixed
 - Aurora non resta più in silenzio per minuti quando Gemini è lento o sovraccarico. Prima ogni tentativo aspettava
