@@ -621,13 +621,20 @@ public class PersonalityTests
     }
 
     [Fact]
+    public void Calling_aurora_by_name_is_not_part_of_the_request()
+    {
+        Assert.Equal("apri Chrome", IntentRouter.Clean("Aurora, apri Chrome"));
+        Assert.Equal("apri Chrome", IntentRouter.Clean("apri Chrome, Aurora"));
+    }
+
+    [Fact]
     public void Formal_requests_get_no_casual_or_ironic_lines()
     {
         var composer = new ResponseComposer(new Random(5), () => new DateTimeOffset(2026, 11, 25, 2, 0, 0, TimeSpan.Zero)) { Irony = 50 };
         for (var i = 0; i < 30; i++)
         {
             var l = composer.Say(Situation.Wake, tone: Tone.Formal);
-            Assert.DoesNotContain("Ancora sveglio", l);
+            Assert.DoesNotContain("Ancora in piedi", l);
             Assert.DoesNotContain("Lavoro notturno", l);
         }
         Assert.Equal(Tone.Formal, IntentRouter.DetectTone("Potrebbe cortesemente aprire Chrome?"));

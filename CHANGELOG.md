@@ -4,6 +4,24 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.8.1] - 2026-12-14
+### Added
+- **JARVIS ora si chiama Aurora** e parla al femminile (app, widget, risposte e prompt del modello).
+- **"Aurora, svegliati"** senza toccare nulla: il telefono aspetta sempre la frase e poi ascolta la richiesta, anche
+  con l'app in background o lo schermo spento, grazie a un servizio con notifica fissa "Aurora ti ascolta" (con il tasto
+  Disattiva). Attivo di default: al primo avvio l'app chiede il permesso del microfono (e delle notifiche su Android 13+).
+  Si può dire tutto insieme: "Aurora svegliati, accendi la luce". Con l'app aperta si apre la schermata di Aurora.
+  Limiti di Android: l'ascolto riparte quando apri l'app (non all'accensione del telefono), il microfono acceso consuma
+  batteria, e alcuni telefoni possono bloccare il riconoscimento vocale a schermo spento o fare un suono a ogni riavvio.
+- **Risposte alle sue domande**: quando la risposta di Aurora finisce con una domanda, dopo averla letta il telefono
+  ascolta subito la tua risposta, senza ripetere la frase di attivazione.
+- Il microfono ora ascolta dentro l'app (con la trascrizione mentre parli) invece di aprire la finestra di Google;
+  se il permesso del microfono viene negato resta la finestra di sistema.
+- **Riserva OpenAI**: quando il limite gratuito di Gemini è esaurito (anche sui modelli Gemini di riserva), Aurora
+  continua con OpenAI usando **una tua chiave** (Impostazioni di Aurora → Riserva OpenAI, salvata cifrata sul PC come
+  la chiave Gemini). Modello predefinito `gpt-5-mini`, modificabile. Si torna a Gemini da solo quando il limite si
+  azzera. Nessuna rotazione di chiavi: una sola chiave, solo per i limiti esauriti.
+
 ## [2.8.0] - 2026-12-14
 ### Added
 - **JARVIS è tornato, con Gemini.** Chiedigli a voce o per iscritto di aprire app, cercare sul web, gestire musica,

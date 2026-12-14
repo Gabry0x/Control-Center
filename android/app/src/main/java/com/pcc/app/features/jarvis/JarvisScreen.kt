@@ -1,5 +1,6 @@
 package com.pcc.app.features.jarvis
 
+import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.HearingDisabled
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Settings
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -75,9 +79,11 @@ import com.pcc.core.jarvis.JarvisReducer
 import kotlinx.coroutines.launch
 
 /**
- * JARVIS: the assistant running on the PC, powered by Gemini. The orb shows its state live (standby, thinking,
- * executing, error); below are the action in progress and the conversation. The mic button dictates a request with the
- * phone's speech recognizer; the answers can be read aloud by the phone. No audio is processed on the PC.
+ * Aurora: the assistant running on the PC, powered by Gemini. The orb shows its state live (standby, listening,
+ * thinking, executing, speaking, error); below are the action in progress and the conversation. The mic button listens
+ * for a request with the phone's speech recognizer, the ear button turns "Aurora, svegliati" on or off (on by default,
+ * also in the background through AuroraListenService),
+ * and the answers can be read aloud by the phone. No audio is processed on the PC.
  */
 @Composable
 fun JarvisScreen(onBack: () -> Unit) {
@@ -87,24 +93,31 @@ fun JarvisScreen(onBack: () -> Unit) {
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
     var input by rememberSaveable { mutableStateOf("") }
-    var sending by remember { mutableStateOf(false) }
+    val sending by c.jarvis.asking.collectAsStateWithLifecycle()
+    val ears by c.jarvis.ears.collectAsStateWithLifecycle()
+    val heard by c.jarvis.heard.collectAsStateWithLifecycle()
+    val wakeWord by c.jarvis.wakeWord.collectAsStateWithLifecycle()
+    val speaking by c.jarvis.voice.speaking.collectAsStateWithLifecycle()
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val speak by c.jarvis.voice.speakReplies.collectAsStateWithLifecycle()
     val connected = connection == ConnectionState.CONNECTED
     LaunchedEffect(connected) { if (connected) c.jarvis.refresh() }
+    LaunchedEffect(Unit) { c.jarvis.notices.collect { snackbar.showSnackbar(it) } }
+    // While the phone listens or talks, the orb shows it (the PC only knows about thinking and executing).
+    val phase = when {
+        ears == JarvisController.Ears.REQUEST -> JarvisPhase.LISTENING
+        speaking && (ui.phase == JarvisPhase.STANDBY || ui.phase == JarvisPhase.SPEAKING) -> JarvisPhase.SPEAKING
+        else -> ui.phase
+    }
 
     fun send(spoken: String? = null) {
         val text = (spoken ?: input).trim()
         if (text.isEmpty() || sending) return
         if (spoken == null) input = ""
-        sending = true
-        scope.launch {
-            c.jarvis.ask(text).onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "JARVIS non ha risposto")) }
-            sending = false
-        }
+        c.jarvis.submit(text)
     }
     fun act(block: suspend () -> Result<Unit>) = scope.launch { block().onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Operazione non riuscita")) } }
-    // Dictation with the phone's speech recognizer (system dialog: no microphone permission needed by the app).
+    // Fallback without the microphone permission: the system's speech dialog.
     val dictation = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val heard = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
         if (result.resultCode == Activity.RESULT_OK && !heard.isNullOrBlank()) send(heard)
@@ -113,24 +126,55 @@ fun JarvisScreen(onBack: () -> Unit) {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
-            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Parla con JARVIS")
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Parla con Aurora")
         c.jarvis.voice.stop()
         try { dictation.launch(intent) } catch (_: ActivityNotFoundException) { scope.launch { snackbar.showSnackbar("Riconoscimento vocale non disponibile su questo telefono") } }
+    }
+    // In-app listening needs the microphone permission: asked the first time the mic or the wake word is used.
+    var afterPermission by remember { mutableStateOf<String?>(null) }
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val what = afterPermission
+        afterPermission = null
+        when {
+            what == "wake" && granted -> c.jarvis.setWakeWord(true)
+            what == "wake" -> scope.launch { snackbar.showSnackbar("Senza il permesso del microfono Aurora non può sentire \"Aurora, svegliati\"") }
+            granted && c.jarvis.canListen() -> c.jarvis.listenNow()
+            else -> listen()
+        }
+    }
+    fun mic() {
+        when {
+            ears == JarvisController.Ears.REQUEST -> c.jarvis.stopListening()
+            c.jarvis.canListen() -> c.jarvis.listenNow()
+            !c.jarvis.hasMicPermission() -> { afterPermission = "mic"; micPermission.launch(Manifest.permission.RECORD_AUDIO) }
+            else -> listen()
+        }
+    }
+    fun toggleWake() {
+        when {
+            wakeWord -> c.jarvis.setWakeWord(false)
+            c.jarvis.hasMicPermission() -> c.jarvis.setWakeWord(true)
+            else -> { afterPermission = "wake"; micPermission.launch(Manifest.permission.RECORD_AUDIO) }
+        }
     }
 
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Indietro") }
             Column(Modifier.weight(1f)) {
-                Text("JARVIS", style = MaterialTheme.typography.titleLarge)
+                Text("Aurora", style = MaterialTheme.typography.titleLarge)
                 Text(if (!connected) "PC non connesso" else ui.model?.let { "Sul tuo PC · $it" } ?: "Sul tuo PC",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(onClick = { toggleWake() }) {
+                Icon(if (wakeWord) Icons.Rounded.Hearing else Icons.Rounded.HearingDisabled,
+                    if (wakeWord) "Non ascoltare \"Aurora, svegliati\"" else "Ascolta \"Aurora, svegliati\"", tint = if (wakeWord) Tokens.violet else LocalContentColor.current)
             }
             IconButton(onClick = { c.jarvis.voice.setSpeakReplies(!speak) }) {
                 Icon(if (speak) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, if (speak) "Non leggere le risposte" else "Leggi le risposte ad alta voce")
             }
             IconButton(onClick = { act { c.jarvis.clear() } }, enabled = connected) { Icon(Icons.Rounded.DeleteSweep, "Cancella la conversazione") }
-            IconButton(onClick = { settingsOpen = true }, enabled = connected) { Icon(Icons.Rounded.Settings, "Impostazioni JARVIS") }
+            IconButton(onClick = { settingsOpen = true }, enabled = connected) { Icon(Icons.Rounded.Settings, "Impostazioni Aurora") }
         }
 
         val list = rememberLazyListState()
@@ -139,16 +183,25 @@ fun JarvisScreen(onBack: () -> Unit) {
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Tokens.pad, vertical = 8.dp)) {
             item(key = "orb") {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    JarvisOrb(ui.phase)
+                    JarvisOrb(phase)
                     Spacer(Modifier.height(8.dp))
-                    StatusPill(ui.phase.label(), ui.phase.color())
+                    StatusPill(phase.label(), phase.color())
+                    val earsHint = when {
+                        ears == JarvisController.Ears.REQUEST -> heard ?: "Parla pure"
+                        ears == JarvisController.Ears.WAKE -> "Di' \"Aurora, svegliati\""
+                        else -> null
+                    }
+                    AnimatedVisibility(earsHint != null, enter = fadeIn(), exit = fadeOut()) {
+                        Text(earsHint ?: "", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp, start = 16.dp, end = 16.dp))
+                    }
                     AnimatedVisibility(ui.action != null && ui.phase == JarvisPhase.EXECUTING, enter = fadeIn(), exit = fadeOut()) {
                         Text(ui.action?.let { JarvisReducer.describe(it.tool) } ?: "", style = MaterialTheme.typography.labelLarge, color = Tokens.cyan, modifier = Modifier.padding(top = 6.dp))
                     }
                     Spacer(Modifier.height(16.dp))
                 }
             }
-            if (!connected) item(key = "offline") { Notice("Collegati al PC per parlare con JARVIS.") }
+            if (!connected) item(key = "offline") { Notice("Collegati al PC per parlare con Aurora.") }
             else if (ui.error != null) item(key = "error") {
                 Notice(ui.error!!, action = "Impostazioni") { settingsOpen = true }
             }
@@ -156,7 +209,8 @@ fun JarvisScreen(onBack: () -> Unit) {
                 Notice("Inserisci la chiave API gratuita di Google AI Studio (aistudio.google.com/apikey) per usare Gemini.", action = "Imposta") { settingsOpen = true }
             }
             if (ui.lines.isEmpty() && connected) item(key = "hint") {
-                Text("Premi il microfono o scrivi qui sotto.\nEsempio: \"Apri Chrome e cerca i migliori oscilloscopi USB\" oppure \"Accendi la luce della scrivania\".",
+                Text((if (wakeWord) "Di' \"Aurora, svegliati\", premi il microfono o scrivi qui sotto." else "Premi il microfono o scrivi qui sotto. Riaccendi l'orecchio in alto per svegliare Aurora con \"Aurora, svegliati\", anche ad app chiusa.") +
+                    "\nEsempio: \"Apri Chrome e cerca i migliori oscilloscopi USB\" oppure \"Accendi la luce della scrivania\".",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
             }
             items(ui.lines.withIndex().toList(), key = { "line-${it.index}" }) { (_, line) -> Bubble(line) }
@@ -165,15 +219,16 @@ fun JarvisScreen(onBack: () -> Unit) {
 
         // Controls: mic (dictation on the phone), stop, and a text field for typed requests.
         Row(Modifier.fillMaxWidth().padding(Tokens.pad), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text("Scrivi a JARVIS…") }, singleLine = true, enabled = connected,
+            OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text("Scrivi ad Aurora…") }, singleLine = true, enabled = connected,
                 shape = RoundedCornerShape(Tokens.radiusM),
                 trailingIcon = { IconButton(onClick = { send() }, enabled = input.isNotBlank() && !sending) { Icon(Icons.AutoMirrored.Rounded.Send, "Invia") } })
-            val busy = ui.phase != JarvisPhase.STANDBY && ui.phase != JarvisPhase.ERROR
-            if (busy) FilledIconButton(onClick = { act { c.jarvis.stop() } }, modifier = Modifier.size(56.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Tokens.danger, contentColor = Color.White)) { Icon(Icons.Rounded.Stop, "Ferma JARVIS") }
-            else FilledIconButton(onClick = { listen() }, enabled = connected && !sending, modifier = Modifier.size(56.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Tokens.violet, contentColor = Color.White)) {
-                Icon(if (connected) Icons.Rounded.Mic else Icons.Rounded.MicOff, "Parla con JARVIS")
+            val busy = (ui.phase != JarvisPhase.STANDBY && ui.phase != JarvisPhase.ERROR) || speaking
+            val listening = ears == JarvisController.Ears.REQUEST
+            if (busy && !listening) FilledIconButton(onClick = { act { c.jarvis.stop() } }, modifier = Modifier.size(56.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Tokens.danger, contentColor = Color.White)) { Icon(Icons.Rounded.Stop, "Ferma Aurora") }
+            else FilledIconButton(onClick = { mic() }, enabled = connected && !sending, modifier = Modifier.size(56.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (listening) Tokens.cyan else Tokens.violet, contentColor = Color.White)) {
+                Icon(if (connected && !listening) Icons.Rounded.Mic else Icons.Rounded.MicOff, if (listening) "Smetti di ascoltare" else "Parla con Aurora")
             }
         }
     }

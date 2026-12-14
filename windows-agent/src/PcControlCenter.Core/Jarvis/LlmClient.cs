@@ -48,8 +48,40 @@ public sealed record LlmSettings(string BaseUrl, string? ApiKey, string Model, I
     /// </summary>
     public bool DisableThinking { get; init; } = true;
 
-    /// <summary>Sampling temperature: low keeps tool arguments exact, the variety of the wording comes from the prompt.</summary>
-    public double Temperature { get; init; } = 0.4;
+    /// <summary>
+    /// Sampling temperature: low keeps tool arguments exact, the variety of the wording comes from the prompt.
+    /// Null = not sent (OpenAI reasoning models accept only their default).
+    /// </summary>
+    public double? Temperature { get; init; } = 0.4;
+
+    /// <summary>
+    /// Backup endpoint (the user's own OpenAI key) used only when this one has run out of quota or is rate-limited:
+    /// one key, one model, no rotation. Null = no backup.
+    /// </summary>
+    public LlmSettings? Backup { get; init; }
+
+    public const string OpenAiBaseUrl = "https://api.openai.com/v1";
+    public const string DefaultOpenAiModel = "gpt-5-mini";
+
+    /// <summary>Settings for the OpenAI backup with the user's key and <paramref name="model"/>.</summary>
+    public static LlmSettings OpenAiBackup(string apiKey, string? model, TimeSpan timeout)
+    {
+        var m = string.IsNullOrWhiteSpace(model) ? DefaultOpenAiModel : model.Trim();
+        var reasoning = IsOpenAiReasoningModel(m);
+        return new LlmSettings(OpenAiBaseUrl, apiKey, m, Array.Empty<string>(), timeout)
+        {
+            // GPT-5 / o-series reject a custom temperature and accept reasoning_effort; older chat models the opposite.
+            Temperature = reasoning ? null : 0.4,
+            ReasoningEffort = reasoning ? "low" : null,
+            AllowModelOverride = false,
+        };
+    }
+
+    public static bool IsOpenAiReasoningModel(string model) =>
+        System.Text.RegularExpressions.Regex.IsMatch(model, @"^(?:gpt-5|o\d)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>False for the backup: the per-request model choice (a Gemini model) means nothing there.</summary>
+    public bool AllowModelOverride { get; init; } = true;
 }
 
 /// <summary>
@@ -144,19 +176,51 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     {
         var when = reset is { } r && r > TimeSpan.Zero ? $" Riprova tra circa {Math.Max(1, (int)Math.Ceiling(r.TotalSeconds))} secondi." : "";
         return "il limite di richieste del modello AI è esaurito (il piano gratuito di Gemini ha un tetto al minuto e al giorno)." + when +
-               " Puoi scegliere un altro modello nelle impostazioni di JARVIS. I comandi comuni funzionano comunque.";
+               " Puoi scegliere un altro modello nelle impostazioni di Aurora. I comandi comuni funzionano comunque.";
     }
 
     internal static string MissingKeyMessage(string model) =>
-        $"Il servizio AI non ha una chiave API utilizzabile per il modello «{model}». Inserisci la chiave nelle impostazioni di JARVIS" +
+        $"Il servizio AI non ha una chiave API utilizzabile per il modello «{model}». Inserisci la chiave nelle impostazioni di Aurora" +
         " (per Gemini: aistudio.google.com/apikey). I comandi comuni funzionano comunque.";
 
     internal const string KeyRejectedMessage =
-        "la chiave API è stata rifiutata. Controlla la chiave nelle impostazioni di JARVIS (per Gemini creala gratis su aistudio.google.com/apikey).";
+        "la chiave API è stata rifiutata. Controlla la chiave nelle impostazioni di Aurora (per Gemini creala gratis su aistudio.google.com/apikey).";
+
+    /// <summary>Endpoint that served the last successful request: "primary" or "backup".</summary>
+    public string? LastEndpoint { get; private set; }
+
+    /// <summary>The primary endpoint ran out of quota or is rate-limited and a backup is configured: switch to it.</summary>
+    private static bool UseBackup(LlmSettings s, LlmException e) => s.Backup is not null && e is RateLimited { MissingKey: false };
 
     public async Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
     {
         var s = settings();
+        try
+        {
+            var reply = await CompleteWithAsync(s, messages, tools, ct);
+            LastEndpoint = "primary";
+            return reply;
+        }
+        catch (LlmException e) when (UseBackup(s, e))
+        {
+            try
+            {
+                var reply = await CompleteWithAsync(s.Backup!, messages, tools, ct);
+                LastEndpoint = "backup";
+                return reply;
+            }
+            catch (LlmException b) { throw BackupFailed(e, b); }
+        }
+    }
+
+    /// <summary>Both failed: the user hears about the backup (the primary's limit is already known to be the cause).</summary>
+    private static LlmException BackupFailed(LlmException primary, LlmException backup) =>
+        new($"{primary.Message} — OpenAI backup failed too: {backup.Message}", userMessage:
+            "il limite di Gemini è esaurito e anche la riserva OpenAI non ha risposto (" +
+            (backup.UserMessage ?? backup.Message) + "). Controlla la chiave OpenAI nelle impostazioni di Aurora.");
+
+    private async Task<LlmReply> CompleteWithAsync(LlmSettings s, IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
+    {
         LlmException? last = null;
         foreach (var model in Available(s))
         {
@@ -181,7 +245,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     }
 
     private static List<string> Models(LlmSettings s) =>
-        new[] { ModelOverride.Value ?? s.Model, s.Model }.Concat(s.FallbackModels).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct().ToList();
+        new[] { (s.AllowModelOverride ? ModelOverride.Value : null) ?? s.Model, s.Model }.Concat(s.FallbackModels).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct().ToList();
 
     private static JsonObject Body(LlmSettings s, string model, IReadOnlyList<JsonObject> messages, JsonArray tools, bool stream)
     {
@@ -189,9 +253,9 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         {
             ["model"] = model,
             ["messages"] = new JsonArray(PrepareMessages(s, model, messages).Select(m => (JsonNode)m).ToArray()),
-            ["temperature"] = s.Temperature,
             ["stream"] = stream,
         };
+        if (s.Temperature is { } temperature) body["temperature"] = temperature;
         var offered = s.IsGemini ? GeminiTools.Sanitize(tools) : tools.DeepClone().AsArray();
         if (offered.Count > 0) { body["tools"] = offered; body["tool_choice"] = "auto"; }
         if (!string.IsNullOrWhiteSpace(s.ReasoningEffort)) body["reasoning_effort"] = s.ReasoningEffort.Trim().ToLowerInvariant();
@@ -210,6 +274,10 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         {
             var m = messages[i].DeepClone().AsObject();
             if (m["content"] is null && !s.IsGemini) m["content"] = "";
+            // Gemini's thought signatures ("extra_content" on tool calls) are only understood by Gemini: a history
+            // continued on another endpoint (the OpenAI backup) would be rejected with them.
+            if (!s.IsGemini && m["tool_calls"] is JsonArray calls)
+                foreach (var c in calls.OfType<JsonObject>()) c.Remove("extra_content");
             if (noThink && i == 0 && m["role"]?.ToString() == "system" && m["content"] is JsonValue v && v.TryGetValue<string>(out var text) && !text.Contains("/no_think"))
                 m["content"] = text + "\n/no_think";
             yield return m;
@@ -240,7 +308,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         HttpResponseMessage res;
         try { res = await _http.SendAsync(req, timeout.Token); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LlmException($"The AI did not answer within {s.Timeout.TotalSeconds:0} s", retryable: true); }
-        catch (HttpRequestException e) { throw new LlmException($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the JARVIS endpoint."); }
+        catch (HttpRequestException e) { throw new LlmException($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."); }
 
         using (res)
         {
@@ -344,6 +412,33 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     public async IAsyncEnumerable<LlmStreamChunk> CompleteStreamAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         var s = settings();
+        LlmException? switchToBackup = null;
+        await using (var primary = CompleteStreamWithAsync(s, messages, tools, ct).GetAsyncEnumerator(ct))
+        {
+            var emitted = false;
+            while (true)
+            {
+                bool hasNext;
+                try { hasNext = await primary.MoveNextAsync(); }
+                catch (LlmException e) when (!emitted && UseBackup(s, e)) { switchToBackup = e; break; }
+                if (!hasNext) { LastEndpoint = "primary"; yield break; }
+                emitted = true;
+                yield return primary.Current;
+            }
+        }
+        await using var backup = CompleteStreamWithAsync(s.Backup!, messages, tools, ct).GetAsyncEnumerator(ct);
+        while (true)
+        {
+            bool hasNext;
+            try { hasNext = await backup.MoveNextAsync(); }
+            catch (LlmException b) { throw BackupFailed(switchToBackup!, b); }
+            if (!hasNext) { LastEndpoint = "backup"; yield break; }
+            yield return backup.Current;
+        }
+    }
+
+    private async IAsyncEnumerable<LlmStreamChunk> CompleteStreamWithAsync(LlmSettings s, IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
         LlmException? last = null;
         foreach (var model in Available(s))
         {
@@ -382,7 +477,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         HttpResponseMessage res;
         try { res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LlmException($"The AI did not answer within {s.Timeout.TotalSeconds:0} s", retryable: true); }
-        catch (HttpRequestException e) { throw new LlmException($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the JARVIS endpoint."); }
+        catch (HttpRequestException e) { throw new LlmException($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."); }
 
         using (res)
         {

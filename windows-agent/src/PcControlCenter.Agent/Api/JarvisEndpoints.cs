@@ -10,7 +10,8 @@ public sealed record JarvisConfirmRequest(bool Approve);
 public sealed record JarvisEvalRequest(List<string>? Models);
 public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, string? Model, List<string>? FallbackModels, int? TimeoutSeconds, string? ApiKey, bool ClearApiKey = false,
     string? Provider = null, string? ReasoningEffort = null,
-    string? FastModel = null, bool? LocalIntents = null, bool? SmartToolSelection = null, bool? DisableThinking = null);
+    string? FastModel = null, bool? LocalIntents = null, bool? SmartToolSelection = null, bool? DisableThinking = null,
+    bool? OpenAiBackup = null, string? OpenAiModel = null, string? OpenAiKey = null, bool ClearOpenAiKey = false);
 
 /// <summary>
 /// /api/v1/jarvis — the phone talks to JARVIS (text; speech is recognized and spoken on the phone, so the agent loads
@@ -35,7 +36,7 @@ public static class JarvisEndpoints
 
         j.MapPost("/ask", async (JarvisAskRequest req, JarvisAssistant jarvis, JarvisSettingsStore settings, CancellationToken ct) =>
         {
-            if (!settings.Options.Enabled) return Results.Json(new { error = "JARVIS is disabled on this PC" }, statusCode: 409);
+            if (!settings.Options.Enabled) return Results.Json(new { error = "Aurora is disabled on this PC" }, statusCode: 409);
             if (string.IsNullOrWhiteSpace(req.Text) || req.Text.Length > 2000) return Results.BadRequest(new { error = "text is required (max 2000 characters)" });
             var answer = await jarvis.AskAsync(req.Text, ct);
             return Results.Ok(new { answer, state = jarvis.State.ToString().ToLowerInvariant() });
@@ -70,13 +71,18 @@ public static class JarvisEndpoints
                 LocalIntents = req.LocalIntents ?? o.LocalIntents,
                 SmartToolSelection = req.SmartToolSelection ?? o.SmartToolSelection,
                 DisableThinking = req.DisableThinking ?? o.DisableThinking,
+                OpenAiBackup = req.OpenAiBackup ?? o.OpenAiBackup,
+                OpenAiModel = req.OpenAiModel?.Trim() is { Length: > 0 } om ? om[..Math.Min(om.Length, 120)] : o.OpenAiModel,
             };
             if (!Uri.TryCreate(next.BaseUrl, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https"))
                 return Results.BadRequest(new { error = "baseUrl must be an http(s) URL, e.g. http://localhost:1234/v1" });
             if (next.ReasoningEffort is not ("" or "none" or "minimal" or "low" or "medium" or "high"))
                 return Results.BadRequest(new { error = "reasoningEffort must be empty, none, minimal, low, medium or high" });
-            if (req.ApiKey?.Length > 4096) return Results.BadRequest(new { error = "API key is too long" });
+            if (req.ApiKey?.Length > 4096 || req.OpenAiKey?.Length > 4096) return Results.BadRequest(new { error = "API key is too long" });
+            // One OpenAI key (the user's own): a pasted list is refused rather than rotated.
+            if (req.OpenAiKey?.Trim() is { Length: > 0 } ok && ok.Any(char.IsWhiteSpace)) return Results.BadRequest(new { error = "Enter a single OpenAI API key" });
             settings.Save(next, req.ApiKey, req.ClearApiKey);
+            settings.SaveOpenAiKey(req.OpenAiKey, req.ClearOpenAiKey);
             return Results.Ok(settings.ToJson());
         });
 
@@ -127,7 +133,7 @@ public static class JarvisEndpoints
                 ["process"] = proc,
                 ["ai"] = new JsonObject
                 {
-                    ["endpoint"] = o.BaseUrl, ["model"] = o.Model, ["fastModel"] = o.FastModel, ["lastServedModel"] = llm.LastModel,
+                    ["endpoint"] = o.BaseUrl, ["model"] = o.Model, ["fastModel"] = o.FastModel, ["lastServedModel"] = llm.LastModel, ["lastEndpoint"] = llm.LastEndpoint,
                     ["localIntents"] = o.LocalIntents, ["smartToolSelection"] = o.SmartToolSelection, ["invalidToolCalls"] = snapshot.InvalidToolCalls,
                 },
                 ["connection"] = new JsonObject

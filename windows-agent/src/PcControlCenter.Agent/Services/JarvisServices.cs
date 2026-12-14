@@ -29,6 +29,12 @@ public sealed class JarvisOptions
     public bool SmartToolSelection { get; set; } = true;
     /// <summary>Send "/no_think" to Qwen3-family models (local endpoints only).</summary>
     public bool DisableThinking { get; set; } = true;
+    /// <summary>
+    /// When Gemini's quota runs out, continue on OpenAI with the user's own key (jarvis-openai-key.bin). Off without a key.
+    /// </summary>
+    public bool OpenAiBackup { get; set; } = true;
+    /// <summary>OpenAI model for the backup (a cheap one).</summary>
+    public string OpenAiModel { get; set; } = LlmSettings.DefaultOpenAiModel;
 }
 
 /// <summary>jarvis.json + jarvis-key.bin (DPAPI, current user). The key never leaves the PC: the phone can only set it.</summary>
@@ -36,6 +42,9 @@ public sealed class JarvisSettingsStore(string dataDirectory)
 {
     private readonly string _path = Path.Combine(dataDirectory, "jarvis.json");
     private readonly string _keyPath = Path.Combine(dataDirectory, "jarvis-key.bin");
+    private readonly string _openAiKeyPath = Path.Combine(dataDirectory, "jarvis-openai-key.bin");
+    private string? _openAiKey;
+    private bool _openAiKeyLoaded;
     private readonly object _lock = new();
     private JarvisOptions? _options;
     private string? _key;
@@ -87,6 +96,35 @@ public sealed class JarvisSettingsStore(string dataDirectory)
         }
     }
 
+    public bool HasOpenAiKey { get { lock (_lock) return OpenAiKey is not null; } }
+
+    private string? OpenAiKey
+    {
+        get
+        {
+            if (_openAiKeyLoaded) return _openAiKey;
+            _openAiKeyLoaded = true;
+            try { _openAiKey = File.Exists(_openAiKeyPath) ? Encoding.UTF8.GetString(SecretProtector.ReadProtected(_openAiKeyPath)) : null; }
+            catch (CryptographicException) { _openAiKey = null; }
+            return _openAiKey;
+        }
+    }
+
+    /// <summary>Stores (DPAPI) or deletes the user's OpenAI key for the backup. One key only.</summary>
+    public void SaveOpenAiKey(string? newKey, bool clear)
+    {
+        lock (_lock)
+        {
+            if (clear) { if (File.Exists(_openAiKeyPath)) File.Delete(_openAiKeyPath); _openAiKey = null; _openAiKeyLoaded = true; }
+            else if (!string.IsNullOrWhiteSpace(newKey))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_openAiKeyPath)!);
+                SecretProtector.WriteProtected(_openAiKeyPath, Encoding.UTF8.GetBytes(newKey.Trim()));
+                _openAiKey = newKey.Trim(); _openAiKeyLoaded = true;
+            }
+        }
+    }
+
     public void Save(JarvisOptions options, string? newApiKey, bool clearApiKey)
     {
         lock (_lock)
@@ -102,12 +140,15 @@ public sealed class JarvisSettingsStore(string dataDirectory)
     public LlmSettings Llm()
     {
         var o = Options;
-        string? key;
-        lock (_lock) key = ApiKey;
-        return new LlmSettings(o.BaseUrl, key, o.Model, o.FallbackModels, TimeSpan.FromSeconds(Math.Clamp(o.TimeoutSeconds, 10, 300)))
+        string? key, openAiKey;
+        lock (_lock) { key = ApiKey; openAiKey = OpenAiKey; }
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(o.TimeoutSeconds, 10, 300));
+        return new LlmSettings(o.BaseUrl, key, o.Model, o.FallbackModels, timeout)
         {
             DisableThinking = o.DisableThinking,
             ReasoningEffort = string.IsNullOrWhiteSpace(o.ReasoningEffort) ? null : o.ReasoningEffort,
+            // The backup is for the Gemini preset (a custom endpoint may already be OpenAI or a local server).
+            Backup = o.OpenAiBackup && openAiKey is not null && o.Provider == "gemini" ? LlmSettings.OpenAiBackup(openAiKey, o.OpenAiModel, timeout) : null,
         };
     }
 
@@ -120,6 +161,7 @@ public sealed class JarvisSettingsStore(string dataDirectory)
             ["fallbackModels"] = new JsonArray(o.FallbackModels.Select(m => (JsonNode)m).ToArray()),
             ["timeoutSeconds"] = o.TimeoutSeconds, ["hasApiKey"] = HasApiKey, ["reasoningEffort"] = o.ReasoningEffort,
             ["fastModel"] = o.FastModel, ["localIntents"] = o.LocalIntents, ["smartToolSelection"] = o.SmartToolSelection, ["disableThinking"] = o.DisableThinking,
+            ["openAiBackup"] = o.OpenAiBackup, ["openAiModel"] = o.OpenAiModel, ["hasOpenAiKey"] = HasOpenAiKey,
         };
     }
 }

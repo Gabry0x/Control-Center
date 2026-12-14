@@ -79,6 +79,10 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
     var localIntents by remember { mutableStateOf(true) }
     var smartTools by remember { mutableStateOf(true) }
     var noThink by remember { mutableStateOf(true) }
+    var openAiBackup by remember { mutableStateOf(true) }
+    var openAiModel by remember { mutableStateOf("") }
+    var openAiKey by remember { mutableStateOf("") }
+    var hasOpenAiKey by remember { mutableStateOf(false) }
 
     fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
     fun JsonObject.b(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull
@@ -94,18 +98,19 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             reasoning = o.s("reasoningEffort").orEmpty(); enabled = o.b("enabled") != false
             fastModel = o.s("fastModel").orEmpty(); localIntents = o.b("localIntents") != false; smartTools = o.b("smartToolSelection") != false
             noThink = o.b("disableThinking") != false
+            openAiBackup = o.b("openAiBackup") != false; openAiModel = o.s("openAiModel").orEmpty(); hasOpenAiKey = o.b("hasOpenAiKey") == true
         }.onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Impostazioni non disponibili")); onDismiss() }
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = Tokens.pad)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Impostazioni JARVIS", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text("Impostazioni Aurora", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 TextButton(onClick = onDismiss) { Text("Chiudi") }
             }
             if (loaded == null) { Text("Caricamento…", color = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.height(24.dp)); return@Column }
 
-            Toggle("JARVIS attivo", "Se spento, il PC non risponde alle richieste", enabled) { enabled = it }
+            Toggle("Aurora attiva", "Se spento, il PC non risponde alle richieste", enabled) { enabled = it }
             Toggle("Leggi le risposte ad alta voce", "Con la sintesi vocale del telefono (impostazione di questo telefono)", speak) { c.jarvis.voice.setSpeakReplies(it) }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
@@ -148,6 +153,24 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             testResult?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (it.startsWith("✓")) Tokens.ok else MaterialTheme.colorScheme.onSurfaceVariant) }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
+            if (provider == "gemini") {
+                Text("Riserva OpenAI", style = MaterialTheme.typography.titleMedium)
+                Text("Quando finisci il limite gratuito di Gemini (anche dei modelli di riserva), Aurora continua con OpenAI usando la tua chiave, " +
+                    "finché Gemini torna disponibile. Le richieste a OpenAI sono a pagamento sul tuo account.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Toggle("Usa OpenAI quando Gemini è esaurito", if (hasOpenAiKey) "Chiave OpenAI salvata sul PC" else "Serve una chiave OpenAI tua", openAiBackup) { openAiBackup = it }
+                OutlinedTextField(openAiModel, { openAiModel = it.trim() }, label = { Text("Modello OpenAI (es. gpt-5-mini)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(openAiKey, { openAiKey = it }, label = { Text(if (hasOpenAiKey) "Chiave OpenAI (salvata: scrivi per sostituirla)" else "Chiave OpenAI (sk-…)") },
+                    singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                Row {
+                    TextButton(onClick = { uri.openUri("https://platform.openai.com/api-keys") }) { Text("Crea la chiave su platform.openai.com") }
+                    if (hasOpenAiKey) TextButton(onClick = {
+                        scope.launch { c.jarvis.updateSettings(buildJsonObject { put("clearOpenAiKey", true) }).onSuccess { hasOpenAiKey = false; snackbar.showSnackbar("Chiave OpenAI rimossa") } }
+                    }) { Text("Rimuovi", color = Tokens.danger) }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            }
+
             Text("Comportamento", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(fastModel, { fastModel = it.trim() }, label = { Text("Modello veloce per richieste brevi (vuoto = no)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Toggle("Comandi comuni senza AI", "Apri app, ricerche, volume, messaggi: eseguiti subito, senza consumare richieste del piano gratuito", localIntents) { localIntents = it }
@@ -163,14 +186,16 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                         put("timeoutSeconds", timeout.roundToInt()); put("reasoningEffort", reasoning)
                         if (apiKey.isNotBlank()) put("apiKey", apiKey.trim())
                         put("fastModel", fastModel); put("localIntents", localIntents); put("smartToolSelection", smartTools); put("disableThinking", noThink)
+                        put("openAiBackup", openAiBackup); if (openAiModel.isNotBlank()) put("openAiModel", openAiModel)
+                        if (openAiKey.isNotBlank()) put("openAiKey", openAiKey.trim())
                     }
                     c.jarvis.updateSettings(changes)
-                        .onSuccess { apiKey = ""; hasKey = it.b("hasApiKey") == true; snackbar.showSnackbar("✓ Impostazioni JARVIS salvate"); onDismiss() }
+                        .onSuccess { apiKey = ""; openAiKey = ""; hasKey = it.b("hasApiKey") == true; hasOpenAiKey = it.b("hasOpenAiKey") == true; snackbar.showSnackbar("✓ Impostazioni di Aurora salvate"); onDismiss() }
                         .onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Salvataggio non riuscito")) }
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Salva") }
             TextButton(onClick = {
-                scope.launch { c.jarvis.clearMemory().onSuccess { snackbar.showSnackbar("Memoria di JARVIS cancellata") } }
+                scope.launch { c.jarvis.clearMemory().onSuccess { snackbar.showSnackbar("Memoria di Aurora cancellata") } }
             }) { Text("Cancella le preferenze ricordate", color = Tokens.danger) }
             Spacer(Modifier.height(16.dp))
         }

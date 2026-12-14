@@ -13,8 +13,8 @@ android {
         applicationId = "com.pcc.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 20800
-        versionName = (project.findProperty("versionName") as String?) ?: "2.8.0"
+        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 20801
+        versionName = (project.findProperty("versionName") as String?) ?: "2.8.1"
     }
 
     signingConfigs {

@@ -149,9 +149,32 @@ class MainActivity : ComponentActivity() {
         when (data.host) { "pair" -> pairingLink.value = data; "spotify-callback" -> spotifyCallback.value = data }
     }
 
+    // Aurora: microphone (and, on Android 13+, the notification of the listening service) asked once, at the first start.
+    private val auroraPermissions = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        val jarvis = (application as PccApplication).container.jarvis
+        if (granted[android.Manifest.permission.RECORD_AUDIO] == true) jarvis.setWakeWord(jarvis.wakeWord.value)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val jarvis = (application as PccApplication).container.jarvis
+        jarvis.setForeground(true)
+        val micGranted = jarvis.hasMicPermission()
+        if (jarvis.wakeWord.value && !micGranted && !jarvis.askedMicPermission()) {
+            jarvis.markMicPermissionAsked()
+            auroraPermissions.launch(buildList {
+                add(android.Manifest.permission.RECORD_AUDIO)
+                if (android.os.Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.POST_NOTIFICATIONS)
+            }.toTypedArray())
+        }
+        // The listening service can only start while the app is visible: (re)started at every opening.
+        com.pcc.app.features.jarvis.AuroraListenService.sync(this, jarvis.wakeWord.value && micGranted)
+    }
+
     override fun onStop() {
         super.onStop()
         val c = (application as PccApplication).container
+        c.jarvis.setForeground(false)
         c.scope.launch { c.workspace.flush(); c.workspaceStore.backup(c.workspace.current) }
     }
 }
@@ -172,6 +195,10 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
                 .fold({ "✓ Spotify collegato" }, { "✗ " + (it.message ?: "Collegamento a Spotify non riuscito") })
             snackbar.showSnackbar(message)
         }
+    }
+    // "Aurora, svegliati" heard anywhere in the app: open Aurora's screen.
+    LaunchedEffect(Unit) {
+        container.jarvis.wakeEvents.collect { if (nav.currentDestination?.route != "jarvis") nav.navigate("jarvis") { launchSingleTop = true } }
     }
     LaunchedEffect(pairingLink) {
         if (pairingLink != null) { nav.navigate("pair?link=" + Uri.encode(pairingLink.toString())); onPairingHandled() }
