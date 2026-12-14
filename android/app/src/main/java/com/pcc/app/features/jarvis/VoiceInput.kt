@@ -1,0 +1,99 @@
+package com.pcc.app.features.jarvis
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import androidx.core.content.ContextCompat
+
+/**
+ * Aurora's ears: the phone's own speech recognizer, used inside the app (no system dialog), so it can wait for
+ * "Aurora, svegliati" and listen again for the reply to a question. Each [listen] is one utterance: the recognizer
+ * stops by itself on silence and reports the text (or an error) once. All calls go on the main thread.
+ *
+ * For the wake phrase the on-device recognizer is preferred where the phone has one (Android 12+), so the waiting audio
+ * stays on the phone; it falls back to the default recognizer when Italian isn't installed on the device.
+ */
+class VoiceInput(context: Context) {
+    private val app = context.applicationContext
+    private var recognizer: SpeechRecognizer? = null
+    private var recognizerOnDevice = false
+    private var onDeviceUnavailable = false
+    private var session = 0
+    private val prefs = app.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+
+    /** "Aurora, svegliati" while the app is open. Stored on this phone, off until the user turns it on. */
+    var wakeWord: Boolean
+        get() = prefs.getBoolean("wake_word", false)
+        set(on) { prefs.edit().putBoolean("wake_word", on).apply() }
+
+    fun hasPermission() = ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    fun isAvailable() = SpeechRecognizer.isRecognitionAvailable(app)
+
+    /**
+     * Listens for one utterance. [onPartial] gets the text while the user speaks (request mode only); [onDone] gets the
+     * recognizer's alternatives, best first, or the error code (a SpeechRecognizer.ERROR_* value).
+     */
+    fun listen(wake: Boolean, onPartial: (String) -> Unit, onDone: (results: List<String>, error: Int?) -> Unit) {
+        cancel()
+        val onDevice = wake && !onDeviceUnavailable && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(app)
+        val r = recognizer?.takeIf { recognizerOnDevice == onDevice } ?: run {
+            recognizer?.destroy()
+            (if (onDevice && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(app) else SpeechRecognizer.createSpeechRecognizer(app))
+                .also { recognizer = it; recognizerOnDevice = onDevice }
+        }
+        val id = ++session
+        var finished = false
+        fun finish(results: List<String>, error: Int?) {
+            if (finished || id != session) return
+            finished = true
+            // The on-device engine can't do Italian on this phone: use the default recognizer from now on.
+            if (onDevice && error != null && error in ON_DEVICE_UNSUPPORTED) { onDeviceUnavailable = true; destroyRecognizer() }
+            onDone(results, error)
+        }
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(b: Bundle?) = finish(b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }, null)
+            override fun onError(error: Int) = finish(emptyList(), error)
+            override fun onPartialResults(b: Bundle?) {
+                if (id == session && !wake) b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let(onPartial)
+            }
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
+            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !wake)
+        if (wake) intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        try { r.startListening(intent) } catch (e: RuntimeException) { finish(emptyList(), SpeechRecognizer.ERROR_CLIENT) }
+    }
+
+    /** Stops the current listening without a result. */
+    fun cancel() {
+        session++
+        recognizer?.cancel()
+    }
+
+    /** Releases the recognizer (it's created again on the next [listen]), e.g. after it got stuck. */
+    fun destroyRecognizer() {
+        session++
+        recognizer?.destroy()
+        recognizer = null
+    }
+
+    private companion object {
+        // ERROR_LANGUAGE_NOT_SUPPORTED (12) and ERROR_LANGUAGE_UNAVAILABLE (13), Android 12+.
+        val ON_DEVICE_UNSUPPORTED = setOf(12, 13)
+    }
+}

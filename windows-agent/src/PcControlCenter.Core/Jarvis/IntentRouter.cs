@@ -90,8 +90,8 @@ public static partial class IntentRouter
         {
             previous = t;
             t = t.Trim().TrimEnd('.', '!', '?', ',', ';', ':').Trim();
-            t = Regex.Replace(t, @"^(?:ehi|hey|ok|okay|allora|senti|ascolta)?[\s,]*(?:jarvis|jervis|giarvis|jarvi)\b[\s,!.]*", "", O);
-            t = Regex.Replace(t, @"[\s,]+(?:jarvis|jervis|giarvis)$", "", O);
+            t = Regex.Replace(t, @"^(?:ehi|hey|ok|okay|allora|senti|ascolta)?[\s,]*(?:aurora|jarvis|jervis|giarvis|jarvi)\b[\s,!.]*", "", O);
+            t = Regex.Replace(t, @"[\s,]+(?:aurora|jarvis|jervis|giarvis)$", "", O);
             t = Regex.Replace(t, @"^(?:per favore|per piacere|perfavore|cortesemente|gentilmente|dai|ok|allora|senti|ascolta|ehi|ciao)\b[\s,]*(?=\S)", "", O);
             t = Regex.Replace(t, @"[\s,]+(?:per favore|per piacere|perfavore|grazie|dai|subito|adesso|ora)$", "", O);
             t = Regex.Replace(t, @"^(?:puoi|potresti|riesci a|ti va di|vorrei che (?:tu )?|ho bisogno che (?:tu )?|ti chiedo di|mi serve che (?:tu )?|devi|dovresti|voglio che (?:tu )?)\s*", "", O);

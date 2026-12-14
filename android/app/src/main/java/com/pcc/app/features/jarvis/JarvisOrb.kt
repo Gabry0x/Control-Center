@@ -41,7 +41,7 @@ internal fun JarvisPhase.color(): Color = when (this) {
 }
 
 internal fun JarvisPhase.label(): String = when (this) {
-    JarvisPhase.STANDBY -> "In attesa di \"Jarvis, wake up\""
+    JarvisPhase.STANDBY -> "In attesa"
     JarvisPhase.LISTENING -> "Ti ascolto…"
     JarvisPhase.THINKING -> "Sto pensando…"
     JarvisPhase.EXECUTING -> "Sto eseguendo…"
@@ -65,7 +65,7 @@ fun JarvisOrb(phase: JarvisPhase, modifier: Modifier = Modifier, size: Dp = 220.
     val phaseT by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "wave")
     val breath by t.animateFloat(0f, 1f, infiniteRepeatable(tween(if (phase == JarvisPhase.STANDBY || phase == JarvisPhase.ERROR) 2400 else 700), RepeatMode.Reverse), label = "breath")
 
-    Canvas(modifier.size(size).semantics { contentDescription = "JARVIS: ${phase.label()}" }) {
+    Canvas(modifier.size(size).semantics { contentDescription = "Aurora: ${phase.label()}" }) {
         val c = center
         val r = this.size.minDimension / 2
         val core = r * 0.42f * (1f + 0.05f * breath)

@@ -149,9 +149,13 @@ class MainActivity : ComponentActivity() {
         when (data.host) { "pair" -> pairingLink.value = data; "spotify-callback" -> spotifyCallback.value = data }
     }
 
+    // Aurora's wake word only listens while the app is on screen.
+    override fun onStart() { super.onStart(); (application as PccApplication).container.jarvis.setForeground(true) }
+
     override fun onStop() {
         super.onStop()
         val c = (application as PccApplication).container
+        c.jarvis.setForeground(false)
         c.scope.launch { c.workspace.flush(); c.workspaceStore.backup(c.workspace.current) }
     }
 }
@@ -172,6 +176,10 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
                 .fold({ "✓ Spotify collegato" }, { "✗ " + (it.message ?: "Collegamento a Spotify non riuscito") })
             snackbar.showSnackbar(message)
         }
+    }
+    // "Aurora, svegliati" heard anywhere in the app: open Aurora's screen.
+    LaunchedEffect(Unit) {
+        container.jarvis.wakeEvents.collect { if (nav.currentDestination?.route != "jarvis") nav.navigate("jarvis") { launchSingleTop = true } }
     }
     LaunchedEffect(pairingLink) {
         if (pairingLink != null) { nav.navigate("pair?link=" + Uri.encode(pairingLink.toString())); onPairingHandled() }

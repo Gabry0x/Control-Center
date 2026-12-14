@@ -35,7 +35,7 @@ public static class JarvisEndpoints
 
         j.MapPost("/ask", async (JarvisAskRequest req, JarvisAssistant jarvis, JarvisSettingsStore settings, CancellationToken ct) =>
         {
-            if (!settings.Options.Enabled) return Results.Json(new { error = "JARVIS is disabled on this PC" }, statusCode: 409);
+            if (!settings.Options.Enabled) return Results.Json(new { error = "Aurora is disabled on this PC" }, statusCode: 409);
             if (string.IsNullOrWhiteSpace(req.Text) || req.Text.Length > 2000) return Results.BadRequest(new { error = "text is required (max 2000 characters)" });
             var answer = await jarvis.AskAsync(req.Text, ct);
             return Results.Ok(new { answer, state = jarvis.State.ToString().ToLowerInvariant() });

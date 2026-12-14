@@ -144,15 +144,15 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     {
         var when = reset is { } r && r > TimeSpan.Zero ? $" Riprova tra circa {Math.Max(1, (int)Math.Ceiling(r.TotalSeconds))} secondi." : "";
         return "il limite di richieste del modello AI è esaurito (il piano gratuito di Gemini ha un tetto al minuto e al giorno)." + when +
-               " Puoi scegliere un altro modello nelle impostazioni di JARVIS. I comandi comuni funzionano comunque.";
+               " Puoi scegliere un altro modello nelle impostazioni di Aurora. I comandi comuni funzionano comunque.";
     }
 
     internal static string MissingKeyMessage(string model) =>
-        $"Il servizio AI non ha una chiave API utilizzabile per il modello «{model}». Inserisci la chiave nelle impostazioni di JARVIS" +
+        $"Il servizio AI non ha una chiave API utilizzabile per il modello «{model}». Inserisci la chiave nelle impostazioni di Aurora" +
         " (per Gemini: aistudio.google.com/apikey). I comandi comuni funzionano comunque.";
 
     internal const string KeyRejectedMessage =
-        "la chiave API è stata rifiutata. Controlla la chiave nelle impostazioni di JARVIS (per Gemini creala gratis su aistudio.google.com/apikey).";
+        "la chiave API è stata rifiutata. Controlla la chiave nelle impostazioni di Aurora (per Gemini creala gratis su aistudio.google.com/apikey).";
 
     public async Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
     {
@@ -240,7 +240,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         HttpResponseMessage res;
         try { res = await _http.SendAsync(req, timeout.Token); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LlmException($"The AI did not answer within {s.Timeout.TotalSeconds:0} s", retryable: true); }
-        catch (HttpRequestException e) { throw new LlmException($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the JARVIS endpoint."); }
+        catch (HttpRequestException e) { throw new LlmException($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."); }
 
         using (res)
         {
@@ -382,7 +382,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         HttpResponseMessage res;
         try { res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LlmException($"The AI did not answer within {s.Timeout.TotalSeconds:0} s", retryable: true); }
-        catch (HttpRequestException e) { throw new LlmException($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the JARVIS endpoint."); }
+        catch (HttpRequestException e) { throw new LlmException($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."); }
 
         using (res)
         {

@@ -3,6 +3,16 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+### Added
+- **JARVIS ora si chiama Aurora** e parla al femminile (app, widget, risposte e prompt del modello).
+- **"Aurora, svegliati"**: con l'app aperta, il telefono aspetta la frase e poi ascolta la richiesta (si attiva con
+  l'icona dell'orecchio nella schermata di Aurora; chiede il permesso del microfono). Si può anche dire tutto insieme:
+  "Aurora svegliati, accendi la luce". Funziona da qualsiasi schermata dell'app e apre Aurora; con l'app chiusa o in
+  background non ascolta nulla.
+- **Risposte alle sue domande**: quando la risposta di Aurora finisce con una domanda, dopo averla letta il telefono
+  ascolta subito la tua risposta, senza ripetere la frase di attivazione.
+- Il microfono ora ascolta dentro l'app (con la trascrizione mentre parli) invece di aprire la finestra di Google;
+  se il permesso del microfono viene negato resta la finestra di sistema.
 
 ## [2.8.0] - 2026-12-14
 ### Added

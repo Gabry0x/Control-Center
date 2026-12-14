@@ -421,12 +421,13 @@ private fun EqBands(gains: List<Double>, enabled: Boolean, height: Int) {
     }
 }
 
-// ---------------------------------------------------------------- JARVIS
+// ---------------------------------------------------------------- Aurora (JARVIS)
 
-/** Compact JARVIS entry: sparkle, title, live state (or a hint), chevron. Opens the JARVIS screen. */
+/** Compact Aurora entry: sparkle, title, live state (or a hint), chevron. Opens Aurora's screen. */
 @Composable
 internal fun JarvisWidget(onOpen: () -> Unit) {
     val jarvis by LocalContainer.current.jarvis.ui.collectAsStateWithLifecycle()
+    val wakeWord by LocalContainer.current.jarvis.wakeWord.collectAsStateWithLifecycle()
     GlassCard(tint = Tokens.violet, onClick = onOpen, glow = Tokens.violet, neonBorder = true, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Tokens.pad, vertical = 14.dp)) {
         Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Tokens.violet, Tokens.cyan))), contentAlignment = Alignment.Center) {
@@ -434,12 +435,12 @@ internal fun JarvisWidget(onOpen: () -> Unit) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("JARVIS", style = MaterialTheme.typography.titleSmall)
-                Text(if (jarvis.phase == com.pcc.core.jarvis.JarvisPhase.STANDBY) "Tocca per parlare o scrivere" else com.pcc.app.features.jarvis.phaseLabel(jarvis.phase),
+                Text("Aurora", style = MaterialTheme.typography.titleSmall)
+                Text(if (jarvis.phase == com.pcc.core.jarvis.JarvisPhase.STANDBY) (if (wakeWord) "Di' \"Aurora, svegliati\" o tocca per parlare" else "Tocca per parlare o scrivere") else com.pcc.app.features.jarvis.phaseLabel(jarvis.phase),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(Modifier.size(32.dp).clip(CircleShape).background(Tokens.violet.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Apri JARVIS", tint = Tokens.violet)
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Apri Aurora", tint = Tokens.violet)
             }
         }
     }

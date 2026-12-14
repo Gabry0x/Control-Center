@@ -34,7 +34,7 @@ fun JarvisConfirmDialog() {
     AlertDialog(
         onDismissRequest = {},
         icon = { Icon(Icons.Rounded.Warning, null, tint = if (critical) Tokens.danger else Tokens.warn) },
-        title = { Text("JARVIS chiede conferma") },
+        title = { Text("Aurora chiede conferma") },
         text = {
             Text("Vuole eseguire: ${request.title.replace('_', ' ')}\n\n${request.message}",
                 style = MaterialTheme.typography.bodyMedium)

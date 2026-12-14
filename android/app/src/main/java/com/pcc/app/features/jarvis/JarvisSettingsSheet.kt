@@ -100,12 +100,12 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = Tokens.pad)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Impostazioni JARVIS", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                Text("Impostazioni Aurora", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 TextButton(onClick = onDismiss) { Text("Chiudi") }
             }
             if (loaded == null) { Text("Caricamento…", color = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.height(24.dp)); return@Column }
 
-            Toggle("JARVIS attivo", "Se spento, il PC non risponde alle richieste", enabled) { enabled = it }
+            Toggle("Aurora attiva", "Se spento, il PC non risponde alle richieste", enabled) { enabled = it }
             Toggle("Leggi le risposte ad alta voce", "Con la sintesi vocale del telefono (impostazione di questo telefono)", speak) { c.jarvis.voice.setSpeakReplies(it) }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
@@ -165,12 +165,12 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                         put("fastModel", fastModel); put("localIntents", localIntents); put("smartToolSelection", smartTools); put("disableThinking", noThink)
                     }
                     c.jarvis.updateSettings(changes)
-                        .onSuccess { apiKey = ""; hasKey = it.b("hasApiKey") == true; snackbar.showSnackbar("✓ Impostazioni JARVIS salvate"); onDismiss() }
+                        .onSuccess { apiKey = ""; hasKey = it.b("hasApiKey") == true; snackbar.showSnackbar("✓ Impostazioni di Aurora salvate"); onDismiss() }
                         .onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Salvataggio non riuscito")) }
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Salva") }
             TextButton(onClick = {
-                scope.launch { c.jarvis.clearMemory().onSuccess { snackbar.showSnackbar("Memoria di JARVIS cancellata") } }
+                scope.launch { c.jarvis.clearMemory().onSuccess { snackbar.showSnackbar("Memoria di Aurora cancellata") } }
             }) { Text("Cancella le preferenze ricordate", color = Tokens.danger) }
             Spacer(Modifier.height(16.dp))
         }

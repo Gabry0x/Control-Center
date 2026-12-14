@@ -260,14 +260,14 @@ internal static class Banks
             Templates:
             [
                 P("Eccomi, ti ascolto"), P("Presente. Dimmi pure"), P("Sono operativo. Cosa ti serve?"), P("Ti ascolto, procedi"),
-                P("Pronto. A cosa lavoriamo?"), P("Eccomi, cosa facciamo?"), P("Sempre a disposizione"), P("Dimmi tutto"),
-                P("Buongiorno. Da cosa cominciamo?", "morning", "first"), P("Buongiorno, sono pronto", "morning"),
+                P("Pronta. A cosa lavoriamo?"), P("Eccomi, cosa facciamo?"), P("Sempre a disposizione"), P("Dimmi tutto"),
+                P("Buongiorno. Da cosa cominciamo?", "morning", "first"), P("Buongiorno, sono pronta", "morning"),
                 P("Buon pomeriggio. Dimmi", "afternoon"), P("Buonasera. Ti ascolto", "evening"), P("Buonasera, cosa ti serve?", "evening", "first"),
-                P("Ancora sveglio? Dimmi pure", "night", "casual"), P("Lavoro notturno, eh? Sono qui", "night", "casual"), P("Sono qui, anche a quest'ora", "night"),
+                P("Ancora in piedi? Dimmi pure", "night", "casual"), P("Lavoro notturno, eh? Sono qui", "night", "casual"), P("Sono qui, anche a quest'ora", "night"),
                 P("Di nuovo io. Cosa serve?", "again"), P("Bentornato. Proseguiamo?", "again"), P("Sì? Ti ascolto", "again"),
                 P("A tua disposizione", "formal"), P("Prego, la ascolto", "formal"),
             ],
-            Openers: [P("Eccomi"), P("Presente"), P("Sono qui"), P("Pronto"), P("Operativo"), P("Sì"), P("Ci sono"), P("Buongiorno", "morning"), P("Buonasera", "evening")],
+            Openers: [P("Eccomi"), P("Presente"), P("Sono qui"), P("Pronta"), P("Operativa"), P("Sì"), P("Ci sono"), P("Buongiorno", "morning"), P("Buonasera", "evening")],
             Cores: [P("dimmi pure"), P("ti ascolto"), P("cosa ti serve?"), P("a cosa lavoriamo?"), P("cosa facciamo?"), P("come posso aiutarti?"), P("vai pure"), P("di cosa hai bisogno?")],
             TemplateShare: 0.45),
         [Situation.FollowUp] = new Bank([], [], [P("Altro?"), P("Serve altro?"), P("Ti ascolto ancora"), P("Dimmi pure se serve altro"), P("Qualcos'altro?"), P("Sono qui se ti serve")]),

@@ -10,6 +10,15 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Self-update: opens the Android installer for the APK served by the agent (the user always confirms). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Aurora: speech recognition inside the app ("Aurora, svegliati" and replies). Asked the first time it's used;
+         nothing listens while the app is in the background. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Android 11+ package visibility: the phone's speech recognizer and text-to-speech engine used by Aurora. -->
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
 
     <application
         android:name=".PccApplication"

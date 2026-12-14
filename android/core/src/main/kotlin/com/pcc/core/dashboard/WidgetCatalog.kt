@@ -54,7 +54,7 @@ object WidgetCatalog {
             rules(Span(2, 4), Span(4, 4), Span(8, 6), Span(6, 4))),
         WidgetInfo("smarthome", "Casa smart", "Luci e prese in rete locale (Magic Home, Tapo, Smart Life/Tuya): accensione, luminosità e colore.",
             rules(Span(2, 3), Span(4, 4), Span(12, 8), Span(4, 3), Span(6, 4), Span(4, 6))),
-        WidgetInfo("jarvis", "JARVIS", "L'assistente con Gemini: chiedi a voce o per iscritto di aprire app, cercare, gestire musica e casa smart.",
+        WidgetInfo("jarvis", "Aurora", "L'assistente con Gemini: \"Aurora, svegliati\" e chiedi a voce o per iscritto di aprire app, cercare, gestire musica e casa smart.",
             rules(Span(4, 1), Span(4, 1), Span(8, 2), Span(6, 1), Span(4, 2))),
         WidgetInfo("remote", "Telecomando", "I tasti imparati dal Broadlink (IR/RF): TV, condizionatore, stereo…",
             rules(Span(2, 2), Span(4, 3), Span(8, 6), Span(4, 4))),
