@@ -56,8 +56,11 @@ public sealed class JarvisOptions
     /// normal requests on the usual model, hard ones (code, maths, analysis, "pensa bene") with more reasoning.
     /// </summary>
     public bool QuickChat { get; set; } = true;
-    /// <summary>Model for small talk and "rispondi veloce".</summary>
-    public string QuickModel { get; set; } = "gemini-flash-lite-latest";
+    /// <summary>
+    /// Model for small talk and "rispondi veloce"; empty = automatic (Gemini: gemini-flash-lite-latest; FreeLLMAPI and
+    /// others: the usual model). With FreeLLMAPI any model it lists can be named (e.g. a fast Groq model).
+    /// </summary>
+    public string QuickModel { get; set; } = "";
     /// <summary>Model for hard requests; empty = the usual model, with <see cref="DeepEffort"/> reasoning.</summary>
     public string DeepModel { get; set; } = "";
     /// <summary>Reasoning for hard requests (low, medium, high). "high" can take longer than the 15 s first-word limit.</summary>
@@ -67,6 +70,30 @@ public sealed class JarvisOptions
 /// <summary>jarvis.json + jarvis-key.bin (DPAPI, current user). The key never leaves the PC: the phone can only set it.</summary>
 public sealed class JarvisSettingsStore(string dataDirectory)
 {
+    /// <summary>Gemini's light model, used for small talk when no quick model is set.</summary>
+    public const string GeminiQuickModel = "gemini-flash-lite-latest";
+
+    /// <summary>
+    /// Model and reasoning effort for a kind of request, on any endpoint (Gemini, FreeLLMAPI, others). Null = the usual
+    /// model and effort. On Gemini small talk gets no hidden reasoning ("none"); elsewhere the effort is left to the model.
+    /// </summary>
+    public static (string Model, string? Effort)? TierModel(JarvisOptions o, bool gemini, PcControlCenter.Core.Jarvis.AiTier tier)
+    {
+        if (!o.QuickChat) return null;
+        var quick = o.QuickModel.Trim();
+        // The Gemini default saved by 2.9.2 means "automatic": it is not sent to FreeLLMAPI or other endpoints.
+        if (!gemini && quick == GeminiQuickModel) quick = "";
+        var deepEffort = string.IsNullOrWhiteSpace(o.DeepEffort) ? "medium" : o.DeepEffort.Trim();
+        return tier switch
+        {
+            PcControlCenter.Core.Jarvis.AiTier.Quick when gemini => (quick.Length > 0 ? quick : GeminiQuickModel, "none"),
+            PcControlCenter.Core.Jarvis.AiTier.Quick when quick.Length > 0 => (quick, null),
+            PcControlCenter.Core.Jarvis.AiTier.Deep when o.DeepModel.Trim().Length > 0 => (o.DeepModel.Trim(), deepEffort),
+            PcControlCenter.Core.Jarvis.AiTier.Deep when gemini => (o.Model, deepEffort),
+            _ => null,
+        };
+    }
+
     /// <summary>Folder of the memory notes now in use.</summary>
     /// <summary>Local folder of the memory index and of the changes waiting for the memory folder.</summary>
     public string MemoryCacheFolder => Path.Combine(dataDirectory, "jarvis");

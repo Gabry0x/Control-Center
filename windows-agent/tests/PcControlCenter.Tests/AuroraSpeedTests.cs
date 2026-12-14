@@ -112,3 +112,35 @@ public class AuroraSpeedTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(send(request));
     }
 }
+
+/// <summary>The model for each kind of request, on Gemini and on FreeLLMAPI.</summary>
+public class AuroraTierModelTests
+{
+    private static (string Model, string? Effort)? Pick(PcControlCenter.Agent.Services.JarvisOptions o, bool gemini, AiTier t) =>
+        PcControlCenter.Agent.Services.JarvisSettingsStore.TierModel(o, gemini, t);
+
+    [Fact]
+    public void Gemini_uses_flash_lite_for_small_talk_and_more_reasoning_for_hard_requests()
+    {
+        var o = new PcControlCenter.Agent.Services.JarvisOptions { Model = "gemini-flash-latest" };
+        Assert.Equal(("gemini-flash-lite-latest", "none"), Pick(o, true, AiTier.Quick));
+        Assert.Null(Pick(o, true, AiTier.Normal));
+        Assert.Equal(("gemini-flash-latest", "medium"), Pick(o, true, AiTier.Deep));
+    }
+
+    [Fact]
+    public void FreeLlmApi_uses_the_models_the_user_picked_and_never_the_gemini_default()
+    {
+        var o = new PcControlCenter.Agent.Services.JarvisOptions { Provider = "freellmapi", Model = "auto", QuickModel = "gemini-flash-lite-latest" };
+        Assert.Null(Pick(o, false, AiTier.Quick));          // 2.9.2's Gemini default = automatic: FreeLLMAPI keeps "auto"
+        Assert.Null(Pick(o, false, AiTier.Deep));
+
+        o = new PcControlCenter.Agent.Services.JarvisOptions { Provider = "freellmapi", Model = "auto", QuickModel = "llama-3.1-8b-instant", DeepModel = "deepseek-r1", DeepEffort = "high" };
+        Assert.Equal(("llama-3.1-8b-instant", null), Pick(o, false, AiTier.Quick));
+        Assert.Null(Pick(o, false, AiTier.Normal));
+        Assert.Equal(("deepseek-r1", "high"), Pick(o, false, AiTier.Deep));
+
+        o.QuickChat = false;
+        Assert.Null(Pick(o, false, AiTier.Quick));
+    }
+}

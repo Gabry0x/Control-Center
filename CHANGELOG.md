@@ -4,6 +4,15 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.9.3] - 2026-12-14
+### Added
+- Scelta del modello dall'elenco: accanto ai campi modello (principale, riserva FreeLLMAPI, rapido, difficile) il
+  pulsante **Elenco** mostra i modelli offerti dal servizio (con FreeLLMAPI tutti quelli dei suoi provider, più "auto").
+  Nuovo `GET /api/v1/jarvis/models` (`?endpoint=backup` per la riserva).
+- Il modello in base alla richiesta funziona anche con FreeLLMAPI e gli altri servizi compatibili OpenAI: modello rapido e
+  modello per le richieste difficili scelti nelle Impostazioni di Aurora (sezione "Modello in base alla richiesta"), con il
+  livello di ragionamento. Vuoti = il modello principale ("auto" per FreeLLMAPI). Su Gemini restano i valori automatici.
+
 ## [2.9.2] - 2026-12-14
 ### Changed
 - Aurora sceglie il modello in base alla richiesta (Gemini), senza chiamate in più: le decide il PC con regole locali.

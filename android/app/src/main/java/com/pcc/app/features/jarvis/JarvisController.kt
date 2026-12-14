@@ -308,6 +308,11 @@ class JarvisController(
     suspend fun settings(): Result<JsonObject> = runCatching { client().jarvisSettings() as JsonObject }
     suspend fun updateSettings(changes: JsonObject): Result<JsonObject> = runCatching { client().jarvisUpdateSettings(changes) as JsonObject }.also { refreshLater() }
     suspend fun test(): Result<JsonElement> = runCatching { client().jarvisTest() }
+    /** The models the AI endpoint (or the backup) offers: (names, error). */
+    suspend fun models(backup: Boolean = false): Pair<List<String>, String?> = runCatching { client().jarvisModels(backup) as? JsonObject }.fold({ o ->
+        val names = (o?.get("models") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        names to (if (names.isEmpty()) (o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "Nessun modello" else null)
+    }, { emptyList<String>() to (it.message ?: "PC non raggiungibile") })
 
     suspend fun spotifyStatus(): Result<JsonObject> = runCatching { client().spotifyStatus() as JsonObject }
     suspend fun spotifySetClientId(id: String): Result<JsonObject> = runCatching { client().spotifySetClientId(id) as JsonObject }

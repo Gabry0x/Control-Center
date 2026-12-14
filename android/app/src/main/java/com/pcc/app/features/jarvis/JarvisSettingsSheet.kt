@@ -1,6 +1,7 @@
 package com.pcc.app.features.jarvis
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +13,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -90,6 +93,10 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
     var freeKey by remember { mutableStateOf("") }
     var hasFreeKey by remember { mutableStateOf(false) }
     var notesFolder by remember { mutableStateOf("") }
+    var quickChat by remember { mutableStateOf(true) }
+    var quickModel by remember { mutableStateOf("") }
+    var deepModel by remember { mutableStateOf("") }
+    var deepEffort by remember { mutableStateOf("medium") }
     var notesInUse by remember { mutableStateOf("") }
 
     fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
@@ -110,6 +117,9 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             backupProvider = o.s("backupProvider") ?: "freellmapi"; freeUrl = o.s("freeLlmApiUrl").orEmpty(); freeModel = o.s("freeLlmApiModel").orEmpty()
             hasFreeKey = o.b("hasFreeLlmApiKey") == true
             notesFolder = o.s("notesFolder").orEmpty(); notesInUse = o.s("notesFolderInUse").orEmpty()
+            quickChat = o.b("quickChat") != false; deepEffort = o.s("deepEffort") ?: "medium"; deepModel = o.s("deepModel").orEmpty()
+            // The Gemini default saved by 2.9.2 means "automatic".
+            quickModel = o.s("quickModel").orEmpty().let { if (it == "gemini-flash-lite-latest") "" else it }
         }.onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Impostazioni non disponibili")); onDismiss() }
     }
 
@@ -145,7 +155,8 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             } else {
                 OutlinedTextField(baseUrl, { baseUrl = it.trim() }, label = { Text("Indirizzo (es. http://localhost:1234/v1)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
-            OutlinedTextField(model, { model = it.trim() }, label = { Text(when (provider) { "gemini" -> "Modello (es. gemini-flash-latest)"; "freellmapi" -> "Modello (auto = sceglie FreeLLMAPI)"; else -> "Modello" }) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            ModelField(model, { model = it }, when (provider) { "gemini" -> "Modello (es. gemini-flash-latest)"; "freellmapi" -> "Modello (auto = sceglie FreeLLMAPI)"; else -> "Modello" },
+                load = { c.jarvis.models() }, extra = if (provider == "freellmapi") listOf("auto" to "auto (sceglie FreeLLMAPI)") else emptyList())
             OutlinedTextField(fallbacks, { fallbacks = it }, label = { Text("Modelli di riserva, separati da virgola") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(apiKey, { apiKey = it }, label = { Text(if (hasKey) "Chiave API (salvata: scrivi per sostituirla)" else when (provider) { "gemini" -> "Chiave API Gemini (AIza…)"; "freellmapi" -> "Chiave unificata FreeLLMAPI (freellmapi-…)"; else -> "Chiave API (se richiesta)" }) },
                 singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
@@ -184,7 +195,8 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                 if (backupProvider == "freellmapi") {
                     FreeLlmApiHelp { uri.openUri(FREE_LLM_API_PAGE) }
                     OutlinedTextField(freeUrl, { freeUrl = it.trim() }, label = { Text("Indirizzo (es. $FREE_LLM_API_URL)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(freeModel, { freeModel = it.trim() }, label = { Text("Modello (auto = sceglie FreeLLMAPI)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    ModelField(freeModel, { freeModel = it }, "Modello (auto = sceglie FreeLLMAPI)", load = { c.jarvis.models(backup = true) },
+                        extra = listOf("auto" to "auto (sceglie FreeLLMAPI)"))
                     OutlinedTextField(freeKey, { freeKey = it }, label = { Text(if (hasFreeKey) "Chiave unificata (salvata: scrivi per sostituirla)" else "Chiave unificata FreeLLMAPI (freellmapi-…)") },
                         singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     if (hasFreeKey) TextButton(onClick = {
@@ -217,6 +229,23 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             OutlinedTextField(notesFolder, { notesFolder = it }, label = { Text("Cartella della memoria sul PC (vuoto = predefinita)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
+            Text("Modello in base alla richiesta", style = MaterialTheme.typography.titleMedium)
+            Toggle("Sceglie il modello da sola",
+                "Chiacchiere e \"rispondi veloce\" su un modello rapido; codice, calcoli, analisi e \"pensa bene\" con più ragionamento. Il resto sul modello principale.",
+                quickChat) { quickChat = it }
+            if (quickChat) {
+                ModelField(quickModel, { quickModel = it },
+                    if (provider == "gemini") "Modello rapido (vuoto = gemini-flash-lite-latest)" else "Modello rapido (vuoto = il principale)",
+                    load = { c.jarvis.models() }, extra = listOf("" to "Automatico"))
+                ModelField(deepModel, { deepModel = it }, "Modello per richieste difficili (vuoto = il principale)",
+                    load = { c.jarvis.models() }, extra = listOf("" to "Il modello principale"))
+                Text("Ragionamento per le richieste difficili", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("low" to "Basso", "medium" to "Medio", "high" to "Alto").forEach { (id, label) -> FilterChip(deepEffort == id, { deepEffort = id }, { Text(label) }) }
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
             Text("Comportamento", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(fastModel, { fastModel = it.trim() }, label = { Text("Modello veloce per richieste brevi (vuoto = no)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Toggle("Comandi comuni senza AI", "Apri app, ricerche, volume, messaggi: eseguiti subito, senza consumare richieste del piano gratuito", localIntents) { localIntents = it }
@@ -238,6 +267,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                         if (freeUrl.isNotBlank()) put("freeLlmApiUrl", freeUrl); if (freeModel.isNotBlank()) put("freeLlmApiModel", freeModel)
                         if (freeKey.isNotBlank()) put("freeLlmApiKey", freeKey.trim())
                         put("notesFolder", notesFolder.trim())
+                        put("quickChat", quickChat); put("quickModel", quickModel.trim()); put("deepModel", deepModel.trim()); put("deepEffort", deepEffort)
                     }
                     c.jarvis.updateSettings(changes)
                         .onSuccess { apiKey = ""; openAiKey = ""; freeKey = ""; hasFreeKey = it.b("hasFreeLlmApiKey") == true; hasKey = it.b("hasApiKey") == true; hasOpenAiKey = it.b("hasOpenAiKey") == true; snackbar.showSnackbar("✓ Impostazioni di Aurora salvate"); onDismiss() }
@@ -341,5 +371,35 @@ private fun Toggle(title: String, detail: String, checked: Boolean, onChange: (B
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/**
+ * A model name: typed, or picked from the list the AI endpoint gives (FreeLLMAPI lists every model of its providers).
+ * [extra] are choices shown first (e.g. "auto").
+ */
+@Composable
+private fun ModelField(value: String, onChange: (String) -> Unit, label: String, load: suspend () -> Pair<List<String>, String?>, extra: List<Pair<String, String>> = emptyList()) {
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var models by remember { mutableStateOf<List<String>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Box {
+        OutlinedTextField(value, { onChange(it.trim()) }, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            trailingIcon = {
+                TextButton(onClick = {
+                    open = true
+                    if (models == null) scope.launch { val (names, e) = load(); models = names; error = e }
+                }) { Text("Elenco") }
+            })
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            extra.forEach { (id, text) -> DropdownMenuItem(text = { Text(text) }, onClick = { onChange(id); open = false }) }
+            val list = models
+            when {
+                list == null -> DropdownMenuItem(text = { Text("Carico i modelli…") }, onClick = {}, enabled = false)
+                list.isEmpty() -> DropdownMenuItem(text = { Text(error ?: "Nessun modello") }, onClick = {}, enabled = false)
+                else -> list.forEach { m -> DropdownMenuItem(text = { Text(m) }, onClick = { onChange(m); open = false }) }
+            }
+        }
     }
 }
