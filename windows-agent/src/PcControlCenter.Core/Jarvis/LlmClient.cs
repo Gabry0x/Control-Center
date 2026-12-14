@@ -79,6 +79,7 @@ public sealed record LlmSettings(string BaseUrl, string? ApiKey, string Model, I
             ReasoningEffort = null,
             AllowModelOverride = false,
             Name = "FreeLLMAPI",
+            FirstTokenTimeout = TimeSpan.FromSeconds(25),
         };
 
     /// <summary>Name of this endpoint in messages to the user ("OpenAI", "FreeLLMAPI").</summary>
@@ -97,6 +98,7 @@ public sealed record LlmSettings(string BaseUrl, string? ApiKey, string Model, I
             ReasoningEffort = reasoning ? "low" : null,
             AllowModelOverride = false,
             Name = "OpenAI",
+            FirstTokenTimeout = TimeSpan.FromSeconds(25),
         };
     }
 
@@ -105,6 +107,13 @@ public sealed record LlmSettings(string BaseUrl, string? ApiKey, string Model, I
 
     /// <summary>False for the backup: the per-request model choice (a Gemini model) means nothing there.</summary>
     public bool AllowModelOverride { get; init; } = true;
+
+    /// <summary>
+    /// Streaming only: longest wait for the first piece of the answer, and then between two pieces. A healthy endpoint
+    /// starts answering in a few seconds; one that is silent this long is overloaded or stuck, and waiting the whole
+    /// <see cref="Timeout"/> (then retrying, then trying the next model) left the phone in silence for minutes.
+    /// </summary>
+    public TimeSpan FirstTokenTimeout { get; init; } = TimeSpan.FromSeconds(15);
 }
 
 /// <summary>
@@ -141,6 +150,13 @@ internal sealed class ModelUnavailable(string message) : LlmException(message);
 
 /// <summary>The endpoint could not be reached at all (no connection, DNS): the backup can take over.</summary>
 internal sealed class EndpointUnreachable(string message) : LlmException(message);
+
+/// <summary>
+/// The endpoint did not answer in time. With a backup configured it takes over at once: retrying the same overloaded
+/// endpoint, or its other models, only multiplies the wait.
+/// </summary>
+internal sealed class TimedOut(string message) : LlmException(message, retryable: true,
+    userMessage: "il servizio AI non ha risposto in tempo, probabilmente è sovraccarico. Riprova tra poco");
 
 /// <summary>Chat completion with tools. Implementations must be safe to swap (another router, a local model…).</summary>
 public interface ILlmClient
@@ -267,6 +283,8 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                     return reply;
                 }
                 catch (RateLimited e) when (e.Exhausted) { last = e; Cool(model, e); break; } // no capacity: next model, no retry
+                catch (TimedOut) when (s.Backup is not null) { throw; }                       // the backup answers sooner
+                catch (TimedOut e) { last = e; break; }                                       // next model, no retry of a stuck one
                 catch (LlmException e) when (e.Retryable)
                 {
                     last = e;
@@ -341,14 +359,14 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         timeout.CancelAfter(s.Timeout);
         HttpResponseMessage res;
         try { res = await _http.SendAsync(req, timeout.Token); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LlmException($"The AI did not answer within {s.Timeout.TotalSeconds:0} s", retryable: true); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimedOut($"The AI did not answer within {s.Timeout.TotalSeconds:0} s"); }
         catch (HttpRequestException e) { throw new EndpointUnreachable($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."); }
 
         using (res)
         {
             string text;
             try { text = await res.Content.ReadAsStringAsync(timeout.Token); }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LlmException($"The AI did not answer within {s.Timeout.TotalSeconds:0} s", retryable: true); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimedOut($"The AI did not answer within {s.Timeout.TotalSeconds:0} s"); }
             if (!res.IsSuccessStatusCode) throw Failure(res, text, model);
             return Parse(text, model, res.Headers.TryGetValues("X-Routed-Via", out var via) ? via.FirstOrDefault() : null);
         }
@@ -495,7 +513,8 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                     }
                 }
                 last = failure;
-                if (failure is ModelUnavailable or RateLimited { Exhausted: true }) break;
+                if (failure is TimedOut && s.Backup is not null) throw failure; // the backup answers sooner
+                if (failure is ModelUnavailable or RateLimited { Exhausted: true } or TimedOut) break;
                 if (attempt == 0) await Task.Delay(failure is RateLimited r ? r.RetryAfter : TimeSpan.FromMilliseconds(600), ct);
             }
         }
@@ -505,12 +524,21 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     private async IAsyncEnumerable<LlmStreamChunk> SendStreamAsync(LlmSettings s, string model, IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         using var req = Request(s, Body(s, model, messages, tools, stream: true));
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(s.Timeout);
+        // Two clocks: the whole answer within Timeout, and no silence longer than FirstTokenTimeout (before the first
+        // piece and between pieces), so an overloaded endpoint is left after seconds, not after the whole Timeout.
+        using var total = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        total.CancelAfter(s.Timeout);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(total.Token);
+        var silence = s.FirstTokenTimeout < s.Timeout ? s.FirstTokenTimeout : s.Timeout;
+        timeout.CancelAfter(silence);
+        string TimeoutMessage(bool started) => total.IsCancellationRequested
+            ? $"The AI did not finish within {s.Timeout.TotalSeconds:0} s"
+            : started ? $"The AI stopped answering for {silence.TotalSeconds:0} s" : $"The AI did not start answering within {silence.TotalSeconds:0} s";
+        var started = false;
 
         HttpResponseMessage res;
         try { res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LlmException($"The AI did not answer within {s.Timeout.TotalSeconds:0} s", retryable: true); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimedOut(TimeoutMessage(false)); }
         catch (HttpRequestException e) { throw new EndpointUnreachable($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."); }
 
         using (res)
@@ -527,12 +555,14 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             {
                 string? line;
                 try { line = await reader.ReadLineAsync(timeout.Token); }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LlmException($"The AI stopped answering (timeout {s.Timeout.TotalSeconds:0} s)", retryable: true); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimedOut(TimeoutMessage(started)); }
                 catch (IOException e) { throw new LlmException("The AI stream was interrupted: " + e.Message, retryable: true); }
                 if (line is null) break;
                 if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
                 var data = line[5..].TrimStart();
                 if (data == "[DONE]") break;
+                started = true;
+                if (!total.IsCancellationRequested) timeout.CancelAfter(silence); // the endpoint is alive: restart the silence clock
 
                 JsonObject root;
                 try { root = JsonNode.Parse(data)!.AsObject(); }
