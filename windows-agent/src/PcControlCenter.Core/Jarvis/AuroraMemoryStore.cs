@@ -40,6 +40,7 @@ public sealed class AuroraMemoryStore
     private string? _indexFor;
     private DateTime? _lastScan;
     private DateTime? _lastBackupDay;
+    private string? _preparedFor;
 
     /// <param name="folder">The memory folder (e.g. G:\Il mio Drive\Aurora).</param>
     /// <param name="localDir">Local folder for the index and the offline queue; null = no cache (tests, old setups).</param>
@@ -80,6 +81,7 @@ public sealed class AuroraMemoryStore
         }
         if (Online)
         {
+            Prepare(dir);
             Flush(dir);
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var changed = false;
@@ -106,6 +108,32 @@ public sealed class AuroraMemoryStore
         }
         _lastScan = _now();
         return _index.Select(kv => (kv.Key, kv.Value.Raw, kv.Value.Modified.ToLocalTime())).ToList();
+    }
+
+    /// <summary>
+    /// Creates the area subfolders the first time Aurora reaches a folder, so the user sees at once that it is the right
+    /// one (notes themselves are written only when there is something to remember).
+    /// </summary>
+    private void Prepare(string dir)
+    {
+        if (_preparedFor == dir) return;
+        _preparedFor = dir;
+        var created = 0;
+        foreach (var area in AuroraNotes.Areas)
+        {
+            var sub = Path.Combine(dir, area);
+            if (Directory.Exists(sub)) continue;
+            try { Directory.CreateDirectory(sub); created++; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        if (created > 0) Log(dir, "cartella della memoria collegata: create le sottocartelle delle aree");
+    }
+
+    /// <summary>Adds a line to sistema/registro.md (what Aurora learned, or why not), when the folder can be reached.</summary>
+    public void Record(string line)
+    {
+        var dir = Folder;
+        if (Online && _available(dir)) Log(dir, line);
     }
 
     // ------------------------------------------------------------------ writing

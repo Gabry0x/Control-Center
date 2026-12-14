@@ -148,6 +148,13 @@ void ShowCode(string code) => app.Logger.LogWarning(
 devices.PairingCodeChanged += ShowCode;
 ShowCode(devices.CurrentPairingCode());
 
+// Reach the memory folder at start: the area subfolders appear at once, so the user can see it is the right folder.
+app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
+{
+    try { app.Services.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisAssistant>().Notes?.All(); }
+    catch (Exception) { /* the folder may not be reachable yet: it is tried again at the first request */ }
+}));
+
 app.Run();
 
 public partial class Program;

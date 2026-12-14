@@ -35,6 +35,32 @@ public class AuroraMemoryManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task The_area_folders_appear_at_once_and_the_log_says_what_was_learned()
+    {
+        Directory.CreateDirectory(Drive);
+        File.WriteAllText(Path.Combine(Drive, "profilo.md"), "# Profilo\n**Nome:** Test");
+        var notes = Open();
+        var llm = new ScriptedLlm();
+        var jarvis = new JarvisAssistant(new TestHost().Engine, llm, new JarvisMemory(), new AutoConfirm(true), () => "PC") { UseLocalIntents = false, Notes = notes };
+
+        llm.Say("Bella scelta!");
+        await jarvis.AskAsync("da oggi mi alleno in palestra ogni martedì alle 19");
+        foreach (var area in AuroraNotes.Areas) Assert.True(Directory.Exists(Path.Combine(Drive, area)), area);
+        Assert.Single(notes.All());                                                            // folders only: no empty notes
+
+        llm.Say("""{"fatti":[{"area":"routine","titolo":"Palestra","testo":"Palestra ogni martedì alle 19.","stato":"definitiva"}]}""");
+        await jarvis.LearnNowAsync();
+        var log = File.ReadAllText(Path.Combine(Drive, "sistema", "registro.md"));
+        Assert.Contains("sottocartelle", log);
+        Assert.Contains("salvati routine/Palestra", log);
+
+        llm.Say("Ok.");
+        await jarvis.AskAsync("mi piace la pizza");
+        await jarvis.LearnNowAsync();                                                          // the script has nothing left: the call fails
+        Assert.Contains("apprendimento non riuscito", File.ReadAllText(Path.Combine(Drive, "sistema", "registro.md")));
+    }
+
+    [Fact]
     public void Unchanged_files_are_not_read_again_and_external_changes_are_seen()
     {
         var first = Open();

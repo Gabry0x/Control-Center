@@ -19,6 +19,10 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   stato inviato un livello di ragionamento fa ritentare lo stesso modello con il livello configurato e poi senza
   ragionamento (fino a 2 tentativi in più, prima del modello di riserva); il rifiuto viene ricordato e non si ripete.
   Il messaggio d'errore ora indica anche il modello che ha risposto.
+- Cartella della memoria: le sottocartelle delle aree (personale, universita, progetti, preferenze, routine,
+  conversazioni) vengono create appena l'agent raggiunge la cartella, all'avvio, così si vede subito che è quella giusta.
+  Gli appunti veri compaiono solo quando c'è qualcosa da ricordare. In `sistema/registro.md` ora c'è una riga ogni volta
+  che Aurora rilegge una conversazione: cosa ha salvato, "niente di nuovo da ricordare" o perché non è riuscita.
 
 ## [2.9.2] - 2026-12-14
 ### Changed
