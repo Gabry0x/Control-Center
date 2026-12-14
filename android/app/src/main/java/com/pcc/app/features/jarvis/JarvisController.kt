@@ -1,0 +1,238 @@
+package com.pcc.app.features.jarvis
+
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.speech.SpeechRecognizer
+import com.pcc.app.net.ConnectionState
+import com.pcc.app.net.EventsClient
+import com.pcc.core.agent.AgentClient
+import com.pcc.core.jarvis.JarvisReducer
+import com.pcc.core.jarvis.JarvisUi
+import com.pcc.core.jarvis.WakePhrase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+
+/**
+ * The phone side of Aurora. Aurora itself (AI through the Gemini API, tools) runs on the PC; here we mirror its state
+ * from the live events, send requests (typed or spoken), speak the answers with [voice] and answer confirmations.
+ * The AI key never comes back to the phone once saved.
+ *
+ * Listening ([ears]) is all on the phone, with [input]:
+ * - WAKE: while the wake word is on, the phone waits for "Aurora, svegliati" (one short recognition after another,
+ *   paused while Aurora talks or works), with the app open or, through [AuroraListenService], in the background;
+ * - REQUEST: after the wake phrase, the mic button, or when Aurora's answer ends with a question, the next thing said
+ *   is sent as the request.
+ * With the wake word off, nothing listens while the app is in the background.
+ */
+class JarvisController(
+    private val agent: () -> AgentClient?,
+    events: EventsClient,
+    private val scope: CoroutineScope,
+    val voice: PhoneVoice,
+    private val input: VoiceInput,
+) {
+    enum class Ears { OFF, WAKE, REQUEST }
+
+    private val _ui = MutableStateFlow(JarvisUi())
+    val ui: StateFlow<JarvisUi> = _ui.asStateFlow()
+
+    private val _ears = MutableStateFlow(Ears.OFF)
+    /** What the phone's microphone is doing for Aurora. */
+    val ears: StateFlow<Ears> = _ears.asStateFlow()
+    private val _heard = MutableStateFlow<String?>(null)
+    /** The words heard so far while listening for a request. */
+    val heard: StateFlow<String?> = _heard.asStateFlow()
+    private val _wakeWord = MutableStateFlow(input.wakeWord)
+    val wakeWord: StateFlow<Boolean> = _wakeWord.asStateFlow()
+    private val _asking = MutableStateFlow(false)
+    /** A request is on its way to the PC. */
+    val asking: StateFlow<Boolean> = _asking.asStateFlow()
+    private val _wakeEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** "Aurora, svegliati" was heard: the app opens Aurora's screen. */
+    val wakeEvents: SharedFlow<Unit> = _wakeEvents.asSharedFlow()
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** Errors to show to the user (requests that failed, microphone problems). */
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    private var appVisible = false
+    private var backgroundListening = false
+    /** The microphone may be used: the app is on screen or the listening service is running. */
+    private val foreground get() = appVisible || backgroundListening
+    /** Starts/stops the background listening service when the wake word changes (set by the app container). */
+    var onWakeWordChanged: (Boolean) -> Unit = {}
+    private var failures = 0
+    private var retry: Job? = null
+
+    init {
+        scope.launch { events.jarvisEvents.collect { (type, data) -> _ui.update { JarvisReducer.apply(it, type, data) } } }
+        scope.launch { events.state.collect { if (it == ConnectionState.CONNECTED) refresh(); resumeWaiting() } }
+        scope.launch { voice.speaking.collect { if (!it) resumeWaiting() } }
+    }
+
+    private fun client() = agent() ?: throw IllegalStateException("Nessun PC collegato")
+
+    suspend fun refresh() {
+        val c = agent() ?: return
+        runCatching { c.jarvisState() }
+            .onSuccess { _ui.value = JarvisReducer.fromState(it) }
+            .onFailure { e -> _ui.update { it.copy(loaded = true, error = if (e.message?.contains("404") == true || e.message?.contains("Agent error 404") == true) "Aggiorna l'agent sul PC per usare Aurora" else e.message) } }
+    }
+
+    /**
+     * Sends a typed or spoken request. The answer also arrives as a "line" event; it's read aloud when enabled and,
+     * when it ends with a question, the phone listens for the reply straight after.
+     */
+    fun submit(text: String) {
+        val request = text.trim()
+        if (request.isEmpty() || _asking.value) return
+        scope.launch {
+            _asking.value = true
+            voice.stop()
+            resumeWaiting()
+            val answer = runCatching { (client().jarvisAsk(request) as? JsonObject)?.get("answer").let { (it as? JsonPrimitive)?.contentOrNull.orEmpty() } }
+            _asking.value = false
+            answer.onSuccess { a ->
+                voice.speak(a) { if (WakePhrase.asksQuestion(a)) listenForRequest() else resumeWaiting() }
+            }.onFailure {
+                _notices.tryEmit("✗ " + (it.message ?: "Aurora non ha risposto"))
+                resumeWaiting()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ listening
+
+    /** The app came to the foreground or went to the background. */
+    fun setForeground(on: Boolean) {
+        appVisible = on
+        if (!foreground) stopAll()
+        resumeWaiting()
+    }
+
+    /** The listening service started or stopped: with it, the wake word keeps going with the app in the background. */
+    fun setBackgroundListening(on: Boolean) {
+        backgroundListening = on
+        if (!foreground) stopAll()
+        resumeWaiting()
+    }
+
+    private fun stopAll() { retry?.cancel(); input.destroyRecognizer(); _ears.value = Ears.OFF; _heard.value = null }
+
+    fun askedMicPermission() = input.askedPermission
+    fun markMicPermissionAsked() { input.askedPermission = true }
+
+    /** Turns "Aurora, svegliati" on or off (the screen asks for the microphone permission first). */
+    fun setWakeWord(on: Boolean) {
+        input.wakeWord = on
+        _wakeWord.value = on
+        onWakeWordChanged(on)
+        resumeWaiting()
+    }
+
+    fun canListen() = input.hasPermission() && input.isAvailable()
+    fun hasMicPermission() = input.hasPermission()
+
+    /** Mic button: listen for a request now. */
+    fun listenNow() { voice.stop(); listenForRequest() }
+
+    /** Stops listening for a request (back to waiting for the wake phrase, if on). */
+    fun stopListening() {
+        if (_ears.value != Ears.REQUEST) return
+        input.cancel()
+        _ears.value = Ears.OFF
+        _heard.value = null
+        resumeWaiting()
+    }
+
+    private fun listenForRequest() {
+        if (!foreground || !canListen()) { resumeWaiting(); return }
+        retry?.cancel()
+        _ears.value = Ears.REQUEST
+        _heard.value = null
+        input.listen(wake = false, onPartial = { _heard.value = it }) { results, error ->
+            _ears.value = Ears.OFF
+            _heard.value = null
+            val text = results.firstOrNull()
+            when {
+                text != null -> submit(text)
+                error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> { _notices.tryEmit("Serve il permesso del microfono"); resumeWaiting() }
+                error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT || error == SpeechRecognizer.ERROR_SERVER ->
+                    { _notices.tryEmit("Riconoscimento vocale non raggiungibile, riprova"); resumeWaiting() }
+                else -> resumeWaiting() // nothing said
+            }
+        }
+    }
+
+    /** Starts (or keeps) waiting for the wake phrase when everything allows it; stops it otherwise. */
+    private fun resumeWaiting() {
+        if (_ears.value == Ears.REQUEST) return
+        val allowed = foreground && _wakeWord.value && agent() != null && canListen() && !_asking.value && !voice.speaking.value
+        if (!allowed) {
+            retry?.cancel()
+            if (_ears.value == Ears.WAKE) { input.cancel(); _ears.value = Ears.OFF }
+            return
+        }
+        if (_ears.value == Ears.WAKE || retry?.isActive == true) return
+        _ears.value = Ears.WAKE
+        input.listen(wake = true, onPartial = {}) { results, error ->
+            if (_ears.value != Ears.WAKE) return@listen
+            _ears.value = Ears.OFF
+            val match = WakePhrase.matchAny(results)
+            if (match != null) { failures = 0; woke(match.request); return@listen }
+            val pause = when (error) {
+                // Silence or other speech: listen again right away.
+                null, SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> { failures = 0; 250L }
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> return@listen
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> { input.destroyRecognizer(); failures++; minOf(30_000L, 1_000L * failures) }
+                // Network, server, audio, too many requests: back off so a broken recognizer doesn't drain the battery.
+                else -> { failures++; minOf(60_000L, 3_000L * failures) }
+            }
+            retry = scope.launch { delay(pause); retry = null; resumeWaiting() }
+        }
+    }
+
+    private fun woke(request: String) {
+        _wakeEvents.tryEmit(Unit)
+        beep()
+        if (request.isNotBlank()) submit(request)
+        else retry = scope.launch { delay(300); retry = null; listenForRequest() } // after the beep, not hearing it
+    }
+
+    private fun beep() {
+        runCatching {
+            val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 70)
+            tone.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
+            scope.launch { delay(400); tone.release() }
+        }
+    }
+
+    // ------------------------------------------------------------------ other actions
+
+    suspend fun stop(): Result<Unit> = runCatching { stopListening(); voice.stop(); client().jarvisStop(); Unit }
+    suspend fun clear(): Result<Unit> = runCatching { client().jarvisClear(); Unit }
+    suspend fun clearMemory(): Result<Unit> = runCatching { client().jarvisClearMemory(); Unit }
+
+    suspend fun confirm(id: String, approve: Boolean): Result<Unit> = runCatching {
+        _ui.update { u -> u.copy(confirmations = u.confirmations.filterNot { it.id == id }) }
+        client().jarvisConfirm(id, approve); Unit
+    }
+
+    suspend fun settings(): Result<JsonObject> = runCatching { client().jarvisSettings() as JsonObject }
+    suspend fun updateSettings(changes: JsonObject): Result<JsonObject> = runCatching { client().jarvisUpdateSettings(changes) as JsonObject }.also { refreshLater() }
+    suspend fun test(): Result<JsonElement> = runCatching { client().jarvisTest() }
+
+    private fun refreshLater() { scope.launch { refresh() } }
+}

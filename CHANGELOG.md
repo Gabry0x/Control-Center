@@ -4,6 +4,44 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.8.2] - 2026-12-14
+### Added
+- **FreeLLMAPI** ([github.com/tashfeenahmed/freellmapi](https://github.com/tashfeenahmed/freellmapi), MIT) in Aurora:
+  il programma gratuito che riunisce i livelli gratuiti di molti servizi AI con le tue chiavi in un unico indirizzo.
+  Si installa a parte sul PC (Microsoft Store o GitHub) e Aurora lo usa in due modi, da Impostazioni di Aurora:
+  - come **riserva** quando Gemini è esaurito (in alternativa a OpenAI), con la sua chiave unificata;
+  - come **motore principale** (preset "FreeLLMAPI": indirizzo `http://localhost:3001/v1`, modello `auto`).
+
+## [2.8.1] - 2026-12-14
+### Added
+- **JARVIS ora si chiama Aurora** e parla al femminile (app, widget, risposte e prompt del modello).
+- **"Aurora, svegliati"** senza toccare nulla: il telefono aspetta sempre la frase e poi ascolta la richiesta, anche
+  con l'app in background o lo schermo spento, grazie a un servizio con notifica fissa "Aurora ti ascolta" (con il tasto
+  Disattiva). Attivo di default: al primo avvio l'app chiede il permesso del microfono (e delle notifiche su Android 13+).
+  Si può dire tutto insieme: "Aurora svegliati, accendi la luce". Con l'app aperta si apre la schermata di Aurora.
+  Limiti di Android: l'ascolto riparte quando apri l'app (non all'accensione del telefono), il microfono acceso consuma
+  batteria, e alcuni telefoni possono bloccare il riconoscimento vocale a schermo spento o fare un suono a ogni riavvio.
+- **Risposte alle sue domande**: quando la risposta di Aurora finisce con una domanda, dopo averla letta il telefono
+  ascolta subito la tua risposta, senza ripetere la frase di attivazione.
+- Il microfono ora ascolta dentro l'app (con la trascrizione mentre parli) invece di aprire la finestra di Google;
+  se il permesso del microfono viene negato resta la finestra di sistema.
+- **Riserva OpenAI**: quando il limite gratuito di Gemini è esaurito (anche sui modelli Gemini di riserva), Aurora
+  continua con OpenAI usando **una tua chiave** (Impostazioni di Aurora → Riserva OpenAI, salvata cifrata sul PC come
+  la chiave Gemini). Modello predefinito `gpt-5-mini`, modificabile. Si torna a Gemini da solo quando il limite si
+  azzera. Nessuna rotazione di chiavi: una sola chiave, solo per i limiti esauriti.
+
+## [2.8.0] - 2026-12-14
+### Added
+- **JARVIS è tornato, con Gemini.** Chiedigli a voce o per iscritto di aprire app, cercare sul web, gestire musica,
+  volume, WhatsApp e casa smart: esegue le azioni sul PC e ti risponde.
+  - L'AI è l'**API ufficiale Gemini** con una chiave **gratuita** di Google AI Studio (aistudio.google.com/apikey),
+    da inserire in JARVIS → Impostazioni. Modello predefinito `gemini-flash-latest`, con riserve se finisci il limite
+    gratuito. Si può usare anche qualsiasi endpoint compatibile OpenAI (LM Studio, Ollama, OpenRouter…).
+  - **Leggero sul PC**: nessun modello vocale o AI nell'agent. Il microfono usa il riconoscimento vocale del telefono
+    e le risposte possono essere lette dalla voce del telefono.
+  - Widget **JARVIS** nella libreria della Home e voce in Impostazioni → Strumenti.
+  - Le impostazioni del vecchio JARVIS (FreeLLMAPI) vengono portate su Gemini al primo avvio.
+
 ## [2.7.1] - 2026-11-26
 ### Added
 - **Casa smart: collega i tuoi account** e tocca **Sincronizza**: il PC legge l'elenco dei tuoi dispositivi, li

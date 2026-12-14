@@ -94,6 +94,10 @@ class AppContainer(context: Context) {
     val engine = ActionEngine(remote, confirmer, log = diagnostics)
     /** Application icons fetched from the PC (Applicazioni attive, Spotify). */
     val appIcons = com.pcc.app.ui.components.AppIconCache(engine, scope)
+    /** JARVIS runs on the PC (Gemini); this mirrors it, sends requests and speaks the answers with the phone's voice. */
+    val jarvis = com.pcc.app.features.jarvis.JarvisController({ client }, events, scope, com.pcc.app.features.jarvis.PhoneVoice(context), com.pcc.app.features.jarvis.VoiceInput(context)).also { j ->
+        j.onWakeWordChanged = { on -> com.pcc.app.features.jarvis.AuroraListenService.sync(context, on) }
+    }
     val localHandlers = LocalHandlers(workspace, { engine })
 
     val assistant = AiAssistant(engine, {

@@ -149,9 +149,32 @@ class MainActivity : ComponentActivity() {
         when (data.host) { "pair" -> pairingLink.value = data; "spotify-callback" -> spotifyCallback.value = data }
     }
 
+    // Aurora: microphone (and, on Android 13+, the notification of the listening service) asked once, at the first start.
+    private val auroraPermissions = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        val jarvis = (application as PccApplication).container.jarvis
+        if (granted[android.Manifest.permission.RECORD_AUDIO] == true) jarvis.setWakeWord(jarvis.wakeWord.value)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val jarvis = (application as PccApplication).container.jarvis
+        jarvis.setForeground(true)
+        val micGranted = jarvis.hasMicPermission()
+        if (jarvis.wakeWord.value && !micGranted && !jarvis.askedMicPermission()) {
+            jarvis.markMicPermissionAsked()
+            auroraPermissions.launch(buildList {
+                add(android.Manifest.permission.RECORD_AUDIO)
+                if (android.os.Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.POST_NOTIFICATIONS)
+            }.toTypedArray())
+        }
+        // The listening service can only start while the app is visible: (re)started at every opening.
+        com.pcc.app.features.jarvis.AuroraListenService.sync(this, jarvis.wakeWord.value && micGranted)
+    }
+
     override fun onStop() {
         super.onStop()
         val c = (application as PccApplication).container
+        c.jarvis.setForeground(false)
         c.scope.launch { c.workspace.flush(); c.workspaceStore.backup(c.workspace.current) }
     }
 }
@@ -172,6 +195,10 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
                 .fold({ "✓ Spotify collegato" }, { "✗ " + (it.message ?: "Collegamento a Spotify non riuscito") })
             snackbar.showSnackbar(message)
         }
+    }
+    // "Aurora, svegliati" heard anywhere in the app: open Aurora's screen.
+    LaunchedEffect(Unit) {
+        container.jarvis.wakeEvents.collect { if (nav.currentDestination?.route != "jarvis") nav.navigate("jarvis") { launchSingleTop = true } }
     }
     LaunchedEffect(pairingLink) {
         if (pairingLink != null) { nav.navigate("pair?link=" + Uri.encode(pairingLink.toString())); onPairingHandled() }
@@ -260,7 +287,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             composable("home") {
                 HomeScreen(onPair = { nav.navigate("pair") }, onSettings = { openTab("settings") },
                     onOpenSection = { id -> container.sectionRequest.value = id; openTab("workspace") }, onOpenMacros = { nav.navigate("macros") },
-                    onSmartHome = { nav.navigate("smarthome") })
+                    onSmartHome = { nav.navigate("smarthome") }, onJarvis = { nav.navigate("jarvis") })
             }
             composable("workspace") { WorkspaceScreen(onEditButton = { s, b -> nav.navigate("editor/$s?button=${b ?: ""}") }, onMacros = { nav.navigate("macros") }) }
             composable("editor/{section}?button={button}", arguments = listOf(navArgument("button") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->
@@ -268,8 +295,9 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             }
             composable("macros") { MacrosScreen { nav.popBackStack() } }
             composable("ai") { AiScreen() }
+            composable("jarvis") { com.pcc.app.features.jarvis.JarvisScreen(onBack = { nav.popBackStack() }) }
             composable("plugins") { PluginsScreen() }
-            composable("settings") { SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") }, onSmartHome = { nav.navigate("smarthome") }) }
+            composable("settings") { SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") }, onSmartHome = { nav.navigate("smarthome") }, onJarvis = { nav.navigate("jarvis") }) }
             composable("pair?link={link}", arguments = listOf(navArgument("link") { type = NavType.StringType; nullable = true; defaultValue = null })) { e -> PairingScreen(e.arguments?.getString("link")) { nav.popBackStack() } }
             composable("diagnostics") { DiagnosticsScreen { nav.popBackStack() } }
             composable("git") { GitScreen { nav.popBackStack() } }
@@ -279,6 +307,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     }
     }
     ConfirmationDialog()
+    com.pcc.app.features.jarvis.JarvisConfirmDialog()
     com.pcc.app.features.settings.AppUpdateDialog()
 }
 

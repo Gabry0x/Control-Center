@@ -73,7 +73,7 @@ private val AI_CATEGORIES = listOf("applications", "audio", "media", "hardware",
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> Unit, onSmartHome: () -> Unit = {}) {
+fun SettingsScreen(onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> Unit, onSmartHome: () -> Unit = {}, onJarvis: () -> Unit = {}) {
     val c = LocalContainer.current
     val s by c.settings.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -211,6 +211,7 @@ fun SettingsScreen(onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> U
 
         PccCard {
             SectionTitle("Tools")
+            TextButton(onClick = onJarvis) { Text("Aurora (assistente con Gemini)") }
             TextButton(onClick = onSmartHome) { Text("Casa smart (luci, prese, telecomandi)") }
             TextButton(onClick = onDiagnostics) { Text("Diagnostics & logs") }
             TextButton(onClick = onGit) { Text("Git & GitHub (project repository)") }

@@ -35,10 +35,6 @@ jobs:
       - name: Publish desktop agent (tray + SMTC)
         working-directory: windows-agent
         run: dotnet publish src/PcControlCenter.Agent -c Release -r win-x64 --self-contained true -p:WindowsDesktop=true -p:PublishSingleFile=true -o ../publish/agent
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-agent
-          path: publish/agent
 
   android:
     name: Android (core tests, lint, APK)
@@ -72,45 +68,6 @@ jobs:
             echo "::error file=$file,line=$ln::$msg"
           done
           grep -E 'What went wrong' -A6 build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: android
-          path: |
-            android/app/build/outputs/apk/debug/*.apk
-            android/app/build/reports/lint-results-debug.html
-            android/core/build/reports/tests/
-            android/app/build/reports/tests/
-            android/ui-tests/build/reports/tests/
-            android/ui-tests/build/shots/
-
-  # Every successful push to main updates the "latest" pre-release with the freshly built APK and agent,
-  # so the newest build can always be downloaded. Versioned releases come from v* tags (release.yml).
-  publish-latest:
-    name: Publish latest build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [windows-agent, android]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-      - name: Package
-        run: |
-          mkdir -p out
-          cp artifacts/android/app/build/outputs/apk/debug/*.apk "out/PcControlCenter-latest-debug.apk"
-          (cd artifacts/windows-agent && zip -qr ../../out/PcControlCenter-Agent-latest-win-x64.zip .)
-          ls -la out
-      - name: Replace "latest" pre-release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          gh release delete latest --cleanup-tag --yes || true
-          gh release create latest out/* --prerelease --target "$GITHUB_SHA" --title "Latest build (${GITHUB_SHA::7})" \
-            --notes "Automatic build of main at ${GITHUB_SHA}. Debug-signed APK and self-contained Windows agent. For stable versions use the v* releases."
 
   dependency-review:
     name: Dependency review

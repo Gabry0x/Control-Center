@@ -1,0 +1,227 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using PcControlCenter.Core.Actions;
+using PcControlCenter.Core.Jarvis;
+
+namespace PcControlCenter.Agent.Services;
+
+/// <summary>JARVIS settings as stored (the API key is kept separately, encrypted with DPAPI).</summary>
+public sealed class JarvisOptions
+{
+    public bool Enabled { get; set; } = true;
+    /// <summary>
+    /// "gemini" (official Gemini API, AI Studio key), "freellmapi" (FreeLLMAPI router on this PC, its unified key) or
+    /// "custom" (any OpenAI-compatible endpoint).
+    /// </summary>
+    public string Provider { get; set; } = "gemini";
+    public string BaseUrl { get; set; } = LlmSettings.Default.BaseUrl;
+    public string Model { get; set; } = LlmSettings.Default.Model;
+    public List<string> FallbackModels { get; set; } = LlmSettings.Default.FallbackModels.ToList();
+    public int TimeoutSeconds { get; set; } = 60;
+    /// <summary>OpenAI "reasoning_effort" sent with every request (Gemini thinking level); empty = model default.</summary>
+    public string ReasoningEffort { get; set; } = LlmSettings.Default.ReasoningEffort ?? "";
+
+    /// <summary>Model for short requests that still need the AI (e.g. "gemini-flash-lite-latest"); empty = always <see cref="Model"/>.</summary>
+    public string FastModel { get; set; } = "";
+    /// <summary>Resolve everyday requests locally (open apps, search, volume, messages) without an AI call.</summary>
+    public bool LocalIntents { get; set; } = true;
+    /// <summary>Offer the model only the tools relevant to the request (fewer tokens: the free Gemini tier also limits tokens per minute).</summary>
+    public bool SmartToolSelection { get; set; } = true;
+    /// <summary>Send "/no_think" to Qwen3-family models (local endpoints only).</summary>
+    public bool DisableThinking { get; set; } = true;
+    /// <summary>
+    /// When Gemini's quota runs out, continue on OpenAI with the user's own key (jarvis-openai-key.bin). Off without a key.
+    /// </summary>
+    public bool OpenAiBackup { get; set; } = true;
+    /// <summary>OpenAI model for the backup (a cheap one).</summary>
+    public string OpenAiModel { get; set; } = LlmSettings.DefaultOpenAiModel;
+    /// <summary>Which backup takes over when Gemini runs out: "openai" (user's key) or "freellmapi" (router on this PC).</summary>
+    public string BackupProvider { get; set; } = "openai";
+    /// <summary>FreeLLMAPI address for the backup (its unified key is in jarvis-freellmapi-key.bin).</summary>
+    public string FreeLlmApiUrl { get; set; } = LlmSettings.FreeLlmApiBaseUrl;
+    /// <summary>FreeLLMAPI model for the backup: "auto" lets its router choose.</summary>
+    public string FreeLlmApiModel { get; set; } = LlmSettings.FreeLlmApiModel;
+}
+
+/// <summary>jarvis.json + jarvis-key.bin (DPAPI, current user). The key never leaves the PC: the phone can only set it.</summary>
+public sealed class JarvisSettingsStore(string dataDirectory)
+{
+    private readonly string _path = Path.Combine(dataDirectory, "jarvis.json");
+    private readonly string _keyPath = Path.Combine(dataDirectory, "jarvis-key.bin");
+    private readonly SecretFile _openAiKey = new(Path.Combine(dataDirectory, "jarvis-openai-key.bin"));
+    private readonly SecretFile _freeLlmApiKey = new(Path.Combine(dataDirectory, "jarvis-freellmapi-key.bin"));
+
+    /// <summary>A backup key, DPAPI-protected on disk, read once.</summary>
+    private sealed class SecretFile(string path)
+    {
+        private string? _value;
+        private bool _loaded;
+
+        public string? Value
+        {
+            get
+            {
+                if (_loaded) return _value;
+                _loaded = true;
+                try { _value = File.Exists(path) ? Encoding.UTF8.GetString(SecretProtector.ReadProtected(path)) : null; }
+                catch (CryptographicException) { _value = null; }
+                return _value;
+            }
+        }
+
+        public void Save(string? newValue, bool clear)
+        {
+            if (clear) { if (File.Exists(path)) File.Delete(path); _value = null; _loaded = true; }
+            else if (!string.IsNullOrWhiteSpace(newValue))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                SecretProtector.WriteProtected(path, Encoding.UTF8.GetBytes(newValue.Trim()));
+                _value = newValue.Trim(); _loaded = true;
+            }
+        }
+    }
+    private readonly object _lock = new();
+    private JarvisOptions? _options;
+    private string? _key;
+    private bool _keyLoaded;
+
+    public JarvisOptions Options
+    {
+        get
+        {
+            lock (_lock) return _options ??= Load();
+        }
+    }
+
+    /// <summary>
+    /// Reads jarvis.json. A file written by JARVIS ≤ 2.3 (no "provider": FreeLLMAPI on localhost:3001 and its key) is
+    /// moved to the Gemini defaults, keeping only the behaviour switches; the old router key is deleted.
+    /// </summary>
+    private JarvisOptions Load()
+    {
+        if (!File.Exists(_path)) return new();
+        var json = File.ReadAllText(_path);
+        var options = JsonSerializer.Deserialize<JarvisOptions>(json, JsonOptions.Default) ?? new();
+        if (JsonNode.Parse(json) is JsonObject raw && !raw.ContainsKey("provider") && !raw.ContainsKey("Provider"))
+        {
+            var fresh = new JarvisOptions { Enabled = options.Enabled, LocalIntents = options.LocalIntents, SmartToolSelection = options.SmartToolSelection };
+            try
+            {
+                File.WriteAllText(_path, JsonSerializer.Serialize(fresh, JsonOptions.Indented));
+                if (File.Exists(_keyPath)) File.Delete(_keyPath);
+            }
+            catch (IOException) { }
+            return fresh;
+        }
+        return options;
+    }
+
+    public bool HasApiKey { get { lock (_lock) return ApiKey is not null; } }
+
+    private string? ApiKey
+    {
+        get
+        {
+            if (_keyLoaded) return _key;
+            _options ??= Load(); // migrates (and deletes) an old FreeLLMAPI key first
+            _keyLoaded = true;
+            try { _key = File.Exists(_keyPath) ? Encoding.UTF8.GetString(SecretProtector.ReadProtected(_keyPath)) : null; }
+            catch (CryptographicException) { _key = null; } // written by another Windows user: ask for it again
+            return _key;
+        }
+    }
+
+    public bool HasOpenAiKey { get { lock (_lock) return _openAiKey.Value is not null; } }
+    public bool HasFreeLlmApiKey { get { lock (_lock) return _freeLlmApiKey.Value is not null; } }
+
+    /// <summary>Stores (DPAPI) or deletes the user's OpenAI key for the backup. One key only.</summary>
+    public void SaveOpenAiKey(string? newKey, bool clear) { lock (_lock) _openAiKey.Save(newKey, clear); }
+
+    /// <summary>Stores (DPAPI) or deletes FreeLLMAPI's unified key (freellmapi-…) for the backup.</summary>
+    public void SaveFreeLlmApiKey(string? newKey, bool clear) { lock (_lock) _freeLlmApiKey.Save(newKey, clear); }
+
+    public void Save(JarvisOptions options, string? newApiKey, bool clearApiKey)
+    {
+        lock (_lock)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            File.WriteAllText(_path, JsonSerializer.Serialize(options, JsonOptions.Indented));
+            _options = options;
+            if (clearApiKey) { if (File.Exists(_keyPath)) File.Delete(_keyPath); _key = null; _keyLoaded = true; }
+            else if (!string.IsNullOrWhiteSpace(newApiKey)) { SecretProtector.WriteProtected(_keyPath, Encoding.UTF8.GetBytes(newApiKey.Trim())); _key = newApiKey.Trim(); _keyLoaded = true; }
+        }
+    }
+
+    public LlmSettings Llm()
+    {
+        var o = Options;
+        string? key, openAiKey, freeKey;
+        lock (_lock) { key = ApiKey; openAiKey = _openAiKey.Value; freeKey = _freeLlmApiKey.Value; }
+        var timeout = TimeSpan.FromSeconds(Math.Clamp(o.TimeoutSeconds, 10, 300));
+        return new LlmSettings(o.BaseUrl, key, o.Model, o.FallbackModels, timeout)
+        {
+            DisableThinking = o.DisableThinking,
+            ReasoningEffort = string.IsNullOrWhiteSpace(o.ReasoningEffort) ? null : o.ReasoningEffort,
+            // The backup is for the Gemini preset (a custom endpoint may already be OpenAI or a local server).
+            Backup = !o.OpenAiBackup || o.Provider != "gemini" ? null
+                : o.BackupProvider == "freellmapi" ? (freeKey is null ? null : LlmSettings.FreeLlmApiBackup(o.FreeLlmApiUrl, freeKey, o.FreeLlmApiModel, timeout))
+                : openAiKey is null ? null : LlmSettings.OpenAiBackup(openAiKey, o.OpenAiModel, timeout),
+        };
+    }
+
+    public JsonObject ToJson()
+    {
+        var o = Options;
+        return new JsonObject
+        {
+            ["enabled"] = o.Enabled, ["provider"] = o.Provider, ["baseUrl"] = o.BaseUrl, ["model"] = o.Model,
+            ["fallbackModels"] = new JsonArray(o.FallbackModels.Select(m => (JsonNode)m).ToArray()),
+            ["timeoutSeconds"] = o.TimeoutSeconds, ["hasApiKey"] = HasApiKey, ["reasoningEffort"] = o.ReasoningEffort,
+            ["fastModel"] = o.FastModel, ["localIntents"] = o.LocalIntents, ["smartToolSelection"] = o.SmartToolSelection, ["disableThinking"] = o.DisableThinking,
+            ["openAiBackup"] = o.OpenAiBackup, ["openAiModel"] = o.OpenAiModel, ["hasOpenAiKey"] = HasOpenAiKey,
+            ["backupProvider"] = o.BackupProvider, ["freeLlmApiUrl"] = o.FreeLlmApiUrl, ["freeLlmApiModel"] = o.FreeLlmApiModel, ["hasFreeLlmApiKey"] = HasFreeLlmApiKey,
+        };
+    }
+}
+
+/// <summary>
+/// Risky actions requested by JARVIS wait here for the user's decision: on the phone ("jarvis" confirm event →
+/// POST /api/v1/jarvis/confirm/{id}). The first answer wins. Unanswered requests are refused after <see cref="Timeout"/>.
+/// </summary>
+public sealed class JarvisConfirmations : IConfirmationBroker
+{
+    private readonly ConcurrentDictionary<string, (TaskCompletionSource<bool> Answer, JsonObject Info)> _pending = new();
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    public event Action<JsonObject>? Requested;
+    public event Action<string>? Resolved;
+
+    public IReadOnlyList<JsonObject> Pending => _pending.Values.Select(p => p.Info).ToList();
+
+    public async Task<bool> ConfirmAsync(string title, string message, RiskLevel risk, CancellationToken ct)
+    {
+        var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
+        var info = new JsonObject { ["id"] = id, ["title"] = title, ["message"] = message, ["risk"] = risk.ToString().ToLowerInvariant() };
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pending[id] = (tcs, info);
+        Requested?.Invoke(info);
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(Timeout);
+            await using var _ = timeout.Token.Register(() => tcs.TrySetResult(false));
+            return await tcs.Task;
+        }
+        finally
+        {
+            _pending.TryRemove(id, out _);
+            Resolved?.Invoke(id);
+        }
+    }
+
+    /// <summary>The user's answer from the phone. False when the request no longer exists (expired or already answered).</summary>
+    public bool Answer(string id, bool approve) => _pending.TryGetValue(id, out var p) && p.Answer.TrySetResult(approve);
+}

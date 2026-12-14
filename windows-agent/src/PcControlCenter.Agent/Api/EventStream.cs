@@ -15,7 +15,7 @@ namespace PcControlCenter.Agent.Api;
 /// <summary>
 /// WebSocket /api/v1/events: pushes "hardware" snapshots (interval chosen by the client, 1–60 s, separate
 /// slower cadence for system/disks; sampled once for all clients by <see cref="HardwareHub"/>), "media" (Spotify now
-/// playing, on change) and "action" events from the audit log.
+/// playing, on change), "jarvis" and "action" events from the audit log.
 /// Authenticated like REST.
 /// </summary>
 public static class EventStream
@@ -23,6 +23,7 @@ public static class EventStream
     public static void Map(WebApplication app)
     {
         app.Map("/api/v1/events", async (HttpContext ctx, DeviceRegistry devices, HardwareHub hub, INowPlayingService media, IAudioMixer mixer,
+            PcControlCenter.Core.Jarvis.JarvisAssistant jarvis, JarvisConfirmations confirmations,
             ActionEngine engine, IAuditLog audit, ILogger<WebSocketManager> log) =>
         {
             if (!ctx.WebSockets.IsWebSocketRequest) return Results.BadRequest(new { error = "WebSocket expected" });
@@ -45,6 +46,13 @@ public static class EventStream
                 });
             }
             audit.Recorded += OnAction;
+            // JARVIS: state, conversation lines, actions and confirmations, so the phone can mirror it live.
+            void OnJarvis(PcControlCenter.Core.Jarvis.JarvisEvent e) => outbox.Writer.TryWrite(new JsonObject { ["event"] = "jarvis", ["type"] = e.Type, ["data"] = e.Data.DeepClone() });
+            void OnConfirm(JsonObject info) => outbox.Writer.TryWrite(new JsonObject { ["event"] = "jarvis", ["type"] = "confirm", ["data"] = info.DeepClone() });
+            void OnResolved(string id) => outbox.Writer.TryWrite(new JsonObject { ["event"] = "jarvis", ["type"] = "confirm_resolved", ["data"] = new JsonObject { ["id"] = id } });
+            jarvis.Event += OnJarvis;
+            confirmations.Requested += OnConfirm;
+            confirmations.Resolved += OnResolved;
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
             try
             {
@@ -73,6 +81,9 @@ public static class EventStream
             finally
             {
                 audit.Recorded -= OnAction;
+                jarvis.Event -= OnJarvis;
+                confirmations.Requested -= OnConfirm;
+                confirmations.Resolved -= OnResolved;
                 cts.Cancel();
                 if (socket.State == WebSocketState.Open)
                     try { await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None); } catch (WebSocketException) { }

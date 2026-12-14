@@ -10,9 +10,12 @@ Legenda: ✅ implementato e coperto da test automatici · 🧪 implementato, ver
   (`.github/workflows/ci.yml`): l'ambiente di sviluppo usato non poteva scaricare l'Android SDK né il Windows Desktop SDK.
   Il codice SMTC è stato compilato contro le proiezioni WinRT; la tray WinForms no.
 
-## JARVIS — rimosso in 2.4.0
-L'assistente vocale (wake word, Whisper, Piper/Kokoro, client LLM) è stato rimosso per ridurre la RAM dell'agent;
-il codice resta nella cronologia git (fino alla 2.3.3).
+## JARVIS — rimosso in 2.4.0, tornato con Gemini
+L'assistente vocale sul PC (wake word, Whisper, Piper/Kokoro) è stato rimosso in 2.4.0 per ridurre la RAM dell'agent.
+JARVIS è tornato come assistente testuale sul PC con l'AI sull'API ufficiale Gemini (chiave gratuita di Google AI
+Studio): nessun modello vocale o AI caricato nell'agent. La voce è sul telefono (riconoscimento vocale e sintesi di
+Android). I proxy che espongono l'abbonamento Google AI Pro come API (login di Gemini CLI) non sono usati: i termini di
+Gemini CLI li vietano e possono portare alla sospensione dell'account.
 
 ## Fase 1 — Architettura & setup ✅
 Analisi conflitti, architettura, contratti (`shared/Contracts`, `shared/Protocol/api.md`), struttura repo, CI.
