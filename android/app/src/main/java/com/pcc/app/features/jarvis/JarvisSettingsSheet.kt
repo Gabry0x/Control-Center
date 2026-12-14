@@ -84,7 +84,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
     var openAiModel by remember { mutableStateOf("") }
     var openAiKey by remember { mutableStateOf("") }
     var hasOpenAiKey by remember { mutableStateOf(false) }
-    var backupProvider by remember { mutableStateOf("openai") }
+    var backupProvider by remember { mutableStateOf("freellmapi") }
     var freeUrl by remember { mutableStateOf("") }
     var freeModel by remember { mutableStateOf("") }
     var freeKey by remember { mutableStateOf("") }
@@ -105,7 +105,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             fastModel = o.s("fastModel").orEmpty(); localIntents = o.b("localIntents") != false; smartTools = o.b("smartToolSelection") != false
             noThink = o.b("disableThinking") != false
             openAiBackup = o.b("openAiBackup") != false; openAiModel = o.s("openAiModel").orEmpty(); hasOpenAiKey = o.b("hasOpenAiKey") == true
-            backupProvider = o.s("backupProvider") ?: "openai"; freeUrl = o.s("freeLlmApiUrl").orEmpty(); freeModel = o.s("freeLlmApiModel").orEmpty()
+            backupProvider = o.s("backupProvider") ?: "freellmapi"; freeUrl = o.s("freeLlmApiUrl").orEmpty(); freeModel = o.s("freeLlmApiModel").orEmpty()
             hasFreeKey = o.b("hasFreeLlmApiKey") == true
         }.onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Impostazioni non disponibili")); onDismiss() }
     }
@@ -175,8 +175,8 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                 val ready = if (backupProvider == "freellmapi") hasFreeKey else hasOpenAiKey
                 Toggle("Usa la riserva", if (ready) "Chiave salvata sul PC" else "Inserisci la chiave qui sotto", openAiBackup) { openAiBackup = it }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(backupProvider == "openai", { backupProvider = "openai" }, { Text("OpenAI") })
                     FilterChip(backupProvider == "freellmapi", { backupProvider = "freellmapi" }, { Text("FreeLLMAPI") })
+                    FilterChip(backupProvider == "openai", { backupProvider = "openai" }, { Text("OpenAI") })
                 }
                 if (backupProvider == "freellmapi") {
                     FreeLlmApiHelp { uri.openUri(FREE_LLM_API_PAGE) }

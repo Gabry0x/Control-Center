@@ -60,7 +60,7 @@ public class JarvisSettingsEndpointTests
             // OpenAI backup: one key of the user's own, stored like the Gemini key and never sent back.
             using var list = await client.PutAsJsonAsync("/api/jarvis/settings", new { openAiKey = "sk-one\nsk-two" });
             Assert.Equal(HttpStatusCode.BadRequest, list.StatusCode);
-            using var backup = await client.PutAsJsonAsync("/api/jarvis/settings", new { openAiKey = "sk-user-test", openAiModel = "gpt-5-nano" });
+            using var backup = await client.PutAsJsonAsync("/api/jarvis/settings", new { openAiKey = "sk-user-test", openAiModel = "gpt-5-nano", backupProvider = "openai" });
             var withBackup = await backup.Content.ReadFromJsonAsync<JsonObject>();
             Assert.True(withBackup!["hasOpenAiKey"]!.GetValue<bool>());
             Assert.Equal("gpt-5-nano", withBackup["openAiModel"]!.GetValue<string>());
@@ -105,6 +105,7 @@ public class JarvisSettingsEndpointTests
             var o = new JarvisSettingsStore(dir).Options;
             Assert.Equal("http://127.0.0.1:31415/v1", o.BaseUrl);
             Assert.Equal("http://127.0.0.1:31415/v1", o.FreeLlmApiUrl);
+            Assert.Equal("freellmapi", o.BackupProvider); // default backup when no OpenAI key was saved
         }
         finally { Directory.Delete(dir, true); }
     }

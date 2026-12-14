@@ -3,10 +3,16 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+
+## [2.8.3] - 2026-12-14
 ### Fixed
 - FreeLLMAPI: l'indirizzo predefinito ora è quello dell'app desktop per Windows, `http://127.0.0.1:31415/v1`
   (prima `localhost:3001`, che vale solo per l'installazione con Docker). Le impostazioni salvate con il vecchio
   indirizzo vengono aggiornate da sole.
+
+### Changed
+- FreeLLMAPI è la riserva predefinita quando Gemini è esaurito (OpenAI resta selezionabile, e chi aveva già salvato
+  una chiave OpenAI la mantiene).
 
 ## [2.8.2] - 2026-12-14
 ### Added

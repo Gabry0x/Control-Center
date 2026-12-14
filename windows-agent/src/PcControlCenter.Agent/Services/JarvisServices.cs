@@ -38,8 +38,8 @@ public sealed class JarvisOptions
     public bool OpenAiBackup { get; set; } = true;
     /// <summary>OpenAI model for the backup (a cheap one).</summary>
     public string OpenAiModel { get; set; } = LlmSettings.DefaultOpenAiModel;
-    /// <summary>Which backup takes over when Gemini runs out: "openai" (user's key) or "freellmapi" (router on this PC).</summary>
-    public string BackupProvider { get; set; } = "openai";
+    /// <summary>Which backup takes over when Gemini runs out: "freellmapi" (router on this PC, default) or "openai" (user's key).</summary>
+    public string BackupProvider { get; set; } = "freellmapi";
     /// <summary>FreeLLMAPI address for the backup (its unified key is in jarvis-freellmapi-key.bin).</summary>
     public string FreeLlmApiUrl { get; set; } = LlmSettings.FreeLlmApiBaseUrl;
     /// <summary>FreeLLMAPI model for the backup: "auto" lets its router choose.</summary>
@@ -119,6 +119,8 @@ public sealed class JarvisSettingsStore(string dataDirectory)
         // 2.8.2 defaulted FreeLLMAPI to Docker's localhost:3001; the desktop app (what Windows users install) is on 31415.
         if (options.FreeLlmApiUrl == LlmSettings.OldFreeLlmApiBaseUrl) options.FreeLlmApiUrl = LlmSettings.FreeLlmApiBaseUrl;
         if (options.Provider == "freellmapi" && options.BaseUrl == LlmSettings.OldFreeLlmApiBaseUrl) options.BaseUrl = LlmSettings.FreeLlmApiBaseUrl;
+        // FreeLLMAPI is the default backup since 2.8.3; "openai" saved by 2.8.2 stays only if an OpenAI key was entered.
+        if (options.BackupProvider == "openai" && _openAiKey.Value is null) options.BackupProvider = "freellmapi";
         return options;
     }
 
