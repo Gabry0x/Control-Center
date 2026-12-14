@@ -7,8 +7,10 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 ## [2.8.9] - 2026-12-14
 ### Added
 - Profilo dell'utente nella memoria di Aurora: un file `profilo.md` nella cartella della memoria (oppure un appunto
-  intitolato "Profilo", "Chi sono" o "Su di me") viene mandato con ogni richiesta, al massimo 1.200 caratteri, così
-  Aurora sa sempre come ti chiami, cosa studi e cosa ti piace, anche quando la domanda non contiene quelle parole.
+  intitolato "Profilo", "Chi sono" o "Su di me"), al massimo 1.200 caratteri. Viene mandato solo quando serve: se la
+  richiesta parla di te (consigli, idee, studio, gusti, programmi, "ti ricordi…") o tocca parole del profilo (un hobby,
+  un progetto). Per i comandi al PC ("alza il volume") non viene mandato e non costa token; Aurora sa comunque che
+  esiste e può leggerlo con `search_notes` se la risposta dipende da chi sei.
 
 ## [2.8.8] - 2026-12-14
 ### Changed

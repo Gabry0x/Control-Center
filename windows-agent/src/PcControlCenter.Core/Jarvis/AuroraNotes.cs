@@ -93,6 +93,9 @@ public sealed class AuroraNotes(Func<string> folder)
         }
     }
 
+    /// <summary>True when the request shares any keyword with the user's profile (e.g. a hobby or a project named there).</summary>
+    public bool TouchesProfile(string query) => Search(query, int.MaxValue, minScore: 0, excerptChars: 1).Any(h => IsProfile(h.Note));
+
     /// <summary>The notes that best match <paramref name="query"/>; <paramref name="minScore"/> filters weak matches.</summary>
     public IReadOnlyList<NoteHit> Search(string query, int max = 5, double minScore = 0, int excerptChars = 500)
     {
