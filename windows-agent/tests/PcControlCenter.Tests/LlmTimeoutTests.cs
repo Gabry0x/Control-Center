@@ -96,12 +96,14 @@ public class LlmTimeoutTests
     {
         var settings = LlmSettings.Default with
         {
-            ApiKey = "AIza-test", Timeout = TimeSpan.FromSeconds(60), FirstTokenTimeout = TimeSpan.FromMilliseconds(400),
+            ApiKey = "AIza-test", Timeout = TimeSpan.FromSeconds(60), FirstTokenTimeout = TimeSpan.FromMilliseconds(800),
             FallbackModels = Array.Empty<string>(),
         };
+        var body = string.Concat(Enumerable.Repeat(": keep-alive\n", 8)) + Sse;
         var client = new OpenAiCompatibleClient(() => settings, new Handler((_, _) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(Sse, TimeSpan.FromMilliseconds(150))) })));
-        Assert.Equal("ciao", await Collect(client)); // ~6 pauses of 150 ms: longer than 400 ms in total, never silent that long
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new SlowStream(body, TimeSpan.FromMilliseconds(150))) })));
+        // ~15 lines 150 ms apart: over 2 s in total, far more than 800 ms, but never silent that long.
+        Assert.Equal("ciao", await Collect(client));
     }
 
     /// <summary>Returns the body line by line with a pause before each line.</summary>

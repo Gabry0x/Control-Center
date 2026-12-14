@@ -83,6 +83,7 @@ object JarvisReducer {
 
     /** Italian label for a tool, for the "action in progress" chip. */
     fun describe(tool: String): String = when (tool) {
+        "research_web" -> "Cerco e leggo le pagine"
         "search_web" -> "Cerco sul web"
         "search_browser" -> "Apro la ricerca nel browser"
         "open_website", "open_url" -> "Apro il sito"

@@ -252,19 +252,12 @@ public static partial class IntentRouter
             var explicitEngine = m.Groups["e"].Value.ToLowerInvariant() is "google" or "youtube" or "bing" or "github" or "duckduckgo";
             return explicitEngine
                 ? new(IntentKind.BrowserSearch, [new("search_browser", A(("query", q), ("engine", engine))), new("search_web", A(("query", q), ("engine", engine)))], S(("query", q), ("engine", EngineName(engine))))
-                : new(IntentKind.WebSearch, [new("search_web", A(("query", q)))], S(("query", q), ("engine", "web")));
+                : null; // "cerca su internet …": a question to answer, the AI researches it (research_web)
         }
-        // "cerca i migliori tutorial su KiCad" → a real search: results read and summarized, the result page is opened too.
-        m = Regex.Match(t, "^" + SearchVerb + @"\s+(?:(?:su|sul|nel)\s+(?:web|internet)\s+)?(?<q>.+)$", O);
-        if (!m.Success) return null;
-        var query = Query(m.Groups["q"].Value);
-        if (query.Length < 2 || LooksLikeLocalThing(query)) return null;
-        return new(IntentKind.WebSearch, [new("search_web", A(("query", query))), new("search_browser", A(("query", query), ("engine", "google")))], S(("query", query), ("engine", "Google")));
+        // "cerca i migliori tutorial su KiCad": the user wants an answer, not a list of titles. The AI reads the top
+        // pages (research_web) and answers with what they say; a local reply could only read out the result titles.
+        return null;
     }
-
-    /// <summary>"cerca il file …", "trova la cartella …", "cerca se ho messaggi": not web searches.</summary>
-    private static bool LooksLikeLocalThing(string q) =>
-        Regex.IsMatch(Norm(q), @"^(?:il |la |un |una |i |le )?(?:file|cartella|documento|documenti|foto|immagine|finestra|processo|messaggi|messaggio|email|mail)\b|^se\s|^di aprire\b");
 
     private static string EngineName(string engine) => engine switch
     {

@@ -558,11 +558,12 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimedOut(TimeoutMessage(started)); }
                 catch (IOException e) { throw new LlmException("The AI stream was interrupted: " + e.Message, retryable: true); }
                 if (line is null) break;
+                // Any line (data, keep-alive comment, separator) shows the endpoint is alive: restart the silence clock.
+                if (!total.IsCancellationRequested) timeout.CancelAfter(silence);
                 if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
                 var data = line[5..].TrimStart();
                 if (data == "[DONE]") break;
                 started = true;
-                if (!total.IsCancellationRequested) timeout.CancelAfter(silence); // the endpoint is alive: restart the silence clock
 
                 JsonObject root;
                 try { root = JsonNode.Parse(data)!.AsObject(); }
