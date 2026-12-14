@@ -56,6 +56,22 @@ public class JarvisSettingsEndpointTests
 
             using var invalid = await client.PutAsJsonAsync("/api/jarvis/settings", new { reasoningEffort = "max" });
             Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+            // OpenAI backup: one key of the user's own, stored like the Gemini key and never sent back.
+            using var list = await client.PutAsJsonAsync("/api/jarvis/settings", new { openAiKey = "sk-one\nsk-two" });
+            Assert.Equal(HttpStatusCode.BadRequest, list.StatusCode);
+            using var backup = await client.PutAsJsonAsync("/api/jarvis/settings", new { openAiKey = "sk-user-test", openAiModel = "gpt-5-nano" });
+            var withBackup = await backup.Content.ReadFromJsonAsync<JsonObject>();
+            Assert.True(withBackup!["hasOpenAiKey"]!.GetValue<bool>());
+            Assert.Equal("gpt-5-nano", withBackup["openAiModel"]!.GetValue<string>());
+            Assert.DoesNotContain("sk-user-test", withBackup.ToJsonString());
+            var llm = new JarvisSettingsStore(dir).Llm();
+            Assert.Equal(LlmSettings.OpenAiBaseUrl, llm.Backup!.BaseUrl);
+            Assert.Equal("gpt-5-nano", llm.Backup.Model);
+            using var off = await client.PutAsJsonAsync("/api/jarvis/settings", new { openAiBackup = false });
+            Assert.Null(new JarvisSettingsStore(dir).Llm().Backup);
+            using var cleared = await client.PutAsJsonAsync("/api/jarvis/settings", new { openAiBackup = true, clearOpenAiKey = true });
+            Assert.False((await cleared.Content.ReadFromJsonAsync<JsonObject>())!["hasOpenAiKey"]!.GetValue<bool>());
         }
         finally
         {
