@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Aurora: speech recognition ("Aurora, svegliati" and replies). Asked when the app is first opened. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Aurora's hologram follows the loudness of her own voice (Visualizer on the speech's audio session only). -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- "Aurora, svegliati" also with the app in the background: foreground service of type microphone, with a fixed
          notification (Android 13+ asks for the notification permission to show it). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

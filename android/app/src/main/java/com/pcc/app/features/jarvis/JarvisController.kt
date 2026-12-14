@@ -60,6 +60,12 @@ class JarvisController(
     private val _asking = MutableStateFlow(false)
     /** A request is on its way to the PC. */
     val asking: StateFlow<Boolean> = _asking.asStateFlow()
+    private val _micLevel = MutableStateFlow(0f)
+    /** Loudness of the user's voice while Aurora listens for a request, 0..1 (from the speech recognizer). */
+    val micLevel: StateFlow<Float> = _micLevel.asStateFlow()
+    private val _awakenedAt = MutableStateFlow(0L)
+    /** When Aurora was last woken (wake phrase or mic button), for the hologram's materialization. */
+    val awakenedAt: StateFlow<Long> = _awakenedAt.asStateFlow()
     private val _wakeEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     /** "Aurora, svegliati" was heard: the app opens Aurora's screen. */
     val wakeEvents: SharedFlow<Unit> = _wakeEvents.asSharedFlow()
@@ -145,8 +151,8 @@ class JarvisController(
     fun canListen() = input.hasPermission() && input.isAvailable()
     fun hasMicPermission() = input.hasPermission()
 
-    /** Mic button: listen for a request now. */
-    fun listenNow() { voice.stop(); listenForRequest() }
+    /** Mic button, or a tap on Aurora while she talks: stop the voice at once and listen for a request. */
+    fun listenNow() { voice.stop(); _awakenedAt.value = System.currentTimeMillis(); listenForRequest() }
 
     /** Stops listening for a request (back to waiting for the wake phrase, if on). */
     fun stopListening() {
@@ -154,6 +160,7 @@ class JarvisController(
         input.cancel()
         _ears.value = Ears.OFF
         _heard.value = null
+        _micLevel.value = 0f
         resumeWaiting()
     }
 
@@ -162,9 +169,10 @@ class JarvisController(
         retry?.cancel()
         _ears.value = Ears.REQUEST
         _heard.value = null
-        input.listen(wake = false, onPartial = { _heard.value = it }) { results, error ->
+        input.listen(wake = false, onPartial = { _heard.value = it }, onLevel = { _micLevel.value = it }) { results, error ->
             _ears.value = Ears.OFF
             _heard.value = null
+            _micLevel.value = 0f
             val text = results.firstOrNull()
             when {
                 text != null -> submit(text)
@@ -205,6 +213,7 @@ class JarvisController(
     }
 
     private fun woke(request: String) {
+        _awakenedAt.value = System.currentTimeMillis()
         _wakeEvents.tryEmit(Unit)
         beep()
         if (request.isNotBlank()) submit(request)
