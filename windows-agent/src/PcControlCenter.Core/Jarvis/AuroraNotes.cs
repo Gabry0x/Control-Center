@@ -23,14 +23,17 @@ public sealed record NoteHit(AuroraNote Note, double Score, string Excerpt);
 /// Search is by keywords (accents and case ignored, rare words count more, the title counts double): no embedding
 /// model, so the agent stays light. Only the few notes that match a request are sent to the AI.
 /// </summary>
-public sealed class AuroraNotes(Func<string> folder)
+public sealed class AuroraNotes
 {
     public const int MaxNoteChars = 4000;
 
-    /// <summary>Notes in the main folder (and every note written before 2.8.9).</summary>
+    /// <summary>Notes in the main folder (and every note written before 2.9.0).</summary>
     public const string General = "generale";
     /// <summary>Areas, one subfolder each, so a temporary detail of one part of life is not mixed with the rest.</summary>
-    public static readonly IReadOnlyList<string> Areas = new[] { "personale", "universita", "progetti", "preferenze", "routine" };
+    public static readonly IReadOnlyList<string> Areas = new[] { "personale", "universita", "progetti", "preferenze", "routine", Conversations };
+    /// <summary>Short summaries of past conversations (what was done, decided, left pending), one note per day, kept 30 days.</summary>
+    public const string Conversations = "conversazioni";
+    public const int ConversationDays = 30;
     public const string Definitive = "definitiva";
     public const string Temporary = "provvisoria";
     public const string ToVerify = "da verificare";
@@ -46,13 +49,30 @@ public sealed class AuroraNotes(Func<string> folder)
 
     private readonly object _lock = new();
     private List<(AuroraNote Note, string[] Title, string[] Body)> _notes = new();
-    private readonly Func<DateTime> _now = () => DateTime.Now;
-
-    public AuroraNotes(Func<string> folder, Func<DateTime> now) : this(folder) { _now = now; }
+    private readonly Func<DateTime> _now;
+    private readonly Func<string> _folder;
     private string? _loadedFrom;
     private DateTime _scanned;
 
-    public string Folder => folder();
+    /// <param name="folder">The memory folder (e.g. a Google Drive for desktop folder).</param>
+    /// <param name="localDir">Agent data folder for the index and the offline queue (see <see cref="AuroraMemoryStore"/>); null = none.</param>
+    /// <param name="available">Whether the folder can be reached now (tests); default: its drive exists.</param>
+    public AuroraNotes(Func<string> folder, Func<DateTime>? now = null, string? localDir = null, Func<string, bool>? available = null)
+    {
+        _folder = folder;
+        _now = now ?? (() => DateTime.Now);
+        Store = new AuroraMemoryStore(folder, localDir, _now, available);
+    }
+
+    public string Folder => _folder();
+    /// <summary>Files, index, offline queue, conflicts and backups.</summary>
+    public AuroraMemoryStore Store { get; }
+
+    /// <summary>State of the memory folder (online, queued changes, conflicts, last backup).</summary>
+    public MemorySyncStatus SyncStatus() { lock (_lock) { Load(); return Store.Status(_notes.Count); } }
+
+    /// <summary>Re-reads the folder now and writes the changes queued while it was unreachable.</summary>
+    public MemorySyncStatus Sync() { lock (_lock) { _scanned = DateTime.MinValue; Load(); return Store.Status(_notes.Count); } }
 
     public int Count { get { lock (_lock) { Load(); return _notes.Count; } } }
 
@@ -94,27 +114,47 @@ public sealed class AuroraNotes(Func<string> folder)
         if (text.Length > MaxNoteChars) text = text[..MaxNoteChars];
         lock (_lock)
         {
-            Load();
+            // No rescan here: if the file changed elsewhere since Aurora last read it, the store keeps both versions.
+            if (_loadedFrom != Folder) Load();
             var existing = Find(title);
             var now = _now();
             var a = area is null ? existing?.Area ?? General : NormalizeArea(area);
             var st = status is null ? existing?.Status ?? Definitive : NormalizeStatus(status);
             DateTime? until = st == Temporary ? (expires ?? (status is null ? existing?.Expires : null) ?? now.Date.AddDays(DefaultTemporaryDays)) : null;
-            var dir = a == General ? Folder : Path.Combine(Folder, a);
-            Directory.CreateDirectory(dir);
-            var path = existing is not null && string.Equals(Path.GetDirectoryName(existing.File), dir, StringComparison.OrdinalIgnoreCase)
-                ? existing.File : Unique(Path.Combine(dir, Slug(title)));
+            var dir = a == General ? "" : a;
+            var rel = existing is not null && string.Equals(Path.GetDirectoryName(Rel(existing.File)) ?? "", dir, StringComparison.OrdinalIgnoreCase)
+                ? Rel(existing.File) : UniqueRel(Path.Combine(dir, Slug(title)));
             var head = new StringBuilder($"# {title}\n").Append($"stato: {st}\n");
             if (until is { } u) head.Append($"scade: {u:yyyy-MM-dd}\n");
             if (learned) head.Append($"fonte: {LearnedSource}\n");
-            var tmp = path + ".tmp";
-            File.WriteAllText(tmp, $"{head}\n{text}\n", new UTF8Encoding(false));
-            File.Move(tmp, path, overwrite: true);
-            if (existing is not null && existing.File != path) TryDelete(existing.File);
-            _scanned = DateTime.MinValue; // re-read on the next access
-            return new AuroraNote(title, text, now, path, a, st, until, learned);
+            var written = Store.Write(rel, $"{head}\n{text}\n");
+            if (existing is not null && Rel(existing.File) != rel && written == rel) // moved to another area
+            {
+                Store.Delete(Rel(existing.File));
+                _notes.RemoveAll(n => n.Note.File == existing.File);
+            }
+            var note = new AuroraNote(written == rel ? title : $"{title} (conflitto)", text, now, Path.Combine(Folder, written), a, st, until, learned);
+            _notes.RemoveAll(n => string.Equals(n.Note.File, note.File, StringComparison.OrdinalIgnoreCase));
+            _notes.Add((note, Words(note.Title).ToArray(), Words(text).ToArray()));
+            return note;
         }
     }
+
+    /// <summary>Adds a line to today's conversation summary (learned, archived after <see cref="ConversationDays"/> days).</summary>
+    public AuroraNote AddConversationSummary(string summary)
+    {
+        lock (_lock)
+        {
+            var now = _now();
+            var title = $"Conversazioni del {now:dd/MM/yyyy}";
+            var before = Find(title)?.Text;
+            var text = (before is null ? "" : before + "\n") + $"- {now:HH:mm} {summary.Trim()}";
+            return Save(title, text, Conversations, Temporary, now.Date.AddDays(ConversationDays), learned: true);
+        }
+    }
+
+    /// <summary>The most recent conversation summary, or null.</summary>
+    public AuroraNote? LastConversation() { lock (_lock) { Load(); return _notes.Select(n => n.Note).Where(n => n.Area == Conversations).MaxBy(n => n.Updated); } }
 
     /// <summary>The note with this title (case and accents ignored), or null.</summary>
     public AuroraNote? Find(string title)
@@ -155,6 +195,7 @@ public sealed class AuroraNotes(Func<string> folder)
         if (Regex.IsMatch(a, @"^progett")) return "progetti";
         if (Regex.IsMatch(a, @"^(?:prefer|gust)")) return "preferenze";
         if (Regex.IsMatch(a, @"^(?:routin|abitudin|orari)")) return "routine";
+        if (Regex.IsMatch(a, @"^convers")) return Conversations;
         return General;
     }
 
@@ -185,8 +226,8 @@ public sealed class AuroraNotes(Func<string> folder)
             Load();
             var note = Find(title);
             if (note is null) return false;
-            File.Delete(note.File);
-            _scanned = DateTime.MinValue;
+            Store.Delete(Rel(note.File));
+            _notes.RemoveAll(n => n.Note.File == note.File);
             return true;
         }
     }
@@ -195,7 +236,7 @@ public sealed class AuroraNotes(Func<string> folder)
     public bool TouchesProfile(string query) => Search(query, int.MaxValue, minScore: 0, excerptChars: 1).Any(h => IsProfile(h.Note));
 
     /// <summary>The notes that best match <paramref name="query"/>; <paramref name="minScore"/> filters weak matches.</summary>
-    public IReadOnlyList<NoteHit> Search(string query, int max = 5, double minScore = 0, int excerptChars = 500, string? area = null)
+    public IReadOnlyList<NoteHit> Search(string query, int max = 5, double minScore = 0, int excerptChars = 500, string? area = null, int projectExcerptChars = 0)
     {
         var terms = Words(query).Where(w => w.Length >= 3 && !Stop.Contains(w)).Distinct().ToList();
         if (terms.Count == 0) return Array.Empty<NoteHit>();
@@ -222,7 +263,7 @@ public sealed class AuroraNotes(Func<string> folder)
                 if (note.Learned && _now() - note.Updated > LearnedAging) score *= 0.6;
                 // Fresh notes win ties: the newest version of a fact is usually the right one.
                 score += Math.Max(0, 0.05 - (_now() - note.Updated).TotalDays / 3650);
-                hits.Add(new NoteHit(note, score, Excerpt(note.Text, terms, excerptChars)));
+                hits.Add(new NoteHit(note, score, Excerpt(note.Text, terms, note.Area == "progetti" && projectExcerptChars > excerptChars ? projectExcerptChars : excerptChars)));
             }
             return hits.OrderByDescending(h => h.Score).Take(max).ToList();
         }
@@ -236,56 +277,33 @@ public sealed class AuroraNotes(Func<string> folder)
         if (_loadedFrom == dir && DateTime.UtcNow - _scanned < Rescan) return;
         var notes = new List<(AuroraNote, string[], string[])>();
         var today = _now().Date;
-        if (Directory.Exists(dir))
-            foreach (var file in Files(dir).Take(MaxNotes))
-            {
-                try
-                {
-                    var raw = File.ReadAllText(file);
-                    if (raw.Length > MaxNoteChars * 2) raw = raw[..(MaxNoteChars * 2)];
-                    var (title, text, meta) = Parse(raw, Path.GetFileNameWithoutExtension(file));
-                    var sub = Path.GetDirectoryName(Path.GetRelativePath(dir, file)) is { Length: > 0 } rel ? rel.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0] : "";
-                    var area = sub.Length > 0 ? NormalizeArea(sub) : meta.TryGetValue("area", out var ma) ? NormalizeArea(ma) : General;
-                    var status = meta.TryGetValue("stato", out var ms) ? NormalizeStatus(ms) : Definitive;
-                    DateTime? expires = meta.TryGetValue("scade", out var me) && DateTime.TryParseExact(me, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
-                    if (status == Temporary && expires is { } e && e < today) { Archive(dir, file, area); continue; }
-                    var learned = meta.TryGetValue("fonte", out var mf) && Fold(mf).Contains("aurora");
-                    notes.Add((new AuroraNote(title, text, File.GetLastWriteTime(file), file, area, status, expires, learned), Words(title).ToArray(), Words(text).ToArray()));
-                }
-                catch (IOException) { } // being synchronised: read it next time
-                catch (UnauthorizedAccessException) { }
-            }
+        foreach (var (rel, raw, modified) in Store.Scan(MaxNotes, MaxNoteChars * 2))
+        {
+            var (title, text, meta) = Parse(raw, Path.GetFileNameWithoutExtension(rel));
+            var sub = Path.GetDirectoryName(rel) is { Length: > 0 } d ? d.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0] : "";
+            var area = sub.Length > 0 ? NormalizeArea(sub) : meta.TryGetValue("area", out var ma) ? NormalizeArea(ma) : General;
+            var status = meta.TryGetValue("stato", out var ms) ? NormalizeStatus(ms) : Definitive;
+            DateTime? expires = meta.TryGetValue("scade", out var me) && DateTime.TryParseExact(me, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var e) ? e : null;
+            if (status == Temporary && expires is { } until && until < today) { Store.Archive(rel, Path.Combine(ArchiveFolder, area, Path.GetFileName(rel))); continue; }
+            var learned = meta.TryGetValue("fonte", out var mf) && Fold(mf).Contains("aurora");
+            notes.Add((new AuroraNote(title, text, modified, Path.Combine(dir, rel), area, status, expires, learned), Words(title).ToArray(), Words(text).ToArray()));
+        }
         _notes = notes;
         _loadedFrom = dir;
         _scanned = DateTime.UtcNow;
     }
 
-    /// <summary>Notes of the main folder and of its subfolders (one level, the areas), not the archive.</summary>
-    private static IEnumerable<string> Files(string dir)
-    {
-        foreach (var f in Directory.EnumerateFiles(dir, "*.md")) yield return f;
-        foreach (var sub in Directory.EnumerateDirectories(dir))
-        {
-            var name = Path.GetFileName(sub);
-            if (name.StartsWith('.') || Fold(name) == ArchiveFolder) continue;
-            foreach (var f in Directory.EnumerateFiles(sub, "*.md")) yield return f;
-        }
-    }
+    private string Rel(string file) => Path.GetRelativePath(Folder, file);
 
-    private static void Archive(string dir, string file, string area)
+    private string UniqueRel(string rel)
     {
-        try
+        if (!_notes.Any(n => string.Equals(Rel(n.Note.File), rel, StringComparison.OrdinalIgnoreCase)) && !File.Exists(Path.Combine(Folder, rel))) return rel;
+        var stem = Path.Combine(Path.GetDirectoryName(rel) ?? "", Path.GetFileNameWithoutExtension(rel));
+        for (var i = 2; ; i++)
         {
-            var target = Path.Combine(dir, ArchiveFolder, area);
-            Directory.CreateDirectory(target);
-            File.Move(file, Unique(Path.Combine(target, Path.GetFileName(file))));
+            var r = $"{stem}-{i}.md";
+            if (!_notes.Any(n => string.Equals(Rel(n.Note.File), r, StringComparison.OrdinalIgnoreCase)) && !File.Exists(Path.Combine(Folder, r))) return r;
         }
-        catch (IOException) { } catch (UnauthorizedAccessException) { } // try again at the next scan
-    }
-
-    private static void TryDelete(string file)
-    {
-        try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
     /// <summary>
@@ -316,12 +334,6 @@ public sealed class AuroraNotes(Func<string> folder)
         return (s.Length == 0 ? "nota" : s) + ".md";
     }
 
-    private static string Unique(string path)
-    {
-        if (!File.Exists(path)) return path;
-        var stem = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path));
-        for (var i = 2; ; i++) if (!File.Exists($"{stem}-{i}.md")) return $"{stem}-{i}.md";
-    }
 
     // ------------------------------------------------------------------ text
 

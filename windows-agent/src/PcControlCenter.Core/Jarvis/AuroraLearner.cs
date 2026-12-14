@@ -53,7 +53,9 @@ public sealed class AuroraLearner(AuroraNotes notes, ILlmClient llm, Func<DateTi
             (un esame venerdì, questa settimana, un impegno); "da verificare" se è solo un'ipotesi.
             Se un fatto riguarda un appunto esistente, usa lo stesso titolo e riscrivi il testo intero aggiornato: il nuovo prevale.
             Una decisione definitiva cambia solo se l'utente la smentisce chiaramente. Testi brevi, in terza persona ("Preferisce…").
-            Rispondi solo con JSON: {"fatti":[{"area":"…","titolo":"…","testo":"…","stato":"…","giorni":0}]}
+            "riassunto": una frase su cosa si è fatto, deciso o lasciato in sospeso, solo se la conversazione riguardava un'attività
+            o un argomento da riprendere (non per semplici comandi); altrimenti "". Serve a continuare dopo, anche con un altro modello.
+            Rispondi solo con JSON: {"fatti":[{"area":"…","titolo":"…","testo":"…","stato":"…","giorni":0}],"riassunto":""}
             """);
         if (profile is not null) system.Append("\nGià nel profilo scritto dall'utente (non ripeterlo): ").Append(Short(profile.Text, 400));
         if (known.Count > 0)
@@ -67,9 +69,11 @@ public sealed class AuroraLearner(AuroraNotes notes, ILlmClient llm, Func<DateTi
             new() { ["role"] = "user", ["content"] = "Conversazione:\n" + conversation },
         }, new JsonArray(), ct);
 
+        var (facts, summary) = Parse(reply.Content);
         var saved = new List<AuroraNote>();
-        foreach (var fact in Parse(reply.Content).Take(MaxFacts))
+        foreach (var fact in facts.Take(MaxFacts))
         {
+            if (AuroraNotes.NormalizeArea(fact.Area) == AuroraNotes.Conversations) continue;
             if (fact.Title.Length == 0 || fact.Text.Length == 0 || Sensitive(fact.Title + " " + fact.Text)) continue;
             var area = AuroraNotes.NormalizeArea(fact.Area);
             var existing = notes.Find(fact.Title) ?? notes.Similar(fact.Title, area);
@@ -78,27 +82,32 @@ public sealed class AuroraLearner(AuroraNotes notes, ILlmClient llm, Func<DateTi
             DateTime? expires = status == AuroraNotes.Temporary ? _now().Date.AddDays(Math.Clamp(fact.Days is > 0 ? fact.Days.Value : AuroraNotes.DefaultTemporaryDays, 1, 60)) : null;
             saved.Add(notes.Save(existing?.Title ?? fact.Title, fact.Text, area, status, expires, learned: true));
         }
+        if (summary.Length > 0 && !Sensitive(summary)) saved.Add(notes.AddConversationSummary(summary));
         return saved;
     }
 
     private sealed record Fact(string Area, string Title, string Text, string Status, int? Days);
 
-    private static IEnumerable<Fact> Parse(string? content)
+    private static (List<Fact> Facts, string Summary) Parse(string? content)
     {
-        if (string.IsNullOrWhiteSpace(content)) yield break;
+        var none = (new List<Fact>(), "");
+        if (string.IsNullOrWhiteSpace(content)) return none;
         var start = content.IndexOf('{');
         var end = content.LastIndexOf('}');
-        if (start < 0 || end <= start) yield break;
+        if (start < 0 || end <= start) return none;
         JsonNode? root;
         try { root = JsonNode.Parse(content[start..(end + 1)]); }
-        catch (JsonException) { yield break; }
-        if ((root?["fatti"] ?? root?["facts"]) is not JsonArray facts) yield break;
-        foreach (var f in facts.OfType<JsonObject>())
-        {
-            string S(params string[] keys) => keys.Select(k => f[k]?.ToString()?.Trim()).FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
-            int? days = int.TryParse(S("giorni", "days"), out var d) ? d : null;
-            yield return new Fact(S("area"), Short(S("titolo", "title"), 100), Short(S("testo", "text"), 600), S("stato", "status"), days);
-        }
+        catch (JsonException) { return none; }
+        var facts = new List<Fact>();
+        if ((root?["fatti"] ?? root?["facts"]) is JsonArray list)
+            foreach (var f in list.OfType<JsonObject>())
+            {
+                string S(params string[] keys) => keys.Select(k => f[k]?.ToString()?.Trim()).FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
+                int? days = int.TryParse(S("giorni", "days"), out var d) ? d : null;
+                facts.Add(new Fact(S("area"), Short(S("titolo", "title"), 100), Short(S("testo", "text"), 600), S("stato", "status"), days));
+            }
+        var summary = Short((root?["riassunto"] ?? root?["summary"])?.ToString() ?? "", 300);
+        return (facts, summary);
     }
 
     private static string Short(string s, int max)

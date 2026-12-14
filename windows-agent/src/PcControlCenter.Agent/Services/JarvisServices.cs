@@ -49,12 +49,17 @@ public sealed class JarvisOptions
     /// Google Drive / OneDrive for desktop (e.g. G:\Il mio Drive\Aurora).
     /// </summary>
     public string NotesFolder { get; set; } = "";
+    /// <summary>Aurora learns lasting facts about the user from the conversations (saved as notes marked "imparato da Aurora").</summary>
+    public bool LearnFromChats { get; set; } = true;
 }
 
 /// <summary>jarvis.json + jarvis-key.bin (DPAPI, current user). The key never leaves the PC: the phone can only set it.</summary>
 public sealed class JarvisSettingsStore(string dataDirectory)
 {
     /// <summary>Folder of the memory notes now in use.</summary>
+    /// <summary>Local folder of the memory index and of the changes waiting for the memory folder.</summary>
+    public string MemoryCacheFolder => Path.Combine(dataDirectory, "jarvis");
+
     public string NotesFolder => string.IsNullOrWhiteSpace(Options.NotesFolder) ? Path.Combine(dataDirectory, "jarvis", "notes") : Options.NotesFolder.Trim();
 
     private readonly string _path = Path.Combine(dataDirectory, "jarvis.json");
@@ -196,7 +201,7 @@ public sealed class JarvisSettingsStore(string dataDirectory)
             ["fastModel"] = o.FastModel, ["localIntents"] = o.LocalIntents, ["smartToolSelection"] = o.SmartToolSelection, ["disableThinking"] = o.DisableThinking,
             ["openAiBackup"] = o.OpenAiBackup, ["openAiModel"] = o.OpenAiModel, ["hasOpenAiKey"] = HasOpenAiKey,
             ["backupProvider"] = o.BackupProvider, ["freeLlmApiUrl"] = o.FreeLlmApiUrl, ["freeLlmApiModel"] = o.FreeLlmApiModel, ["hasFreeLlmApiKey"] = HasFreeLlmApiKey,
-            ["notesFolder"] = o.NotesFolder, ["notesFolderInUse"] = NotesFolder,
+            ["notesFolder"] = o.NotesFolder, ["notesFolderInUse"] = NotesFolder, ["learnFromChats"] = o.LearnFromChats,
         };
     }
 }

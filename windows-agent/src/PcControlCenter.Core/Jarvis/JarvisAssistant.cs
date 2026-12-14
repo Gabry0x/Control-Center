@@ -93,6 +93,10 @@ public sealed class JarvisAssistant
     public AuroraNotes? Notes { get; init; }
     /// <summary>Notes added to the prompt for a request: the few that match it, short.</summary>
     public const int AutoNotes = 3;
+    /// <summary>Most characters of memory (profile + notes) added to a request: the memory never inflates the prompt.</summary>
+    public int MemoryBudgetChars { get; set; } = 2000;
+    /// <summary>A project note matching the request is sent longer (its state, decisions, problems).</summary>
+    public const int ProjectChars = 900;
     /// <summary>Learn lasting facts about the user from the conversations (one AI call when a conversation is over).</summary>
     public Func<bool> LearnFromChats { get; set; } = () => true;
     /// <summary>Silence after which a conversation counts as over and is read by the learner.</summary>
@@ -445,13 +449,21 @@ public sealed class JarvisAssistant
         lock (_lock) recentTools = _recentTools.ToList();
         var selected = SmartToolSelection ? ToolSelector.Select(all, userText, recentTools) : all;
         var tools = BuildTools(selected, userText, out var byName);
-        var allNames = all.Select(t => t.Name).Concat(new[] { RememberTool, ForgetTool, SaveNoteTool, SearchNotesTool, DeleteNoteTool, ListNotesTool }).ToList();
-        var found = Notes?.Search(userText, AutoNotes + 1, minScore: 1.0, excerptChars: 300, area: AuroraNotes.GuessArea(userText)) ?? Array.Empty<NoteHit>();
+        var allNames = all.Select(t => t.Name).Concat(new[] { RememberTool, ForgetTool, SaveNoteTool, SearchNotesTool, DeleteNoteTool, ListNotesTool, SyncMemoryTool }).ToList();
+        var found = Notes?.Search(userText, AutoNotes + 1, minScore: 1.0, excerptChars: 300, area: AuroraNotes.GuessArea(userText), projectExcerptChars: ProjectChars) ?? Array.Empty<NoteHit>();
         // The profile only when the answer may depend on who the user is ("cosa mi consigli", "come mi chiamo", words of
         // the profile itself), not for "alza il volume": the model can still read it with search_notes.
         var profile = Notes?.Profile();
         var profileNeeded = profile is not null && (AboutUser(userText) || Notes!.TouchesProfile(userText));
         var recalled = found.Where(h => !AuroraNotes.IsProfile(h.Note)).Take(AutoNotes).ToList();
+        bool firstTurn;
+        lock (_lock) firstTurn = !_history.Any(m => m["role"]?.ToString() == "user");
+        // "Riprendiamo da dove eravamo": after a restart (or with another model) the last summary says where things were.
+        if (firstTurn && Notes?.LastConversation() is { } last && Regex.IsMatch(IntentRouter.Norm(userText), @"\b(?:continu\w*|riprend\w*|dove eravamo|stavamo|l ultima volta|di prima|di ieri|eravamo rimasti)\b")
+            && !recalled.Any(h => h.Note.File == last.File))
+            recalled.Insert(0, new NoteHit(last, 0, last.Text.Length > 600 ? "…" + last.Text[^600..] : last.Text));
+        var budget = MemoryBudgetChars - (profileNeeded ? Math.Min(profile!.Text.Length, AuroraNotes.MaxProfileChars) : 0);
+        recalled = recalled.TakeWhile(h => (budget -= h.Note.Title.Length + h.Excerpt.Length + 4) >= 0 || h == recalled[0] && budget + h.Excerpt.Length > 200).ToList();
 
         List<JsonObject> messages;
         lock (_lock)
@@ -591,6 +603,7 @@ public sealed class JarvisAssistant
     private const string SearchNotesTool = "search_notes";
     private const string DeleteNoteTool = "delete_note";
     private const string ListNotesTool = "list_notes";
+    private const string SyncMemoryTool = "sync_memory";
 
     private JsonArray BuildTools(IEnumerable<AiToolDefinition> defs, string userText, out Dictionary<string, AiToolDefinition?> byName)
     {
@@ -625,6 +638,12 @@ public sealed class JarvisAssistant
                 tools.Add(Tool(ListNotesTool, "Lists your memory notes (title, area, status, whether you learned it yourself), optionally of one area.",
                     new JsonObject { ["type"] = "object", ["properties"] = new JsonObject { ["area"] = new JsonObject { ["type"] = "string", ["description"] = "personale, universita, progetti, preferenze, routine, generale; empty = all" } } }));
             }
+            if (Regex.IsMatch(IntentRouter.Norm(userText), @"sincronizz|\bdrive\b|memoria|backup|conflitt"))
+            {
+                byName[SyncMemoryTool] = null;
+                tools.Add(Tool(SyncMemoryTool, "Checks the memory folder now (Google Drive), sends the changes made offline and reports its state: online, queued changes, conflicts, last backup.",
+                    new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() }));
+            }
             if (Regex.IsMatch(IntentRouter.Norm(userText), @"dimentic|scord|cancell|elimin|togli|rimuov"))
             {
                 byName[DeleteNoteTool] = null;
@@ -633,6 +652,12 @@ public sealed class JarvisAssistant
         }
         return tools;
     }
+
+    private static string StatusLine(MemorySyncStatus s) =>
+        (s.Online ? "Memory folder reachable" : "Memory folder NOT reachable (working offline from the local copy)") +
+        $"; {s.Notes} notes; {s.Pending} change(s) waiting to be written" +
+        (s.Conflicts.Count > 0 ? $"; conflicts to check: {string.Join(", ", s.Conflicts)}" : "; no conflicts") +
+        (s.LastBackup is { } b ? $"; last backup {b:yyyy-MM-dd}" : "");
 
     private static JsonObject Describe(AuroraNote n, string text)
     {
@@ -669,7 +694,9 @@ public sealed class JarvisAssistant
                     var area = Arg("area");
                     var list = Notes.All().Where(n => area.Length == 0 || n.Area == AuroraNotes.NormalizeArea(area)).Take(40).ToList();
                     var shown = new JsonArray(list.Select(n => (JsonNode)Describe(n, n.Text.Length > 120 ? n.Text[..120] + "…" : n.Text)).ToArray());
-                    return (ToolResult("succeeded", $"{list.Count} note(s)", shown), "succeeded");
+                    return (ToolResult("succeeded", $"{list.Count} note(s). {StatusLine(Notes.SyncStatus())}", shown), "succeeded");
+                case SyncMemoryTool:
+                    return (ToolResult("succeeded", StatusLine(Notes.Sync()), null), "succeeded");
                 default:
                     var deleted = Notes.Delete(Arg("title"));
                     return (ToolResult(deleted ? "succeeded" : "failed", deleted ? $"Deleted the note '{Arg("title")}'" : $"No note titled '{Arg("title")}'", null), deleted ? "succeeded" : "failed");
@@ -720,7 +747,7 @@ public sealed class JarvisAssistant
             def = known;
         }
 
-        if (def is null && call.Name is SaveNoteTool or SearchNotesTool or DeleteNoteTool or ListNotesTool) return NoteTool(call.Name, args);
+        if (def is null && call.Name is SaveNoteTool or SearchNotesTool or DeleteNoteTool or ListNotesTool or SyncMemoryTool) return NoteTool(call.Name, args);
         if (def is null) // memory tools
         {
             var key = args["key"]?.ToString()?.Trim() ?? "";

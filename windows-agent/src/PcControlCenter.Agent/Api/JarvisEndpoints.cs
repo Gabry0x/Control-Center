@@ -13,7 +13,7 @@ public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, strin
     string? FastModel = null, bool? LocalIntents = null, bool? SmartToolSelection = null, bool? DisableThinking = null,
     bool? OpenAiBackup = null, string? OpenAiModel = null, string? OpenAiKey = null, bool ClearOpenAiKey = false,
     string? BackupProvider = null, string? FreeLlmApiUrl = null, string? FreeLlmApiModel = null, string? FreeLlmApiKey = null, bool ClearFreeLlmApiKey = false,
-    string? NotesFolder = null);
+    string? NotesFolder = null, bool? LearnFromChats = null);
 
 /// <summary>
 /// /api/v1/jarvis — the phone talks to JARVIS (text; speech is recognized and spoken on the phone, so the agent loads
@@ -34,6 +34,12 @@ public static class JarvisEndpoints
             ["lines"] = new JsonArray(jarvis.Lines.Select(l => (JsonNode)new JsonObject { ["role"] = l.Role, ["text"] = l.Text, ["at"] = l.At.ToString("O") }).ToArray()),
             ["pendingConfirmations"] = new JsonArray(confirm.Pending.Select(p => (JsonNode)p.DeepClone()).ToArray()),
             ["memory"] = new JsonObject(memory.All().Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
+            ["notesSync"] = jarvis.Notes?.SyncStatus() is { } s ? new JsonObject
+            {
+                ["online"] = s.Online, ["folder"] = s.Folder, ["notes"] = s.Notes, ["pending"] = s.Pending,
+                ["conflicts"] = new JsonArray(s.Conflicts.Select(c => (JsonNode)c).ToArray()),
+                ["lastBackup"] = s.LastBackup?.ToString("yyyy-MM-dd"), ["lastScan"] = s.LastScan?.ToString("O"),
+            } : null,
         }));
 
         j.MapPost("/ask", async (JarvisAskRequest req, JarvisAssistant jarvis, JarvisSettingsStore settings, CancellationToken ct) =>
@@ -89,6 +95,7 @@ public static class JarvisEndpoints
                 FreeLlmApiUrl = req.FreeLlmApiUrl?.Trim() is { Length: > 0 } fu ? fu : o.FreeLlmApiUrl,
                 FreeLlmApiModel = req.FreeLlmApiModel?.Trim() is { Length: > 0 } fmm ? fmm[..Math.Min(fmm.Length, 120)] : o.FreeLlmApiModel,
                 NotesFolder = req.NotesFolder is { } nf ? nf.Trim().Trim('"') : o.NotesFolder,
+                LearnFromChats = req.LearnFromChats ?? o.LearnFromChats,
             };
             if (next.NotesFolder.Length > 0)
             {
