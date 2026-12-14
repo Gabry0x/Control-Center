@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -83,6 +84,11 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
     var openAiModel by remember { mutableStateOf("") }
     var openAiKey by remember { mutableStateOf("") }
     var hasOpenAiKey by remember { mutableStateOf(false) }
+    var backupProvider by remember { mutableStateOf("openai") }
+    var freeUrl by remember { mutableStateOf("") }
+    var freeModel by remember { mutableStateOf("") }
+    var freeKey by remember { mutableStateOf("") }
+    var hasFreeKey by remember { mutableStateOf(false) }
 
     fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
     fun JsonObject.b(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull
@@ -99,6 +105,8 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             fastModel = o.s("fastModel").orEmpty(); localIntents = o.b("localIntents") != false; smartTools = o.b("smartToolSelection") != false
             noThink = o.b("disableThinking") != false
             openAiBackup = o.b("openAiBackup") != false; openAiModel = o.s("openAiModel").orEmpty(); hasOpenAiKey = o.b("hasOpenAiKey") == true
+            backupProvider = o.s("backupProvider") ?: "openai"; freeUrl = o.s("freeLlmApiUrl").orEmpty(); freeModel = o.s("freeLlmApiModel").orEmpty()
+            hasFreeKey = o.b("hasFreeLlmApiKey") == true
         }.onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Impostazioni non disponibili")); onDismiss() }
     }
 
@@ -115,8 +123,12 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             Text("Motore AI", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(provider == "gemini", { provider = "gemini"; if (model.isBlank() || !model.startsWith("gemini")) model = "gemini-flash-latest" }, { Text("Google Gemini") })
+                FilterChip(provider == "freellmapi", {
+                    if (provider != "freellmapi") { baseUrl = FREE_LLM_API_URL; model = "auto"; fallbacks = ""; reasoning = "" }
+                    provider = "freellmapi"
+                }, { Text("FreeLLMAPI") })
                 FilterChip(provider == "custom", { provider = "custom" }, { Text("Altro (compatibile OpenAI)") })
             }
             if (provider == "gemini") {
@@ -124,12 +136,15 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                     "i dati del piano gratuito possono essere usati da Google per migliorare i modelli.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { uri.openUri("https://aistudio.google.com/apikey") }) { Text("Crea la chiave su aistudio.google.com") }
+            } else if (provider == "freellmapi") {
+                FreeLlmApiHelp { uri.openUri(FREE_LLM_API_PAGE) }
+                OutlinedTextField(baseUrl, { baseUrl = it.trim() }, label = { Text("Indirizzo di FreeLLMAPI") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             } else {
                 OutlinedTextField(baseUrl, { baseUrl = it.trim() }, label = { Text("Indirizzo (es. http://localhost:1234/v1)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
-            OutlinedTextField(model, { model = it.trim() }, label = { Text(if (provider == "gemini") "Modello (es. gemini-flash-latest)" else "Modello") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(model, { model = it.trim() }, label = { Text(when (provider) { "gemini" -> "Modello (es. gemini-flash-latest)"; "freellmapi" -> "Modello (auto = sceglie FreeLLMAPI)"; else -> "Modello" }) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(fallbacks, { fallbacks = it }, label = { Text("Modelli di riserva, separati da virgola") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(apiKey, { apiKey = it }, label = { Text(if (hasKey) "Chiave API (salvata: scrivi per sostituirla)" else if (provider == "gemini") "Chiave API Gemini (AIza…)" else "Chiave API (se richiesta)") },
+            OutlinedTextField(apiKey, { apiKey = it }, label = { Text(if (hasKey) "Chiave API (salvata: scrivi per sostituirla)" else when (provider) { "gemini" -> "Chiave API Gemini (AIza…)"; "freellmapi" -> "Chiave unificata FreeLLMAPI (freellmapi-…)"; else -> "Chiave API (se richiesta)" }) },
                 singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             if (hasKey) TextButton(onClick = {
                 scope.launch { c.jarvis.updateSettings(buildJsonObject { put("clearApiKey", true) }).onSuccess { hasKey = false; snackbar.showSnackbar("Chiave rimossa") } }
@@ -154,19 +169,35 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             if (provider == "gemini") {
-                Text("Riserva OpenAI", style = MaterialTheme.typography.titleMedium)
-                Text("Quando finisci il limite gratuito di Gemini (anche dei modelli di riserva), Aurora continua con OpenAI usando la tua chiave, " +
-                    "finché Gemini torna disponibile. Le richieste a OpenAI sono a pagamento sul tuo account.",
+                Text("Riserva quando Gemini è esaurito", style = MaterialTheme.typography.titleMedium)
+                Text("Quando finisci il limite gratuito di Gemini (anche dei modelli di riserva), Aurora continua con la riserva scelta finché Gemini torna disponibile.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Toggle("Usa OpenAI quando Gemini è esaurito", if (hasOpenAiKey) "Chiave OpenAI salvata sul PC" else "Serve una chiave OpenAI tua", openAiBackup) { openAiBackup = it }
-                OutlinedTextField(openAiModel, { openAiModel = it.trim() }, label = { Text("Modello OpenAI (es. gpt-5-mini)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(openAiKey, { openAiKey = it }, label = { Text(if (hasOpenAiKey) "Chiave OpenAI (salvata: scrivi per sostituirla)" else "Chiave OpenAI (sk-…)") },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                Row {
-                    TextButton(onClick = { uri.openUri("https://platform.openai.com/api-keys") }) { Text("Crea la chiave su platform.openai.com") }
-                    if (hasOpenAiKey) TextButton(onClick = {
-                        scope.launch { c.jarvis.updateSettings(buildJsonObject { put("clearOpenAiKey", true) }).onSuccess { hasOpenAiKey = false; snackbar.showSnackbar("Chiave OpenAI rimossa") } }
-                    }) { Text("Rimuovi", color = Tokens.danger) }
+                val ready = if (backupProvider == "freellmapi") hasFreeKey else hasOpenAiKey
+                Toggle("Usa la riserva", if (ready) "Chiave salvata sul PC" else "Inserisci la chiave qui sotto", openAiBackup) { openAiBackup = it }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(backupProvider == "openai", { backupProvider = "openai" }, { Text("OpenAI") })
+                    FilterChip(backupProvider == "freellmapi", { backupProvider = "freellmapi" }, { Text("FreeLLMAPI") })
+                }
+                if (backupProvider == "freellmapi") {
+                    FreeLlmApiHelp { uri.openUri(FREE_LLM_API_PAGE) }
+                    OutlinedTextField(freeUrl, { freeUrl = it.trim() }, label = { Text("Indirizzo (es. $FREE_LLM_API_URL)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(freeModel, { freeModel = it.trim() }, label = { Text("Modello (auto = sceglie FreeLLMAPI)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(freeKey, { freeKey = it }, label = { Text(if (hasFreeKey) "Chiave unificata (salvata: scrivi per sostituirla)" else "Chiave unificata FreeLLMAPI (freellmapi-…)") },
+                        singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    if (hasFreeKey) TextButton(onClick = {
+                        scope.launch { c.jarvis.updateSettings(buildJsonObject { put("clearFreeLlmApiKey", true) }).onSuccess { hasFreeKey = false; snackbar.showSnackbar("Chiave FreeLLMAPI rimossa") } }
+                    }) { Text("Rimuovi chiave", color = Tokens.danger) }
+                } else {
+                    Text("Le richieste a OpenAI sono a pagamento sul tuo account.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(openAiModel, { openAiModel = it.trim() }, label = { Text("Modello OpenAI (es. gpt-5-mini)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(openAiKey, { openAiKey = it }, label = { Text(if (hasOpenAiKey) "Chiave OpenAI (salvata: scrivi per sostituirla)" else "Chiave OpenAI (sk-…)") },
+                        singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    Row {
+                        TextButton(onClick = { uri.openUri("https://platform.openai.com/api-keys") }) { Text("Crea la chiave su platform.openai.com") }
+                        if (hasOpenAiKey) TextButton(onClick = {
+                            scope.launch { c.jarvis.updateSettings(buildJsonObject { put("clearOpenAiKey", true) }).onSuccess { hasOpenAiKey = false; snackbar.showSnackbar("Chiave OpenAI rimossa") } }
+                        }) { Text("Rimuovi", color = Tokens.danger) }
+                    }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
             }
@@ -181,16 +212,19 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                 scope.launch {
                     val changes = buildJsonObject {
                         put("enabled", enabled); put("provider", provider); put("model", model)
-                        if (provider == "custom") put("baseUrl", baseUrl)
+                        if (provider != "gemini") put("baseUrl", baseUrl)
                         put("fallbackModels", JsonArray(fallbacks.split(',').map { it.trim() }.filter { it.isNotEmpty() }.map { JsonPrimitive(it) }))
                         put("timeoutSeconds", timeout.roundToInt()); put("reasoningEffort", reasoning)
                         if (apiKey.isNotBlank()) put("apiKey", apiKey.trim())
                         put("fastModel", fastModel); put("localIntents", localIntents); put("smartToolSelection", smartTools); put("disableThinking", noThink)
                         put("openAiBackup", openAiBackup); if (openAiModel.isNotBlank()) put("openAiModel", openAiModel)
                         if (openAiKey.isNotBlank()) put("openAiKey", openAiKey.trim())
+                        put("backupProvider", backupProvider)
+                        if (freeUrl.isNotBlank()) put("freeLlmApiUrl", freeUrl); if (freeModel.isNotBlank()) put("freeLlmApiModel", freeModel)
+                        if (freeKey.isNotBlank()) put("freeLlmApiKey", freeKey.trim())
                     }
                     c.jarvis.updateSettings(changes)
-                        .onSuccess { apiKey = ""; openAiKey = ""; hasKey = it.b("hasApiKey") == true; hasOpenAiKey = it.b("hasOpenAiKey") == true; snackbar.showSnackbar("✓ Impostazioni di Aurora salvate"); onDismiss() }
+                        .onSuccess { apiKey = ""; openAiKey = ""; freeKey = ""; hasFreeKey = it.b("hasFreeLlmApiKey") == true; hasKey = it.b("hasApiKey") == true; hasOpenAiKey = it.b("hasOpenAiKey") == true; snackbar.showSnackbar("✓ Impostazioni di Aurora salvate"); onDismiss() }
                         .onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Salvataggio non riuscito")) }
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Salva") }
@@ -200,6 +234,19 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             Spacer(Modifier.height(16.dp))
         }
     }
+}
+
+private const val FREE_LLM_API_URL = "http://localhost:3001/v1"
+private const val FREE_LLM_API_PAGE = "https://github.com/tashfeenahmed/freellmapi"
+
+/** What FreeLLMAPI is and how to get it running on the PC (it's a separate program, not part of the agent). */
+@Composable
+private fun FreeLlmApiHelp(onOpen: () -> Unit) {
+    Text("FreeLLMAPI è un programma gratuito (open source, MIT) da installare sul PC: riunisce i livelli gratuiti di molti servizi AI " +
+        "(Groq, Cerebras, Mistral, OpenRouter…) con le TUE chiavi e li offre come un unico indirizzo. Installalo (Microsoft Store o GitHub), " +
+        "aggiungi le tue chiavi nella sua pagina http://localhost:3001 e copia qui la chiave unificata.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    TextButton(onClick = onOpen) { Text("Apri FreeLLMAPI su GitHub") }
 }
 
 @Composable

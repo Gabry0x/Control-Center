@@ -11,7 +11,8 @@ public sealed record JarvisEvalRequest(List<string>? Models);
 public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, string? Model, List<string>? FallbackModels, int? TimeoutSeconds, string? ApiKey, bool ClearApiKey = false,
     string? Provider = null, string? ReasoningEffort = null,
     string? FastModel = null, bool? LocalIntents = null, bool? SmartToolSelection = null, bool? DisableThinking = null,
-    bool? OpenAiBackup = null, string? OpenAiModel = null, string? OpenAiKey = null, bool ClearOpenAiKey = false);
+    bool? OpenAiBackup = null, string? OpenAiModel = null, string? OpenAiKey = null, bool ClearOpenAiKey = false,
+    string? BackupProvider = null, string? FreeLlmApiUrl = null, string? FreeLlmApiModel = null, string? FreeLlmApiKey = null, bool ClearFreeLlmApiKey = false);
 
 /// <summary>
 /// /api/v1/jarvis — the phone talks to JARVIS (text; speech is recognized and spoken on the phone, so the agent loads
@@ -56,13 +57,16 @@ public static class JarvisEndpoints
         j.MapPut("/settings", (JarvisSettingsRequest req, JarvisSettingsStore settings) =>
         {
             var o = settings.Options;
-            var provider = req.Provider is "gemini" or "custom" ? req.Provider : o.Provider;
+            var provider = req.Provider is "gemini" or "freellmapi" or "custom" ? req.Provider : o.Provider;
             var next = new JarvisOptions
             {
                 Enabled = req.Enabled ?? o.Enabled,
                 Provider = provider,
                 // Choosing the Gemini preset always points at the official endpoint.
-                BaseUrl = provider == "gemini" ? LlmSettings.GeminiBaseUrl : req.BaseUrl?.Trim() is { Length: > 0 } u ? u : o.BaseUrl,
+                BaseUrl = provider == "gemini" ? LlmSettings.GeminiBaseUrl
+                    : req.BaseUrl?.Trim() is { Length: > 0 } u ? u
+                    // Switching to FreeLLMAPI from another provider: its default local address.
+                    : provider == "freellmapi" && o.Provider != "freellmapi" ? LlmSettings.FreeLlmApiBaseUrl : o.BaseUrl,
                 Model = req.Model?.Trim() is { Length: > 0 } m ? m[..Math.Min(m.Length, 120)] : o.Model,
                 FallbackModels = req.FallbackModels?.Select(x => x.Trim()).Where(x => x.Length > 0).Take(5).ToList() ?? o.FallbackModels,
                 TimeoutSeconds = req.TimeoutSeconds is { } t ? Math.Clamp(t, 10, 300) : o.TimeoutSeconds,
@@ -73,16 +77,22 @@ public static class JarvisEndpoints
                 DisableThinking = req.DisableThinking ?? o.DisableThinking,
                 OpenAiBackup = req.OpenAiBackup ?? o.OpenAiBackup,
                 OpenAiModel = req.OpenAiModel?.Trim() is { Length: > 0 } om ? om[..Math.Min(om.Length, 120)] : o.OpenAiModel,
+                BackupProvider = req.BackupProvider is "openai" or "freellmapi" ? req.BackupProvider : o.BackupProvider,
+                FreeLlmApiUrl = req.FreeLlmApiUrl?.Trim() is { Length: > 0 } fu ? fu : o.FreeLlmApiUrl,
+                FreeLlmApiModel = req.FreeLlmApiModel?.Trim() is { Length: > 0 } fmm ? fmm[..Math.Min(fmm.Length, 120)] : o.FreeLlmApiModel,
             };
+            if (!Uri.TryCreate(next.FreeLlmApiUrl, UriKind.Absolute, out var freeUrl) || freeUrl.Scheme is not ("http" or "https"))
+                return Results.BadRequest(new { error = "freeLlmApiUrl must be an http(s) URL, e.g. http://localhost:3001/v1" });
             if (!Uri.TryCreate(next.BaseUrl, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https"))
                 return Results.BadRequest(new { error = "baseUrl must be an http(s) URL, e.g. http://localhost:1234/v1" });
             if (next.ReasoningEffort is not ("" or "none" or "minimal" or "low" or "medium" or "high"))
                 return Results.BadRequest(new { error = "reasoningEffort must be empty, none, minimal, low, medium or high" });
-            if (req.ApiKey?.Length > 4096 || req.OpenAiKey?.Length > 4096) return Results.BadRequest(new { error = "API key is too long" });
+            if (req.ApiKey?.Length > 4096 || req.OpenAiKey?.Length > 4096 || req.FreeLlmApiKey?.Length > 4096) return Results.BadRequest(new { error = "API key is too long" });
             // One OpenAI key (the user's own): a pasted list is refused rather than rotated.
             if (req.OpenAiKey?.Trim() is { Length: > 0 } ok && ok.Any(char.IsWhiteSpace)) return Results.BadRequest(new { error = "Enter a single OpenAI API key" });
             settings.Save(next, req.ApiKey, req.ClearApiKey);
             settings.SaveOpenAiKey(req.OpenAiKey, req.ClearOpenAiKey);
+            settings.SaveFreeLlmApiKey(req.FreeLlmApiKey, req.ClearFreeLlmApiKey);
             return Results.Ok(settings.ToJson());
         });
 

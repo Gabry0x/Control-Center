@@ -61,6 +61,23 @@ public sealed record LlmSettings(string BaseUrl, string? ApiKey, string Model, I
     public LlmSettings? Backup { get; init; }
 
     public const string OpenAiBaseUrl = "https://api.openai.com/v1";
+    /// <summary>FreeLLMAPI (github.com/tashfeenahmed/freellmapi) running on this PC: one endpoint over the user's own free-tier keys.</summary>
+    public const string FreeLlmApiBaseUrl = "http://localhost:3001/v1";
+    /// <summary>FreeLLMAPI's router picks the best available model for each request.</summary>
+    public const string FreeLlmApiModel = "auto";
+
+    /// <summary>Settings for the FreeLLMAPI backup: the router does its own model fallover, key tracking and cooldowns.</summary>
+    public static LlmSettings FreeLlmApiBackup(string? baseUrl, string apiKey, string? model, TimeSpan timeout) =>
+        new(string.IsNullOrWhiteSpace(baseUrl) ? FreeLlmApiBaseUrl : baseUrl.Trim(), apiKey,
+            string.IsNullOrWhiteSpace(model) ? FreeLlmApiModel : model.Trim(), Array.Empty<string>(), timeout)
+        {
+            ReasoningEffort = null,
+            AllowModelOverride = false,
+            Name = "FreeLLMAPI",
+        };
+
+    /// <summary>Name of this endpoint in messages to the user ("OpenAI", "FreeLLMAPI").</summary>
+    public string Name { get; init; } = "AI";
     public const string DefaultOpenAiModel = "gpt-5-mini";
 
     /// <summary>Settings for the OpenAI backup with the user's key and <paramref name="model"/>.</summary>
@@ -74,6 +91,7 @@ public sealed record LlmSettings(string BaseUrl, string? ApiKey, string Model, I
             Temperature = reasoning ? null : 0.4,
             ReasoningEffort = reasoning ? "low" : null,
             AllowModelOverride = false,
+            Name = "OpenAI",
         };
     }
 
@@ -209,15 +227,16 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                 LastEndpoint = "backup";
                 return reply;
             }
-            catch (LlmException b) { throw BackupFailed(e, b); }
+            catch (LlmException b) { throw BackupFailed(s.Backup!, e, b); }
         }
     }
 
     /// <summary>Both failed: the user hears about the backup (the primary's limit is already known to be the cause).</summary>
-    private static LlmException BackupFailed(LlmException primary, LlmException backup) =>
-        new($"{primary.Message} — OpenAI backup failed too: {backup.Message}", userMessage:
-            "il limite di Gemini è esaurito e anche la riserva OpenAI non ha risposto (" +
-            (backup.UserMessage ?? backup.Message) + "). Controlla la chiave OpenAI nelle impostazioni di Aurora.");
+    private static LlmException BackupFailed(LlmSettings backupSettings, LlmException primary, LlmException backup) =>
+        new($"{primary.Message} — {backupSettings.Name} backup failed too: {backup.Message}", userMessage:
+            $"il limite di Gemini è esaurito e anche la riserva {backupSettings.Name} non ha risposto (" +
+            (backup.UserMessage ?? backup.Message) + $"). Controlla la riserva {backupSettings.Name} nelle impostazioni di Aurora" +
+            (backupSettings.Name == "FreeLLMAPI" ? " e che FreeLLMAPI sia avviato sul PC." : "."));
 
     private async Task<LlmReply> CompleteWithAsync(LlmSettings s, IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
     {
@@ -431,7 +450,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         {
             bool hasNext;
             try { hasNext = await backup.MoveNextAsync(); }
-            catch (LlmException b) { throw BackupFailed(switchToBackup!, b); }
+            catch (LlmException b) { throw BackupFailed(s.Backup!, switchToBackup!, b); }
             if (!hasNext) { LastEndpoint = "backup"; yield break; }
             yield return backup.Current;
         }

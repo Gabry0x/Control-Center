@@ -12,7 +12,10 @@ namespace PcControlCenter.Agent.Services;
 public sealed class JarvisOptions
 {
     public bool Enabled { get; set; } = true;
-    /// <summary>"gemini" (official Gemini API, AI Studio key) or "custom" (any OpenAI-compatible endpoint). Informational for the app.</summary>
+    /// <summary>
+    /// "gemini" (official Gemini API, AI Studio key), "freellmapi" (FreeLLMAPI router on this PC, its unified key) or
+    /// "custom" (any OpenAI-compatible endpoint).
+    /// </summary>
     public string Provider { get; set; } = "gemini";
     public string BaseUrl { get; set; } = LlmSettings.Default.BaseUrl;
     public string Model { get; set; } = LlmSettings.Default.Model;
@@ -35,6 +38,12 @@ public sealed class JarvisOptions
     public bool OpenAiBackup { get; set; } = true;
     /// <summary>OpenAI model for the backup (a cheap one).</summary>
     public string OpenAiModel { get; set; } = LlmSettings.DefaultOpenAiModel;
+    /// <summary>Which backup takes over when Gemini runs out: "openai" (user's key) or "freellmapi" (router on this PC).</summary>
+    public string BackupProvider { get; set; } = "openai";
+    /// <summary>FreeLLMAPI address for the backup (its unified key is in jarvis-freellmapi-key.bin).</summary>
+    public string FreeLlmApiUrl { get; set; } = LlmSettings.FreeLlmApiBaseUrl;
+    /// <summary>FreeLLMAPI model for the backup: "auto" lets its router choose.</summary>
+    public string FreeLlmApiModel { get; set; } = LlmSettings.FreeLlmApiModel;
 }
 
 /// <summary>jarvis.json + jarvis-key.bin (DPAPI, current user). The key never leaves the PC: the phone can only set it.</summary>
@@ -42,9 +51,38 @@ public sealed class JarvisSettingsStore(string dataDirectory)
 {
     private readonly string _path = Path.Combine(dataDirectory, "jarvis.json");
     private readonly string _keyPath = Path.Combine(dataDirectory, "jarvis-key.bin");
-    private readonly string _openAiKeyPath = Path.Combine(dataDirectory, "jarvis-openai-key.bin");
-    private string? _openAiKey;
-    private bool _openAiKeyLoaded;
+    private readonly SecretFile _openAiKey = new(Path.Combine(dataDirectory, "jarvis-openai-key.bin"));
+    private readonly SecretFile _freeLlmApiKey = new(Path.Combine(dataDirectory, "jarvis-freellmapi-key.bin"));
+
+    /// <summary>A backup key, DPAPI-protected on disk, read once.</summary>
+    private sealed class SecretFile(string path)
+    {
+        private string? _value;
+        private bool _loaded;
+
+        public string? Value
+        {
+            get
+            {
+                if (_loaded) return _value;
+                _loaded = true;
+                try { _value = File.Exists(path) ? Encoding.UTF8.GetString(SecretProtector.ReadProtected(path)) : null; }
+                catch (CryptographicException) { _value = null; }
+                return _value;
+            }
+        }
+
+        public void Save(string? newValue, bool clear)
+        {
+            if (clear) { if (File.Exists(path)) File.Delete(path); _value = null; _loaded = true; }
+            else if (!string.IsNullOrWhiteSpace(newValue))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                SecretProtector.WriteProtected(path, Encoding.UTF8.GetBytes(newValue.Trim()));
+                _value = newValue.Trim(); _loaded = true;
+            }
+        }
+    }
     private readonly object _lock = new();
     private JarvisOptions? _options;
     private string? _key;
@@ -96,34 +134,14 @@ public sealed class JarvisSettingsStore(string dataDirectory)
         }
     }
 
-    public bool HasOpenAiKey { get { lock (_lock) return OpenAiKey is not null; } }
-
-    private string? OpenAiKey
-    {
-        get
-        {
-            if (_openAiKeyLoaded) return _openAiKey;
-            _openAiKeyLoaded = true;
-            try { _openAiKey = File.Exists(_openAiKeyPath) ? Encoding.UTF8.GetString(SecretProtector.ReadProtected(_openAiKeyPath)) : null; }
-            catch (CryptographicException) { _openAiKey = null; }
-            return _openAiKey;
-        }
-    }
+    public bool HasOpenAiKey { get { lock (_lock) return _openAiKey.Value is not null; } }
+    public bool HasFreeLlmApiKey { get { lock (_lock) return _freeLlmApiKey.Value is not null; } }
 
     /// <summary>Stores (DPAPI) or deletes the user's OpenAI key for the backup. One key only.</summary>
-    public void SaveOpenAiKey(string? newKey, bool clear)
-    {
-        lock (_lock)
-        {
-            if (clear) { if (File.Exists(_openAiKeyPath)) File.Delete(_openAiKeyPath); _openAiKey = null; _openAiKeyLoaded = true; }
-            else if (!string.IsNullOrWhiteSpace(newKey))
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(_openAiKeyPath)!);
-                SecretProtector.WriteProtected(_openAiKeyPath, Encoding.UTF8.GetBytes(newKey.Trim()));
-                _openAiKey = newKey.Trim(); _openAiKeyLoaded = true;
-            }
-        }
-    }
+    public void SaveOpenAiKey(string? newKey, bool clear) { lock (_lock) _openAiKey.Save(newKey, clear); }
+
+    /// <summary>Stores (DPAPI) or deletes FreeLLMAPI's unified key (freellmapi-…) for the backup.</summary>
+    public void SaveFreeLlmApiKey(string? newKey, bool clear) { lock (_lock) _freeLlmApiKey.Save(newKey, clear); }
 
     public void Save(JarvisOptions options, string? newApiKey, bool clearApiKey)
     {
@@ -140,15 +158,17 @@ public sealed class JarvisSettingsStore(string dataDirectory)
     public LlmSettings Llm()
     {
         var o = Options;
-        string? key, openAiKey;
-        lock (_lock) { key = ApiKey; openAiKey = OpenAiKey; }
+        string? key, openAiKey, freeKey;
+        lock (_lock) { key = ApiKey; openAiKey = _openAiKey.Value; freeKey = _freeLlmApiKey.Value; }
         var timeout = TimeSpan.FromSeconds(Math.Clamp(o.TimeoutSeconds, 10, 300));
         return new LlmSettings(o.BaseUrl, key, o.Model, o.FallbackModels, timeout)
         {
             DisableThinking = o.DisableThinking,
             ReasoningEffort = string.IsNullOrWhiteSpace(o.ReasoningEffort) ? null : o.ReasoningEffort,
             // The backup is for the Gemini preset (a custom endpoint may already be OpenAI or a local server).
-            Backup = o.OpenAiBackup && openAiKey is not null && o.Provider == "gemini" ? LlmSettings.OpenAiBackup(openAiKey, o.OpenAiModel, timeout) : null,
+            Backup = !o.OpenAiBackup || o.Provider != "gemini" ? null
+                : o.BackupProvider == "freellmapi" ? (freeKey is null ? null : LlmSettings.FreeLlmApiBackup(o.FreeLlmApiUrl, freeKey, o.FreeLlmApiModel, timeout))
+                : openAiKey is null ? null : LlmSettings.OpenAiBackup(openAiKey, o.OpenAiModel, timeout),
         };
     }
 
@@ -162,6 +182,7 @@ public sealed class JarvisSettingsStore(string dataDirectory)
             ["timeoutSeconds"] = o.TimeoutSeconds, ["hasApiKey"] = HasApiKey, ["reasoningEffort"] = o.ReasoningEffort,
             ["fastModel"] = o.FastModel, ["localIntents"] = o.LocalIntents, ["smartToolSelection"] = o.SmartToolSelection, ["disableThinking"] = o.DisableThinking,
             ["openAiBackup"] = o.OpenAiBackup, ["openAiModel"] = o.OpenAiModel, ["hasOpenAiKey"] = HasOpenAiKey,
+            ["backupProvider"] = o.BackupProvider, ["freeLlmApiUrl"] = o.FreeLlmApiUrl, ["freeLlmApiModel"] = o.FreeLlmApiModel, ["hasFreeLlmApiKey"] = HasFreeLlmApiKey,
         };
     }
 }

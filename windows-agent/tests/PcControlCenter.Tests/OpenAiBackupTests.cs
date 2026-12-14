@@ -119,6 +119,46 @@ public class OpenAiBackupTests
     }
 
     [Fact]
+    public async Task FreeLlmApi_on_this_pc_can_be_the_backup()
+    {
+        JsonNode? body = null;
+        string? url = null, auth = null;
+        var settings = LlmSettings.Default with
+        {
+            ApiKey = "AIza-test", FallbackModels = Array.Empty<string>(),
+            Backup = LlmSettings.FreeLlmApiBackup(null, "freellmapi-user-test", null, TimeSpan.FromSeconds(30)),
+        };
+        var client = new OpenAiCompatibleClient(() => settings, new Handler(req =>
+        {
+            if (req.RequestUri!.Host.Contains("googleapis")) return Json(HttpStatusCode.TooManyRequests, Exhausted);
+            url = req.RequestUri.ToString();
+            auth = req.Headers.Authorization?.ToString();
+            body = JsonNode.Parse(req.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
+            return Json(HttpStatusCode.OK, Ok.Replace("MODEL", "llama-3.3-70b"));
+        }));
+        Assert.Equal("ok", (await client.CompleteAsync(History(), new JsonArray(), default)).Content);
+        Assert.Equal("http://localhost:3001/v1/chat/completions", url);
+        Assert.Equal("Bearer freellmapi-user-test", auth);
+        Assert.Equal("auto", body!["model"]!.GetValue<string>());
+        Assert.Null(body["reasoning_effort"]);
+    }
+
+    [Fact]
+    public async Task FreeLlmApi_not_running_is_explained()
+    {
+        var settings = LlmSettings.Default with
+        {
+            ApiKey = "AIza-test", FallbackModels = Array.Empty<string>(),
+            Backup = LlmSettings.FreeLlmApiBackup(null, "freellmapi-user-test", null, TimeSpan.FromSeconds(30)),
+        };
+        var client = new OpenAiCompatibleClient(() => settings, new Handler(req => req.RequestUri!.Host.Contains("googleapis")
+            ? Json(HttpStatusCode.TooManyRequests, Exhausted)
+            : throw new HttpRequestException("Connection refused")));
+        var e = await Assert.ThrowsAnyAsync<LlmException>(() => client.CompleteAsync(History(), new JsonArray(), default));
+        Assert.Contains("FreeLLMAPI sia avviato", e.UserMessage);
+    }
+
+    [Fact]
     public void Older_openai_models_get_temperature_and_no_reasoning_effort()
     {
         var s = LlmSettings.OpenAiBackup("sk", "gpt-4.1-mini", TimeSpan.FromSeconds(10));
