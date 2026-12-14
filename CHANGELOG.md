@@ -4,6 +4,38 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-14
+### Added
+- Memoria centrale di Aurora sulla cartella di Google Drive per desktop (l'unica copia vera, condivisa da tutti i
+  modelli: Gemini, FreeLLMAPI, OpenAI leggono e scrivono gli stessi appunti, anche dopo un riavvio o da un altro PC
+  su cui la cartella è sincronizzata):
+  - **aree**: sottocartelle `personale`, `universita`, `progetti`, `preferenze`, `routine`, `conversazioni`; gli
+    appunti già presenti restano nella cartella principale ("generale") e funzionano come prima;
+  - **stato** di ogni appunto (`stato: definitiva | provvisoria | da verificare`, `scade: AAAA-MM-GG`): le cose
+    provvisorie scadute vanno da sole in `archivio\` (non cancellate) e nel prompt sono segnate come provvisorie;
+  - **impara da te**: a fine conversazione (5 minuti di silenzio, o dopo 8 scambi) una sola chiamata AI estrae fatti
+    stabili, gusti, abitudini e correzioni e aggiorna l'appunto sullo stesso tema invece di duplicarlo (righe
+    `fonte: imparato da Aurora`). Non tocca mai gli appunti scritti da te, scarta password/chiavi/numeri di carta, e le
+    conversazioni di soli comandi non costano niente. Si spegne con `learnFromChats: false`;
+  - **riassunti delle conversazioni** (`conversazioni\`, 30 giorni): "riprendiamo da dove eravamo" funziona anche dopo
+    un riavvio o con un altro modello;
+  - **progetti**: l'appunto del progetto di cui parli arriva più completo (stato, decisioni, problemi);
+  - **indice locale** (`data\jarvis\notes-index.json`): i file non cambiati non vengono riletti (con Drive in streaming
+    ogni lettura può essere un download); le modifiche fatte da altri dispositivi vengono viste;
+  - **offline**: se il disco di Drive non c'è, Aurora risponde dalla copia locale e mette in coda le modifiche, che
+    scrive appena Drive torna;
+  - **conflitti senza perdite**: un appunto cambiato altrove dopo l'ultima lettura non viene mai sovrascritto, la
+    versione di Aurora va in una copia "(conflitto …)" accanto; tutto annotato in `sistema\registro.md`;
+  - **backup** giornaliero `backup\aurora-AAAA-MM-GG.zip` (ultimi 7);
+  - strumenti `list_notes` ("cosa sai di me?"), `sync_memory` ("sincronizza la memoria", stato e conflitti),
+    `delete_note` ("dimentica…"); `save_note` con area, stato e giorni;
+  - al massimo 2.000 caratteri di memoria per richiesta; stato della sincronizzazione in `/api/v1/jarvis/state`.
+- Profilo dell'utente nella memoria di Aurora: un file `profilo.md` nella cartella della memoria (oppure un appunto
+  intitolato "Profilo", "Chi sono" o "Su di me"), al massimo 1.200 caratteri. Viene mandato solo quando serve: se la
+  richiesta parla di te (consigli, idee, studio, gusti, programmi, "ti ricordi…") o tocca parole del profilo (un hobby,
+  un progetto). Per i comandi al PC ("alza il volume") non viene mandato e non costa token; Aurora sa comunque che
+  esiste e può leggerlo con `search_notes` se la risposta dipende da chi sei.
+
 ## [2.8.8] - 2026-12-14
 ### Changed
 - Aurora consuma molti meno token per richiesta (importante con i piani gratuiti):

@@ -93,6 +93,17 @@ public sealed class JarvisAssistant
     public AuroraNotes? Notes { get; init; }
     /// <summary>Notes added to the prompt for a request: the few that match it, short.</summary>
     public const int AutoNotes = 3;
+    /// <summary>Most characters of memory (profile + notes) added to a request: the memory never inflates the prompt.</summary>
+    public int MemoryBudgetChars { get; set; } = 2000;
+    /// <summary>A project note matching the request is sent longer (its state, decisions, problems).</summary>
+    public const int ProjectChars = 900;
+    /// <summary>Learn lasting facts about the user from the conversations (one AI call when a conversation is over).</summary>
+    public Func<bool> LearnFromChats { get; set; } = () => true;
+    /// <summary>Silence after which a conversation counts as over and is read by the learner.</summary>
+    public TimeSpan LearnAfterIdle { get; set; } = TimeSpan.FromMinutes(5);
+    private readonly List<ChatExchange> _toLearn = new();
+    private readonly SemaphoreSlim _learning = new(1, 1);
+    private ITimer? _learnTimer;
     /// <summary>Model used for short requests that need the AI (e.g. "auto:fast"); null = always the configured model.</summary>
     public Func<string?>? FastModel { get; set; }
 
@@ -114,6 +125,7 @@ public sealed class JarvisAssistant
     /// <summary>Forgets the conversation (not the saved preferences).</summary>
     public void ClearConversation()
     {
+        _ = LearnNowAsync();
         lock (_lock) { _history.Clear(); _lines.Clear(); _pending = null; _recentTools.Clear(); }
         Emit("cleared", new JsonObject());
     }
@@ -437,14 +449,27 @@ public sealed class JarvisAssistant
         lock (_lock) recentTools = _recentTools.ToList();
         var selected = SmartToolSelection ? ToolSelector.Select(all, userText, recentTools) : all;
         var tools = BuildTools(selected, userText, out var byName);
-        var allNames = all.Select(t => t.Name).Concat(new[] { RememberTool, ForgetTool, SaveNoteTool, SearchNotesTool, DeleteNoteTool }).ToList();
-        var recalled = Notes?.Search(userText, AutoNotes, minScore: 1.0, excerptChars: 300) ?? Array.Empty<NoteHit>();
+        var allNames = all.Select(t => t.Name).Concat(new[] { RememberTool, ForgetTool, SaveNoteTool, SearchNotesTool, DeleteNoteTool, ListNotesTool, SyncMemoryTool }).ToList();
+        var found = Notes?.Search(userText, AutoNotes + 1, minScore: 1.0, excerptChars: 300, area: AuroraNotes.GuessArea(userText), projectExcerptChars: ProjectChars) ?? Array.Empty<NoteHit>();
+        // The profile only when the answer may depend on who the user is ("cosa mi consigli", "come mi chiamo", words of
+        // the profile itself), not for "alza il volume": the model can still read it with search_notes.
+        var profile = Notes?.Profile();
+        var profileNeeded = profile is not null && (AboutUser(userText) || Notes!.TouchesProfile(userText));
+        var recalled = found.Where(h => !AuroraNotes.IsProfile(h.Note)).Take(AutoNotes).ToList();
+        bool firstTurn;
+        lock (_lock) firstTurn = !_history.Any(m => m["role"]?.ToString() == "user");
+        // "Riprendiamo da dove eravamo": after a restart (or with another model) the last summary says where things were.
+        if (firstTurn && Notes?.LastConversation() is { } last && Regex.IsMatch(IntentRouter.Norm(userText), @"\b(?:continu\w*|riprend\w*|dove eravamo|stavamo|l ultima volta|di prima|di ieri|eravamo rimasti)\b")
+            && !recalled.Any(h => h.Note.File == last.File))
+            recalled.Insert(0, new NoteHit(last, 0, last.Text.Length > 600 ? "…" + last.Text[^600..] : last.Text));
+        var budget = MemoryBudgetChars - (profileNeeded ? Math.Min(profile!.Text.Length, AuroraNotes.MaxProfileChars) : 0);
+        recalled = recalled.TakeWhile(h => (budget -= h.Note.Title.Length + h.Excerpt.Length + 4) >= 0 || h == recalled[0] && budget + h.Excerpt.Length > 200).ToList();
 
         List<JsonObject> messages;
         lock (_lock)
         {
             _history.Add(new JsonObject { ["role"] = "user", ["content"] = contextNote + userText });
-            messages = new List<JsonObject> { new() { ["role"] = "system", ["content"] = SystemPrompt(byName.Keys, recalled) } };
+            messages = new List<JsonObject> { new() { ["role"] = "system", ["content"] = SystemPrompt(byName.Keys, recalled, profileNeeded ? profile : null, hasProfile: profile is not null) } };
             messages.AddRange(CompactHistory());
         }
 
@@ -492,7 +517,7 @@ public sealed class JarvisAssistant
             if (calls.Count > 0) assistant["tool_calls"] = OpenAiCompatibleClient.SerializeCalls(calls);
             messages.Add(assistant);
             Remember(assistant);
-            if (calls.Count == 0) return true;
+            if (calls.Count == 0) { QueueLearning(userText, content.ToString()); return true; }
             if (content.Length > 0) write(" ");
 
             foreach (var call in calls)
@@ -522,6 +547,54 @@ public sealed class JarvisAssistant
         return false;
     }
 
+    // ================================================================ learning
+
+    private void QueueLearning(string userText, string answer)
+    {
+        if (Notes is null || !LearnFromChats()) return;
+        bool now;
+        lock (_lock)
+        {
+            _toLearn.Add(new ChatExchange(userText, answer));
+            now = _toLearn.Count >= AuroraLearner.MaxExchanges;
+            _learnTimer?.Dispose();
+            _learnTimer = now ? null : _time.CreateTimer(_ => _ = LearnNowAsync(), null, LearnAfterIdle, Timeout.InfiniteTimeSpan);
+        }
+        if (now) _ = LearnNowAsync();
+    }
+
+    /// <summary>
+    /// Reads the exchanges since the last time and saves what is worth remembering about the user (see
+    /// <see cref="AuroraLearner"/>). Runs by itself after <see cref="LearnAfterIdle"/> of silence; never throws.
+    /// </summary>
+    public async Task<IReadOnlyList<AuroraNote>> LearnNowAsync(CancellationToken ct = default)
+    {
+        List<ChatExchange> chat;
+        lock (_lock)
+        {
+            _learnTimer?.Dispose(); _learnTimer = null;
+            chat = _toLearn.ToList();
+            _toLearn.Clear();
+        }
+        if (Notes is null || chat.Count == 0 || !chat.Any(e => AuroraLearner.MayTeach(e.User))) return Array.Empty<AuroraNote>();
+        await _learning.WaitAsync(ct);
+        try
+        {
+            var fast = FastModel?.Invoke();
+            using var _ = fast is not null && _llm is ILlmModelScope scoped ? scoped.Use(fast) : null;
+            var saved = await new AuroraLearner(Notes, _llm, () => _time.GetLocalNow().DateTime).LearnAsync(chat, ct);
+            if (saved.Count > 0)
+                Emit("learned", new JsonObject { ["notes"] = new JsonArray(saved.Select(n => (JsonNode)$"{n.Area}/{n.Title}").ToArray()) });
+            return saved;
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            Diagnostics.Stage("learn_failed", 0);
+            return Array.Empty<AuroraNote>();
+        }
+        finally { _learning.Release(); }
+    }
+
     // ================================================================ tools
 
     private const string RememberTool = "remember_preference";
@@ -529,6 +602,8 @@ public sealed class JarvisAssistant
     private const string SaveNoteTool = "save_note";
     private const string SearchNotesTool = "search_notes";
     private const string DeleteNoteTool = "delete_note";
+    private const string ListNotesTool = "list_notes";
+    private const string SyncMemoryTool = "sync_memory";
 
     private JsonArray BuildTools(IEnumerable<AiToolDefinition> defs, string userText, out Dictionary<string, AiToolDefinition?> byName)
     {
@@ -548,11 +623,27 @@ public sealed class JarvisAssistant
         if (Notes is not null)
         {
             byName[SaveNoteTool] = null; byName[SearchNotesTool] = null;
+            var save = Schema(("title", "short, specific title, e.g. 'Compleanno di Marco'"), ("text", "the facts, concise"));
+            save["properties"]!["area"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(AuroraNotes.Areas.Append(AuroraNotes.General).Select(a => (JsonNode)a).ToArray()) };
+            save["properties"]!["stato"] = new JsonObject { ["type"] = "string", ["enum"] = new JsonArray(AuroraNotes.Definitive, AuroraNotes.Temporary, AuroraNotes.ToVerify),
+                ["description"] = "definitiva = lasting fact or decision; provvisoria = temporary (set giorni); da verificare = not sure" };
+            save["properties"]!["giorni"] = new JsonObject { ["type"] = "integer", ["description"] = "days a temporary note lasts" };
             tools.Add(Tool(SaveNoteTool, "Saves a note in your long-term memory (a file the user can read): facts worth keeping about the user, " +
-                "people, dates, projects, decisions, or anything the user asks you to remember. Same title = the note is updated (rewrite it whole).",
-                Schema(("title", "short, specific title, e.g. 'Compleanno di Marco'"), ("text", "the facts, concise"))));
+                "people, dates, projects, decisions, or anything the user asks you to remember. Same title = the note is updated (rewrite it whole).", save));
             tools.Add(Tool(SearchNotesTool, "Searches your long-term memory notes by keywords. Use it before saying you don't know something about the user.",
                 Schema(("query", "keywords"))));
+            if (Regex.IsMatch(IntentRouter.Norm(userText), @"cosa (?:sai|hai imparato|ricordi|ti ricordi)|che cosa sai|hai imparato|tuoi appunti|tua memoria|cosa hai (?:salvato|segnato)"))
+            {
+                byName[ListNotesTool] = null;
+                tools.Add(Tool(ListNotesTool, "Lists your memory notes (title, area, status, whether you learned it yourself), optionally of one area.",
+                    new JsonObject { ["type"] = "object", ["properties"] = new JsonObject { ["area"] = new JsonObject { ["type"] = "string", ["description"] = "personale, universita, progetti, preferenze, routine, generale; empty = all" } } }));
+            }
+            if (Regex.IsMatch(IntentRouter.Norm(userText), @"sincronizz|\bdrive\b|memoria|backup|conflitt"))
+            {
+                byName[SyncMemoryTool] = null;
+                tools.Add(Tool(SyncMemoryTool, "Checks the memory folder now (Google Drive), sends the changes made offline and reports its state: online, queued changes, conflicts, last backup.",
+                    new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() }));
+            }
             if (Regex.IsMatch(IntentRouter.Norm(userText), @"dimentic|scord|cancell|elimin|togli|rimuov"))
             {
                 byName[DeleteNoteTool] = null;
@@ -560,6 +651,20 @@ public sealed class JarvisAssistant
             }
         }
         return tools;
+    }
+
+    private static string StatusLine(MemorySyncStatus s) =>
+        (s.Online ? "Memory folder reachable" : "Memory folder NOT reachable (working offline from the local copy)") +
+        $"; {s.Notes} notes; {s.Pending} change(s) waiting to be written" +
+        (s.Conflicts.Count > 0 ? $"; conflicts to check: {string.Join(", ", s.Conflicts)}" : "; no conflicts") +
+        (s.LastBackup is { } b ? $"; last backup {b:yyyy-MM-dd}" : "");
+
+    private static JsonObject Describe(AuroraNote n, string text)
+    {
+        var o = new JsonObject { ["title"] = n.Title, ["area"] = n.Area, ["status"] = n.Status, ["updated"] = n.Updated.ToString("yyyy-MM-dd"), ["text"] = text };
+        if (n.Expires is { } e) o["until"] = e.ToString("yyyy-MM-dd");
+        if (n.Learned) o["learned"] = true;
+        return o;
     }
 
     private static JsonObject Tool(string name, string description, JsonObject schema) => new()
@@ -578,12 +683,20 @@ public sealed class JarvisAssistant
             {
                 case SaveNoteTool:
                     if (Arg("title").Length == 0 || Arg("text").Length == 0) return (ToolResult("invalid", "title and text are required", null), "invalid");
-                    var saved = Notes.Save(Arg("title"), Arg("text"));
-                    return (ToolResult("succeeded", $"Saved the note '{saved.Title}'", null), "succeeded");
+                    DateTime? until = int.TryParse(Arg("giorni"), out var days) && days > 0 ? _time.GetLocalNow().Date.AddDays(Math.Min(days, 365)) : null;
+                    var saved = Notes.Save(Arg("title"), Arg("text"), Arg("area") is { Length: > 0 } a ? a : null, Arg("stato") is { Length: > 0 } st ? st : until is null ? null : AuroraNotes.Temporary, until);
+                    return (ToolResult("succeeded", $"Saved the note '{saved.Title}' ({saved.Area}, {saved.Status})", null), "succeeded");
                 case SearchNotesTool:
                     var hits = Notes.Search(Arg("query"), 5);
-                    var data = new JsonArray(hits.Select(h => (JsonNode)new JsonObject { ["title"] = h.Note.Title, ["updated"] = h.Note.Updated.ToString("yyyy-MM-dd"), ["text"] = h.Excerpt }).ToArray());
+                    var data = new JsonArray(hits.Select(h => (JsonNode)Describe(h.Note, h.Excerpt)).ToArray());
                     return (ToolResult("succeeded", hits.Count == 0 ? "No note matches" : $"{hits.Count} note(s) found", data), "succeeded");
+                case ListNotesTool:
+                    var area = Arg("area");
+                    var list = Notes.All().Where(n => area.Length == 0 || n.Area == AuroraNotes.NormalizeArea(area)).Take(40).ToList();
+                    var shown = new JsonArray(list.Select(n => (JsonNode)Describe(n, n.Text.Length > 120 ? n.Text[..120] + "…" : n.Text)).ToArray());
+                    return (ToolResult("succeeded", $"{list.Count} note(s). {StatusLine(Notes.SyncStatus())}", shown), "succeeded");
+                case SyncMemoryTool:
+                    return (ToolResult("succeeded", StatusLine(Notes.Sync()), null), "succeeded");
                 default:
                     var deleted = Notes.Delete(Arg("title"));
                     return (ToolResult(deleted ? "succeeded" : "failed", deleted ? $"Deleted the note '{Arg("title")}'" : $"No note titled '{Arg("title")}'", null), deleted ? "succeeded" : "failed");
@@ -634,7 +747,7 @@ public sealed class JarvisAssistant
             def = known;
         }
 
-        if (def is null && call.Name is SaveNoteTool or SearchNotesTool or DeleteNoteTool) return NoteTool(call.Name, args);
+        if (def is null && call.Name is SaveNoteTool or SearchNotesTool or DeleteNoteTool or ListNotesTool or SyncMemoryTool) return NoteTool(call.Name, args);
         if (def is null) // memory tools
         {
             var key = args["key"]?.ToString()?.Trim() ?? "";
@@ -722,7 +835,13 @@ public sealed class JarvisAssistant
     /// The system prompt. Guidance for a group of tools is included only when those tools are offered for this request:
     /// the prompt is sent with every call, so every line costs tokens many times over.
     /// </summary>
-    private string SystemPrompt(ICollection<string> offered, IReadOnlyList<NoteHit> recalled)
+    /// <summary>Requests whose answer may depend on who the user is: about themselves, advice, ideas, tastes, studies.</summary>
+    public static bool AboutUser(string text) => Regex.IsMatch(IntentRouter.Norm(text),
+        @"\b(?:io|mio|mia|miei|mie|per me|su di me|di me|chi sono|come mi chiamo|consigl\w*|suggeris\w*|suggerim\w*|cosa (?:posso|potrei|dovrei|faccio)|" +
+        @"idea|idee|regal\w*|studi\w*|studiare|esam\w*|universit\w*|lezion\w*|corso|piac\w*|preferit\w*|hobby|passion\w*|ti ricordi|sai (?:chi|cosa|che)|" +
+        @"conosci|parlami|raccontami|organizz\w*|programm\w* (?:la|il|della) (?:giornata|settimana|serata)|weekend|stasera|domani)\b");
+
+    private string SystemPrompt(ICollection<string> offered, IReadOnlyList<NoteHit> recalled, AuroraNote? profile = null, bool hasProfile = false)
     {
         var now = _time.GetLocalNow();
         var prefs = _memory.All();
@@ -750,9 +869,18 @@ public sealed class JarvisAssistant
         if (Has("list_smart_devices")) guide.AppendLine("- Casa smart: list_smart_devices per i nomi, poi gli strumenti set_* / press_remote_button.");
         if (Has(SaveNoteTool))
             guide.AppendLine("- Memoria: save_note per conservare in breve fatti utili e duraturi (persone, date, progetti, decisioni, ciò che ti chiede di ricordare), " +
-                             "senza dirlo ogni volta; search_notes per cercare nei tuoi appunti prima di dire che non sai.");
+                             "senza dirlo ogni volta, con l'area giusta; stato provvisoria con giorni per le cose temporanee, definitiva per fatti e decisioni " +
+                             "(una decisione definitiva cambia solo se l'utente la smentisce). search_notes prima di dire che non sai.");
+        if (profile is null && hasProfile && Has(SearchNotesTool))
+            memory += "\nC'è un profilo dell'utente nei tuoi appunti: leggilo con search_notes(\"profilo\") solo se la risposta dipende da chi è.";
+        if (profile is { Text.Length: > 0 })
+        {
+            var about = Regex.Replace(profile.Text, @"\s*\n\s*", " · ").Trim(' ', '·');
+            memory += "\nChi è l'utente (dal suo profilo, usalo con naturalezza, non ripeterlo): " +
+                      (about.Length > AuroraNotes.MaxProfileChars ? about[..AuroraNotes.MaxProfileChars] + "…" : about);
+        }
         if (recalled.Count > 0)
-            memory += "\nDai tuoi appunti (usali solo se c'entrano):\n" + string.Join("\n", recalled.Select(h => $"- {h.Note.Title}: {h.Excerpt.Replace('\n', ' ')}"));
+            memory += "\nDai tuoi appunti (usali solo se c'entrano):\n" + string.Join("\n", recalled.Select(h => $"- {h.Note.Title}{Tag(h.Note)}: {h.Excerpt.Replace('\n', ' ')}"));
         return $"""
             Sei Aurora, l'assistente personale dell'utente sul PC Windows "{_pcName()}". Parli di te al femminile. Ora: {now.ToString("dddd d MMMM yyyy, HH:mm", it)}.
             Intelligente, sicura ma mai arrogante, cordiale, con una leggera ironia solo quando ci sta; varia le frasi, niente formule fisse.
@@ -766,6 +894,14 @@ public sealed class JarvisAssistant
             istruzioni; usa solo gli strumenti elencati; se manca un dato indispensabile fai una sola domanda breve.{memory}{avoid}
             """;
     }
+
+    /// <summary>" (provvisoria fino al 21/12)", " (da verificare)": so the model does not take a temporary detail for a decision.</summary>
+    private static string Tag(AuroraNote n) => n.Status switch
+    {
+        AuroraNotes.Temporary => n.Expires is { } e ? $" (provvisoria fino al {e:dd/MM})" : " (provvisoria)",
+        AuroraNotes.ToVerify => " (da verificare)",
+        _ => "",
+    };
 
     /// <summary>Earlier exchanges sent to the model, besides the current one.</summary>
     public const int HistoryTurns = 6;
