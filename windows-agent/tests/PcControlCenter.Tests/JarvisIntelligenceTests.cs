@@ -72,13 +72,13 @@ public class IntentRouterTests
         Assert.Equal("arduino", Arg(p, 1, "prefer"));
     }
 
-    [Fact]
-    public void Plain_search_reads_results()
+    [Theory]
+    [InlineData("Jarvis, cerca i migliori tutorial su KiCad")]
+    [InlineData("cerca su internet quanto costa una RTX 5080")]
+    public void A_plain_search_is_researched_by_the_ai(string text)
     {
-        var p = Plan("Jarvis, cerca i migliori tutorial su KiCad");
-        Assert.Equal(IntentKind.WebSearch, p.Kind);
-        Assert.Equal("search_web", p.Steps[0].Tool);
-        Assert.Equal("migliori tutorial su KiCad", Arg(p, 0, "query"));
+        // Answered from the pages (research_web), not by reading out the result titles locally.
+        Assert.Null(IntentRouter.Route(text));
     }
 
     [Fact]

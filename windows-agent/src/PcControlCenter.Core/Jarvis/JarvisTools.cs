@@ -16,7 +16,7 @@ public static class ToolSelector
     public static readonly HashSet<string> Core = new(StringComparer.Ordinal)
     {
         "launch_application", "manage_window", "list_windows", "close_application", "list_applications",
-        "search_web", "search_browser", "open_url", "open_website", "open_search_result", "get_page_content",
+        "research_web", "search_web", "search_browser", "open_url", "open_website", "open_search_result", "get_page_content",
         "set_system_volume", "change_system_volume", "set_mute",
         "spotify_play_music", "spotify_play_pause", "spotify_pause", "spotify_play", "spotify_next_track", "spotify_previous_track", "spotify_now_playing",
         "whatsapp_open", "whatsapp_send_message", "whatsapp_status", "whatsapp_save_contact",
