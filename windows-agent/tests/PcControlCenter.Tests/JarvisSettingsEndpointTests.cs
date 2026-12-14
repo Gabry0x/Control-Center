@@ -72,6 +72,20 @@ public class JarvisSettingsEndpointTests
             Assert.Null(new JarvisSettingsStore(dir).Llm().Backup);
             using var cleared = await client.PutAsJsonAsync("/api/jarvis/settings", new { openAiBackup = true, clearOpenAiKey = true });
             Assert.False((await cleared.Content.ReadFromJsonAsync<JsonObject>())!["hasOpenAiKey"]!.GetValue<bool>());
+
+            // FreeLLMAPI as the backup, with its unified key.
+            using var free = await client.PutAsJsonAsync("/api/jarvis/settings", new { backupProvider = "freellmapi", freeLlmApiKey = "freellmapi-user-test" });
+            Assert.True((await free.Content.ReadFromJsonAsync<JsonObject>())!["hasFreeLlmApiKey"]!.GetValue<bool>());
+            var freeBackup = new JarvisSettingsStore(dir).Llm().Backup!;
+            Assert.Equal(LlmSettings.FreeLlmApiBaseUrl, freeBackup.BaseUrl);
+            Assert.Equal("auto", freeBackup.Model);
+            Assert.Equal("freellmapi-user-test", freeBackup.ApiKey);
+
+            // FreeLLMAPI as the main engine: its local address is set when switching to it; no backup on top of it.
+            using var main = await client.PutAsJsonAsync("/api/jarvis/settings", new { provider = "freellmapi", model = "auto", apiKey = "freellmapi-user-test" });
+            var mainBody = await main.Content.ReadFromJsonAsync<JsonObject>();
+            Assert.Equal(LlmSettings.FreeLlmApiBaseUrl, mainBody!["baseUrl"]!.GetValue<string>());
+            Assert.Null(new JarvisSettingsStore(dir).Llm().Backup);
         }
         finally
         {

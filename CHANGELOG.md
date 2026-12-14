@@ -4,6 +4,14 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.8.2] - 2026-12-14
+### Added
+- **FreeLLMAPI** ([github.com/tashfeenahmed/freellmapi](https://github.com/tashfeenahmed/freellmapi), MIT) in Aurora:
+  il programma gratuito che riunisce i livelli gratuiti di molti servizi AI con le tue chiavi in un unico indirizzo.
+  Si installa a parte sul PC (Microsoft Store o GitHub) e Aurora lo usa in due modi, da Impostazioni di Aurora:
+  - come **riserva** quando Gemini è esaurito (in alternativa a OpenAI), con la sua chiave unificata;
+  - come **motore principale** (preset "FreeLLMAPI": indirizzo `http://localhost:3001/v1`, modello `auto`).
+
 ## [2.8.1] - 2026-12-14
 ### Added
 - **JARVIS ora si chiama Aurora** e parla al femminile (app, widget, risposte e prompt del modello).
