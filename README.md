@@ -228,7 +228,7 @@ dispositivi Tuya).
 | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) | temperature, frequenze e ventole |
 | [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) | equalizzatore a 10 bande |
 | SteelSeries GG con Sonar | mixer Sonar e VU meter |
-| Chiave [Google AI Studio](https://aistudio.google.com/apikey) | JARVIS con Gemini (gratis) |
+| Chiave [Google AI Studio](https://aistudio.google.com/apikey) | Aurora con Gemini (gratis) |
 
 ## Configurazione
 
@@ -237,7 +237,7 @@ dispositivi Tuya).
 | Home → **Personalizza** | aggiungi, sposta, ridimensiona e rimuovi widget |
 | Impostazioni → **Casa smart** | ricerca in rete, account Smart Life e TP-Link, *Sincronizza*, apprendimento tasti |
 | Impostazioni → **AI** | provider, modello, endpoint e API key (salvata nel Keystore di Android) |
-| JARVIS → **Impostazioni** | chiave Gemini, modello, modelli di riserva, voce |
+| Aurora → **Impostazioni** | chiave Gemini, modello, modelli di riserva, riserva OpenAI o FreeLLMAPI, voce |
 | Impostazioni → **Aggiornamenti** | controllo e installazione della nuova versione |
 | Moduli → **WhatsApp** → contacts | rubrica, es. `{"Marco": "+39 333 1234567"}` |
 | Tray dell'agent | QR di pairing, token GitHub per gli aggiornamenti, uscita |
@@ -260,7 +260,7 @@ Dettagli in [documentation/SECURITY.md](documentation/SECURITY.md).
 ```mermaid
 flowchart LR
     subgraph Phone["App Android"]
-        UI["Home a widget<br/>pulsanti, macro, JARVIS"] --> Core["core<br/>Action Engine client"]
+        UI["Home a widget<br/>pulsanti, macro, Aurora"] --> Core["core<br/>Action Engine client"]
     end
     subgraph PC["Agent Windows"]
         API["API REST + WebSocket"] --> Engine["Action Engine<br/>permessi, conferme, audit"]
@@ -268,7 +268,7 @@ flowchart LR
     end
     Core -- "HTTPS + certificato pinnato<br/>(solo LAN)" --> API
     Mods -- "LAN" --> Devices["Luci, prese,<br/>telecomandi"]
-    Engine -. "solo JARVIS" .-> Gemini["API Gemini"]
+    Engine -. "solo Aurora" .-> Gemini["API Gemini"]
     PC -. "aggiornamenti" .-> GH["GitHub Releases"]
 ```
 
