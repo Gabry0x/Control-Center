@@ -3,6 +3,10 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+### Fixed
+- La riserva (FreeLLMAPI o OpenAI) ora interviene anche quando Gemini è sovraccarico o non risponde (503 "high demand",
+  altri errori del server, timeout, nessuna connessione), non solo quando finisce il limite. Chiave sbagliata o
+  richiesta non valida restano errori da sistemare, senza passare alla riserva.
 
 ## [2.8.3] - 2026-12-14
 ### Fixed

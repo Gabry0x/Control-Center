@@ -169,8 +169,8 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             if (provider == "gemini") {
-                Text("Riserva quando Gemini è esaurito", style = MaterialTheme.typography.titleMedium)
-                Text("Quando finisci il limite gratuito di Gemini (anche dei modelli di riserva), Aurora continua con la riserva scelta finché Gemini torna disponibile.",
+                Text("Riserva quando Gemini non risponde", style = MaterialTheme.typography.titleMedium)
+                Text("Quando Gemini non risponde (limite gratuito finito, server sovraccarico o irraggiungibile), Aurora continua con la riserva scelta finché Gemini torna disponibile.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val ready = if (backupProvider == "freellmapi") hasFreeKey else hasOpenAiKey
                 Toggle("Usa la riserva", if (ready) "Chiave salvata sul PC" else "Inserisci la chiave qui sotto", openAiBackup) { openAiBackup = it }
