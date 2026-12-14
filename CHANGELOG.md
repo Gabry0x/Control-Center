@@ -13,6 +13,10 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   ascolta subito la tua risposta, senza ripetere la frase di attivazione.
 - Il microfono ora ascolta dentro l'app (con la trascrizione mentre parli) invece di aprire la finestra di Google;
   se il permesso del microfono viene negato resta la finestra di sistema.
+- **Riserva OpenAI**: quando il limite gratuito di Gemini è esaurito (anche sui modelli Gemini di riserva), Aurora
+  continua con OpenAI usando **una tua chiave** (Impostazioni di Aurora → Riserva OpenAI, salvata cifrata sul PC come
+  la chiave Gemini). Modello predefinito `gpt-5-mini`, modificabile. Si torna a Gemini da solo quando il limite si
+  azzera. Nessuna rotazione di chiavi: una sola chiave, solo per i limiti esauriti.
 
 ## [2.8.0] - 2026-12-14
 ### Added
