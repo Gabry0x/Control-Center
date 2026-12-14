@@ -4,6 +4,16 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.8.8] - 2026-12-14
+### Added
+- Aurora mette la musica su Spotify: "metti Blinding Lights", "fammi sentire i Coldplay", "metti l'album …", oppure un
+  mood ("qualcosa di rilassante", "musica per allenarmi"), che l'AI traduce in una playlist adatta. Usa l'API ufficiale
+  di Spotify con il tuo account: serve Premium e una tua app gratuita su developer.spotify.com (regola di Spotify dal
+  febbraio 2026). Nelle impostazioni di Aurora inserisci il Client ID e premi Collega: il login si apre nel browser del
+  PC (PKCE, nessun segreto; il token resta cifrato sul PC). La musica parte sul dispositivo attivo, altrimenti sul PC,
+  aprendo Spotify se serve.
+- Senza collegamento Aurora apre la ricerca nell'app Spotify del PC.
+
 ## [2.8.6] - 2026-12-14
 ### Fixed
 - Aurora non resta più in silenzio per minuti quando Gemini è lento o sovraccarico. Prima ogni tentativo aspettava

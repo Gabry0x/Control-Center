@@ -40,7 +40,8 @@ if (OperatingSystem.IsWindows())
     platform = platform with { Sonar = new PcControlCenter.Plugins.Audio.SonarHttpApi(PcControlCenter.Plugins.Audio.SonarHttpApi.DefaultCorePropsPath) };
 var smartHome = PcControlCenter.Plugins.SmartHome.SmartHomeService.CreateDefault(options.DataDirectory,
     new ProtectedSecretVault(Path.Combine(options.DataDirectory, "smarthome", "secrets.bin")));
-platform = platform with { SmartHome = smartHome };
+var spotify = new PcControlCenter.Plugins.Media.SpotifyAccount(new ProtectedSecretVault(Path.Combine(options.DataDirectory, "spotify", "secrets.bin")), platform.Shell);
+platform = platform with { SmartHome = smartHome, Spotify = spotify };
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory);
 
 builder.Services.AddSingleton(options);
@@ -66,6 +67,7 @@ builder.Services.AddSingleton(platform.SystemInfo);
 builder.Services.AddSingleton(platform.NowPlaying);
 builder.Services.AddSingleton(platform.Mixer);
 builder.Services.AddSingleton(smartHome);
+builder.Services.AddSingleton(spotify);
 builder.Services.AddSingleton<PcControlCenter.Agent.Services.DesktopPrompts>();
 
 // JARVIS: text assistant. The LLM runs remotely (Gemini API by default, or any OpenAI-compatible endpoint) and the

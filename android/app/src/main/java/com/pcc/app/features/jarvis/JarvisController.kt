@@ -243,5 +243,10 @@ class JarvisController(
     suspend fun updateSettings(changes: JsonObject): Result<JsonObject> = runCatching { client().jarvisUpdateSettings(changes) as JsonObject }.also { refreshLater() }
     suspend fun test(): Result<JsonElement> = runCatching { client().jarvisTest() }
 
+    suspend fun spotifyStatus(): Result<JsonObject> = runCatching { client().spotifyStatus() as JsonObject }
+    suspend fun spotifySetClientId(id: String): Result<JsonObject> = runCatching { client().spotifySetClientId(id) as JsonObject }
+    suspend fun spotifyConnect(): Result<JsonObject> = runCatching { client().spotifyConnect() as JsonObject }
+    suspend fun spotifyDisconnect(): Result<JsonObject> = runCatching { client().spotifyDisconnect() as JsonObject }
+
     private fun refreshLater() { scope.launch { refresh() } }
 }

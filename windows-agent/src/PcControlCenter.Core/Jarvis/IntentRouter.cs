@@ -67,12 +67,11 @@ public static partial class IntentRouter
         var t = Clean(text);
         if (t.Length == 0) return null;
 
-        return SmallTalk(t)
-            ?? Messaging(t)
-            ?? Volume(t)
-            ?? Media(t)
-            ?? TimeAndDate(t)
-            ?? CompoundBrowserSearch(t)
+        var plan = SmallTalk(t) ?? Messaging(t) ?? Volume(t) ?? Media(t) ?? TimeAndDate(t);
+        if (plan is not null) return plan;
+        // "metti Blinding Lights", "fammi sentire qualcosa di rilassante": the AI picks the music (spotify_play_music).
+        if (IsPlayMusic(t)) return null;
+        return CompoundBrowserSearch(t)
             ?? OfficialSite(t)
             ?? OpenUrl(t)
             ?? Search(t)
@@ -141,6 +140,18 @@ public static partial class IntentRouter
     }
 
     // ------------------------------------------------------------------ audio & media
+
+    /// <summary>A request to play specific music or a mood (not "apri Spotify", not pause/next: those are handled above).</summary>
+    public static bool IsPlayMusic(string t)
+    {
+        var n = Norm(t);
+        var m = Regex.Match(n, @"^(?<v>metti|mettimi|fammi sentire|fammi ascoltare|fai partire|riproduci|suona|suonami|voglio ascoltare|voglio sentire|ascoltiamo|play)\s+(?<x>.+)$");
+        if (!m.Success) return false;
+        var x = Regex.Replace(m.Groups["x"].Value, @"^(?:su |un po di |un po' di )", "");
+        if (Regex.IsMatch(x, @"^(?:spotify|l app di spotify|l applicazione spotify)$|\b(?:prossim\w|successiv\w|precedent\w|pausa|volume)\b")) return false;
+        var strongVerb = m.Groups["v"].Value is not ("metti" or "mettimi" or "fai partire");
+        return strongVerb || Regex.IsMatch(x, @"\b(?:spotify|canzon\w*|brano|brani|playlist|album|musica|disco|pezz\w+|traccia|qualcosa|artista|radio|hit|successi)\b");
+    }
 
     private static readonly Dictionary<string, int> NumberWords = new()
     {

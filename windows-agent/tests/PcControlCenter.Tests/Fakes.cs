@@ -128,14 +128,14 @@ public sealed class TestHost
 
     public TestHost(bool builtins = true, PcControlCenter.Plugins.Audio.ISonarApi? sonar = null, IAppIconService? appIcons = null,
         PcControlCenter.Plugins.Web.IWebSearch? webSearch = null, IWindowService? windows = null, IInputService? input = null, PcControlCenter.Plugins.Web.IPageReader? pageReader = null,
-        PcControlCenter.Plugins.SmartHome.SmartHomeService? smartHome = null)
+        PcControlCenter.Plugins.SmartHome.SmartHomeService? smartHome = null, Func<IShellOpener, PcControlCenter.Plugins.Media.SpotifyAccount>? spotify = null)
     {
         EqDir = Directory.CreateDirectory(Path.Combine(DataDir, "eqapo")).FullName;
         Engine = new ActionEngine(new DefaultSourcePolicy(Security), new ConfirmationService(), Audit);
         Plugins = new PluginManager(Engine, Store, platform: "windows");
         if (builtins)
             foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git,
-                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome }, DataDir))
+                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell) }, DataDir))
                 Plugins.AddBuiltIn(p);
         Plugins.Initialize();
     }

@@ -29,6 +29,8 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public IWebSearch? WebSearch { get; init; } = new FallbackWebSearch(new DuckDuckGoSearch(), new BingSearch());
     /// <summary>Smart-home devices and their secrets; null = in-memory (tests), created from the data directory.</summary>
     public SmartHomeService? SmartHome { get; init; }
+    /// <summary>The user's Spotify account (Web API, Premium) for spotify_play_music; null = only open the search in the app.</summary>
+    public SpotifyAccount? Spotify { get; init; }
 }
 
 public static class BuiltinPlugins
@@ -44,7 +46,7 @@ public static class BuiltinPlugins
         new AudioPlugin(p.Audio, p.Mixer),
         new SonarPlugin(p.Mixer, p.Sonar),
         new EqualizerPlugin(p.Equalizer, new EqualizerPresetStore(Path.Combine(dataDirectory, "equalizer-presets.json"))),
-        new SpotifyPlugin(p.MediaKeys, p.Mixer, p.NowPlaying),
+        new SpotifyPlugin(p.MediaKeys, p.Mixer, p.NowPlaying, p.Spotify, p.Shell),
         new SystemPlugin(p.Power),
         new HardwarePlugin(p.Hardware, p.Apps, p.Audio, p.SystemInfo),
         new GitPlugin(p.Git),

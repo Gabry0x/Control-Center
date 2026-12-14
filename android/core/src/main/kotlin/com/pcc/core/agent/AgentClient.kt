@@ -191,6 +191,14 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun jarvisUpdateSettings(changes: JsonObject): JsonElement = jarvis("PUT", "/settings", changes)
     suspend fun jarvisTest(): JsonElement = jarvis("POST", "/test", timeoutMs = 20_000)
 
+    // ---- Spotify account for Aurora (Web API, the user's own developer app) ----------------
+    suspend fun spotifyStatus(): JsonElement = call("GET", "/spotify/status", JsonElement.serializer())
+    suspend fun spotifySetClientId(clientId: String): JsonElement =
+        call("PUT", "/spotify/settings", JsonElement.serializer(), buildJsonObject { put("clientId", clientId) }.toString())
+    /** Opens the Spotify login in the PC's browser. */
+    suspend fun spotifyConnect(): JsonElement = call("POST", "/spotify/connect", JsonElement.serializer(), "{}")
+    suspend fun spotifyDisconnect(): JsonElement = call("POST", "/spotify/disconnect", JsonElement.serializer(), "{}")
+
     // ---- Updates ----------------------------------------------------------------------------
     suspend fun updateStatus(): UpdateStatus = call("GET", "/update", UpdateStatus.serializer(), timeoutMs = 10_000)
     /** Asks the agent to check GitHub now (downloads included, so it can take a while). */
