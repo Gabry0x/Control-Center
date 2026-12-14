@@ -61,6 +61,28 @@ public class OpenAiBackupTests
         Assert.Equal("", openAiBody["messages"]![1]!["content"]!.GetValue<string>());
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable, """{"error":{"code":503,"message":"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.","status":"UNAVAILABLE"}}""")]
+    [InlineData(HttpStatusCode.InternalServerError, """{"error":{"code":500,"message":"Internal error encountered.","status":"INTERNAL"}}""")]
+    public async Task Gemini_overloaded_or_down_continues_on_the_backup(HttpStatusCode code, string error)
+    {
+        var client = new OpenAiCompatibleClient(WithBackup, new Handler(req => req.RequestUri!.Host.Contains("googleapis")
+            ? Json(code, error)
+            : Json(HttpStatusCode.OK, Ok.Replace("MODEL", "gpt-5-mini"))));
+        Assert.Equal("ok", (await client.CompleteAsync(History(), new JsonArray(), default)).Content);
+        Assert.Equal("backup", client.LastEndpoint);
+    }
+
+    [Fact]
+    public async Task Gemini_unreachable_continues_on_the_backup()
+    {
+        var client = new OpenAiCompatibleClient(WithBackup, new Handler(req => req.RequestUri!.Host.Contains("googleapis")
+            ? throw new HttpRequestException("No such host is known")
+            : Json(HttpStatusCode.OK, Ok.Replace("MODEL", "gpt-5-mini"))));
+        Assert.Equal("ok", (await client.CompleteAsync(History(), new JsonArray(), default)).Content);
+        Assert.Equal("backup", client.LastEndpoint);
+    }
+
     [Fact]
     public async Task Next_request_goes_straight_to_openai_while_gemini_is_cooling_down()
     {

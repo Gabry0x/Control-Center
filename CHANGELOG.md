@@ -4,6 +4,12 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.8.4] - 2026-12-14
+### Fixed
+- La riserva (FreeLLMAPI o OpenAI) ora interviene anche quando Gemini è sovraccarico o non risponde (503 "high demand",
+  altri errori del server, timeout, nessuna connessione), non solo quando finisce il limite. Chiave sbagliata o
+  richiesta non valida restano errori da sistemare, senza passare alla riserva.
+
 ## [2.8.3] - 2026-12-14
 ### Fixed
 - FreeLLMAPI: l'indirizzo predefinito ora è quello dell'app desktop per Windows, `http://127.0.0.1:31415/v1`

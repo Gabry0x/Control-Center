@@ -139,6 +139,9 @@ internal sealed class RateLimited(string message, TimeSpan retryAfter, bool exha
 
 internal sealed class ModelUnavailable(string message) : LlmException(message);
 
+/// <summary>The endpoint could not be reached at all (no connection, DNS): the backup can take over.</summary>
+internal sealed class EndpointUnreachable(string message) : LlmException(message);
+
 /// <summary>Chat completion with tools. Implementations must be safe to swap (another router, a local model…).</summary>
 public interface ILlmClient
 {
@@ -212,8 +215,14 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     /// <summary>Endpoint that served the last successful request: "primary" or "backup".</summary>
     public string? LastEndpoint { get; private set; }
 
-    /// <summary>The primary endpoint ran out of quota or is rate-limited and a backup is configured: switch to it.</summary>
-    private static bool UseBackup(LlmSettings s, LlmException e) => s.Backup is not null && e is RateLimited { MissingKey: false };
+    /// <summary>The primary endpoint is unavailable for now (see remarks) and a backup is configured: switch to it.</summary>
+    /// <remarks>
+    /// The backup takes over when the primary can't serve right now: quota or rate limit (429), overload or server error
+    /// (503 "high demand", other 5xx), timeouts, an interrupted stream, or no connection. Not for a wrong key, a bad
+    /// request or an unknown model: those need the user's attention and the backup would only hide them.
+    /// </remarks>
+    private static bool UseBackup(LlmSettings s, LlmException e) => s.Backup is not null &&
+        (e is RateLimited { MissingKey: false } || e is EndpointUnreachable || (e.Retryable && e is not RateLimited));
 
     public async Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
     {
@@ -239,7 +248,8 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     /// <summary>Both failed: the user hears about the backup (the primary's limit is already known to be the cause).</summary>
     private static LlmException BackupFailed(LlmSettings backupSettings, LlmException primary, LlmException backup) =>
         new($"{primary.Message} — {backupSettings.Name} backup failed too: {backup.Message}", userMessage:
-            $"il limite di Gemini è esaurito e anche la riserva {backupSettings.Name} non ha risposto (" +
+            (primary is RateLimited ? "il limite di Gemini è esaurito" : "Gemini non è disponibile in questo momento") +
+            $" e anche la riserva {backupSettings.Name} non ha risposto (" +
             (backup.UserMessage ?? backup.Message) + $"). Controlla la riserva {backupSettings.Name} nelle impostazioni di Aurora" +
             (backupSettings.Name == "FreeLLMAPI" ? " e che FreeLLMAPI sia avviato sul PC." : "."));
 
@@ -332,7 +342,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         HttpResponseMessage res;
         try { res = await _http.SendAsync(req, timeout.Token); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LlmException($"The AI did not answer within {s.Timeout.TotalSeconds:0} s", retryable: true); }
-        catch (HttpRequestException e) { throw new LlmException($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."); }
+        catch (HttpRequestException e) { throw new EndpointUnreachable($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."); }
 
         using (res)
         {
@@ -501,7 +511,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         HttpResponseMessage res;
         try { res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new LlmException($"The AI did not answer within {s.Timeout.TotalSeconds:0} s", retryable: true); }
-        catch (HttpRequestException e) { throw new LlmException($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."); }
+        catch (HttpRequestException e) { throw new EndpointUnreachable($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."); }
 
         using (res)
         {
