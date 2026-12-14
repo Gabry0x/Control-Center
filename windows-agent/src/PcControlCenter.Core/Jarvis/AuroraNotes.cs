@@ -34,6 +34,28 @@ public sealed class AuroraNotes(Func<string> folder)
 
     public IReadOnlyList<AuroraNote> All() { lock (_lock) { Load(); return _notes.Select(n => n.Note).OrderByDescending(n => n.Updated).ToList(); } }
 
+    /// <summary>File of the user's own presentation (name, studies, interests…): sent with every request, not only when it matches.</summary>
+    public const string ProfileFile = "profilo.md";
+    /// <summary>Characters of the profile sent with every request.</summary>
+    public const int MaxProfileChars = 1200;
+
+    /// <summary>
+    /// The user's profile: the note in <see cref="ProfileFile"/>, or one titled "Profilo" / "Chi sono" / "Su di me".
+    /// Null when there is none.
+    /// </summary>
+    public AuroraNote? Profile()
+    {
+        lock (_lock)
+        {
+            Load();
+            return _notes.Select(n => n.Note).FirstOrDefault(IsProfile);
+        }
+    }
+
+    public static bool IsProfile(AuroraNote note) =>
+        string.Equals(Path.GetFileName(note.File), ProfileFile, StringComparison.OrdinalIgnoreCase)
+        || Regex.IsMatch(Fold(note.Title), @"^(?:profilo|chi sono|su di me|presentazione)\b");
+
     /// <summary>Creates the note, or replaces the one with the same title.</summary>
     public AuroraNote Save(string title, string text)
     {

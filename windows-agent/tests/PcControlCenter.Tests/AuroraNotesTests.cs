@@ -64,4 +64,29 @@ public class AuroraNotesTests : IDisposable
         await jarvis.AskAsync("alza il volume del pc");
         Assert.DoesNotContain("Compleanno", llm.Calls.Last()[0]["content"]!.ToString());   // unrelated: no notes sent
     }
+
+    [Fact]
+    public async Task The_profile_written_by_hand_is_sent_with_every_request()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "profilo.md"), """
+            # Profilo
+
+            Nome: Luca
+            Studio: ingegneria informatica
+            Mi piace: elettronica, ESP32, montagna
+            """.Replace("            ", ""));
+        var notes = new AuroraNotes(() => _dir);
+        Assert.Equal("Profilo", notes.Profile()!.Title);
+
+        var host = new TestHost();
+        var llm = new ScriptedLlm();
+        var jarvis = new JarvisAssistant(host.Engine, llm, new JarvisMemory(), new AutoConfirm(true), () => "PC") { UseLocalIntents = false, Notes = notes };
+        llm.Say("Ok.");
+        await jarvis.AskAsync("alza il volume del pc");                       // no keyword in common with the profile
+        var system = llm.Calls.Last()[0]["content"]!.ToString();
+        Assert.Contains("Chi è l'utente", system);
+        Assert.Contains("Nome: Luca · Studio: ingegneria informatica", system);
+        Assert.DoesNotContain("Dai tuoi appunti", system);                   // not repeated as a matching note
+    }
 }

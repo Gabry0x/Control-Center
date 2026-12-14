@@ -438,13 +438,15 @@ public sealed class JarvisAssistant
         var selected = SmartToolSelection ? ToolSelector.Select(all, userText, recentTools) : all;
         var tools = BuildTools(selected, userText, out var byName);
         var allNames = all.Select(t => t.Name).Concat(new[] { RememberTool, ForgetTool, SaveNoteTool, SearchNotesTool, DeleteNoteTool }).ToList();
-        var recalled = Notes?.Search(userText, AutoNotes, minScore: 1.0, excerptChars: 300) ?? Array.Empty<NoteHit>();
+        var profile = Notes?.Profile();
+        var recalled = Notes?.Search(userText, AutoNotes + 1, minScore: 1.0, excerptChars: 300).Where(h => !AuroraNotes.IsProfile(h.Note)).Take(AutoNotes).ToList()
+                       ?? new List<NoteHit>();
 
         List<JsonObject> messages;
         lock (_lock)
         {
             _history.Add(new JsonObject { ["role"] = "user", ["content"] = contextNote + userText });
-            messages = new List<JsonObject> { new() { ["role"] = "system", ["content"] = SystemPrompt(byName.Keys, recalled) } };
+            messages = new List<JsonObject> { new() { ["role"] = "system", ["content"] = SystemPrompt(byName.Keys, recalled, profile) } };
             messages.AddRange(CompactHistory());
         }
 
@@ -722,7 +724,7 @@ public sealed class JarvisAssistant
     /// The system prompt. Guidance for a group of tools is included only when those tools are offered for this request:
     /// the prompt is sent with every call, so every line costs tokens many times over.
     /// </summary>
-    private string SystemPrompt(ICollection<string> offered, IReadOnlyList<NoteHit> recalled)
+    private string SystemPrompt(ICollection<string> offered, IReadOnlyList<NoteHit> recalled, AuroraNote? profile = null)
     {
         var now = _time.GetLocalNow();
         var prefs = _memory.All();
@@ -751,6 +753,12 @@ public sealed class JarvisAssistant
         if (Has(SaveNoteTool))
             guide.AppendLine("- Memoria: save_note per conservare in breve fatti utili e duraturi (persone, date, progetti, decisioni, ciò che ti chiede di ricordare), " +
                              "senza dirlo ogni volta; search_notes per cercare nei tuoi appunti prima di dire che non sai.");
+        if (profile is { Text.Length: > 0 })
+        {
+            var about = Regex.Replace(profile.Text, @"\s*\n\s*", " · ").Trim(' ', '·');
+            memory += "\nChi è l'utente (dal suo profilo, usalo con naturalezza, non ripeterlo): " +
+                      (about.Length > AuroraNotes.MaxProfileChars ? about[..AuroraNotes.MaxProfileChars] + "…" : about);
+        }
         if (recalled.Count > 0)
             memory += "\nDai tuoi appunti (usali solo se c'entrano):\n" + string.Join("\n", recalled.Select(h => $"- {h.Note.Title}: {h.Excerpt.Replace('\n', ' ')}"));
         return $"""
