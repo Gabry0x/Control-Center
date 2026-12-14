@@ -200,10 +200,17 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         return Ok(wanted) ?? Ok(s.ReasoningEffort);
     }
 
-    private LlmException Rejected(LlmException e, LlmSettings s, string model)
+    /// <summary>
+    /// A 400 while a reasoning_effort was sent is taken as a refusal of that effort: Gemini often answers only "Request
+    /// contains an invalid argument" (e.g. "none" on models that always think). The request is repeated with the next
+    /// effort (the configured one, then none at all) before giving up on the model.
+    /// </summary>
+    private LlmException Rejected(LlmException e, LlmSettings s, string model, HttpStatusCode status)
     {
-        if (e is EffortRejected && Effort(s, model) is { } sent) _effortRejected[model + "|" + sent] = true;
-        return e;
+        if (status != HttpStatusCode.BadRequest || e is ModelUnavailable || e.UserMessage == KeyRejectedMessage) return e;
+        if (Effort(s, model) is not { } sent) return e;
+        _effortRejected[model + "|" + sent] = true;
+        return e as EffortRejected ?? new EffortRejected($"{model} refused reasoning_effort '{sent}': {e.Message}");
     }
 
     private sealed class Restore(Action undo) : IDisposable { public void Dispose() => undo(); }
@@ -299,6 +306,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         LlmException? last = null;
         foreach (var model in Available(s))
         {
+            var effortRetries = 0;
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 try
@@ -310,6 +318,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                 catch (RateLimited e) when (e.Exhausted) { last = e; Cool(model, e); break; } // no capacity: next model, no retry
                 catch (TimedOut) when (s.Backup is not null) { throw; }                       // the backup answers sooner
                 catch (TimedOut e) { last = e; break; }                                       // next model, no retry of a stuck one
+                catch (EffortRejected e) when (effortRetries++ < 2) { last = e; attempt--; }    // same model, next effort
                 catch (LlmException e) when (e.Retryable)
                 {
                     last = e;
@@ -392,7 +401,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             string text;
             try { text = await res.Content.ReadAsStringAsync(timeout.Token); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimedOut($"The AI did not answer within {s.Timeout.TotalSeconds:0} s"); }
-            if (!res.IsSuccessStatusCode) throw Rejected(Failure(res, text, model), s, model);
+            if (!res.IsSuccessStatusCode) throw Rejected(Failure(res, text, model), s, model, res.StatusCode);
             return Parse(text, model, res.Headers.TryGetValues("X-Routed-Via", out var via) ? via.FirstOrDefault() : null);
         }
     }
@@ -416,7 +425,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             // Some routers answer 5xx (not 429) when no route has a usable key: same handling, no pointless retries.
             >= HttpStatusCode.InternalServerError when RouterExhausted(detail) => RateLimit(res, model, detail),
             >= HttpStatusCode.InternalServerError => new LlmException($"AI server error ({(int)res.StatusCode}) with {model}: {detail}", retryable: true),
-            _ => new LlmException($"AI request failed ({(int)res.StatusCode}): {detail}"),
+            _ => new LlmException($"AI request failed ({(int)res.StatusCode}) with {model}: {detail}"),
         };
     }
 
@@ -522,6 +531,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         LlmException? last = null;
         foreach (var model in Available(s))
         {
+            var effortRetries = 0;
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 var emitted = false;
@@ -541,6 +551,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                     }
                 }
                 last = failure;
+                if (failure is EffortRejected && effortRetries++ < 2) { attempt--; continue; } // same model, next effort
                 if (failure is TimedOut && s.Backup is not null) throw failure; // the backup answers sooner
                 if (failure is ModelUnavailable or RateLimited { Exhausted: true } or TimedOut) break;
                 if (attempt == 0 && failure is not EffortRejected) await Task.Delay(failure is RateLimited r ? r.RetryAfter : TimeSpan.FromMilliseconds(600), ct);
@@ -571,7 +582,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
 
         using (res)
         {
-            if (!res.IsSuccessStatusCode) throw Rejected(Failure(res, await res.Content.ReadAsStringAsync(ct), model), s, model);
+            if (!res.IsSuccessStatusCode) throw Rejected(Failure(res, await res.Content.ReadAsStringAsync(ct), model), s, model, res.StatusCode);
 
             var routedVia = res.Headers.TryGetValues("X-Routed-Via", out var via) ? via.FirstOrDefault() : null;
             await using var stream = await res.Content.ReadAsStreamAsync(ct);

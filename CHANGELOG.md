@@ -4,6 +4,26 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.9.3] - 2026-12-14
+### Added
+- Scelta del modello dall'elenco: accanto ai campi modello (principale, riserva FreeLLMAPI, rapido, difficile) il
+  pulsante **Elenco** mostra i modelli offerti dal servizio (con FreeLLMAPI tutti quelli dei suoi provider, più "auto").
+  Nuovo `GET /api/v1/jarvis/models` (`?endpoint=backup` per la riserva).
+- Il modello in base alla richiesta funziona anche con FreeLLMAPI e gli altri servizi compatibili OpenAI: modello rapido e
+  modello per le richieste difficili scelti nelle Impostazioni di Aurora (sezione "Modello in base alla richiesta"), con il
+  livello di ragionamento. Vuoti = il modello principale ("auto" per FreeLLMAPI). Su Gemini restano i valori automatici.
+
+### Fixed
+- "Il motore AI non risponde: AI request failed (400) … Request contains an invalid argument": Gemini rifiuta con un 400
+  generico il livello di ragionamento (`reasoning_effort`) che un modello non supporta. Ora ogni 400 ricevuto mentre era
+  stato inviato un livello di ragionamento fa ritentare lo stesso modello con il livello configurato e poi senza
+  ragionamento (fino a 2 tentativi in più, prima del modello di riserva); il rifiuto viene ricordato e non si ripete.
+  Il messaggio d'errore ora indica anche il modello che ha risposto.
+- Cartella della memoria: le sottocartelle delle aree (personale, universita, progetti, preferenze, routine,
+  conversazioni) vengono create appena l'agent raggiunge la cartella, all'avvio, così si vede subito che è quella giusta.
+  Gli appunti veri compaiono solo quando c'è qualcosa da ricordare. In `sistema/registro.md` ora c'è una riga ogni volta
+  che Aurora rilegge una conversazione: cosa ha salvato, "niente di nuovo da ricordare" o perché non è riuscita.
+
 ## [2.9.2] - 2026-12-14
 ### Changed
 - Aurora sceglie il modello in base alla richiesta (Gemini), senza chiamate in più: le decide il PC con regole locali.

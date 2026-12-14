@@ -641,11 +641,16 @@ public sealed class JarvisAssistant
             var saved = await new AuroraLearner(Notes, _llm, () => _time.GetLocalNow().DateTime).LearnAsync(chat, ct);
             if (saved.Count > 0)
                 Emit("learned", new JsonObject { ["notes"] = new JsonArray(saved.Select(n => (JsonNode)$"{n.Area}/{n.Title}").ToArray()) });
+            Notes.Store.Record(saved.Count > 0
+                ? $"conversazione letta ({chat.Count} scambi): salvati {string.Join(", ", saved.Select(n => $"{n.Area}/{n.Title}"))}"
+                : $"conversazione letta ({chat.Count} scambi): niente di nuovo da ricordare");
             return saved;
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             Diagnostics.Stage("learn_failed", 0);
+            var why = (e as LlmException)?.UserMessage ?? e.Message;
+            Notes.Store.Record($"apprendimento non riuscito: {(why.Length > 200 ? why[..200] + "…" : why)}");
             return Array.Empty<AuroraNote>();
         }
         finally { _learning.Release(); }

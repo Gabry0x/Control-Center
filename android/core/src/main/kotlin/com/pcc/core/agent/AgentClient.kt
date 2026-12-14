@@ -191,6 +191,8 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun jarvisSettings(): JsonElement = jarvis("GET", "/settings")
     suspend fun jarvisUpdateSettings(changes: JsonObject): JsonElement = jarvis("PUT", "/settings", changes)
     suspend fun jarvisTest(): JsonElement = jarvis("POST", "/test", timeoutMs = 20_000)
+    /** Models of the main AI endpoint, or of the backup ([backup] true): for the model pickers. */
+    suspend fun jarvisModels(backup: Boolean = false): JsonElement = jarvis("GET", if (backup) "/models?endpoint=backup" else "/models", timeoutMs = 20_000)
 
     // ---- Spotify account for Aurora (Web API, the user's own developer app) ----------------
     suspend fun spotifyStatus(): JsonElement = call("GET", "/spotify/status", JsonElement.serializer())

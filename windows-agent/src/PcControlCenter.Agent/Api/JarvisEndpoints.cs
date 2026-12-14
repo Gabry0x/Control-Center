@@ -22,6 +22,29 @@ public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, strin
 /// </summary>
 public static class JarvisEndpoints
 {
+    private static async Task<object> ListModels(LlmSettings s, CancellationToken ct)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        using var req = new HttpRequestMessage(HttpMethod.Get, s.BaseUrl.TrimEnd('/') + "/models");
+        if (s.ApiKey is not null) req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", s.ApiKey);
+        try
+        {
+            using var res = await http.SendAsync(req, ct);
+            var body = await res.Content.ReadAsStringAsync(ct);
+            if (!res.IsSuccessStatusCode) return new { ok = false, error = $"HTTP {(int)res.StatusCode}: {(body.Length > 200 ? body[..200] : body)}", models = new List<string>() };
+            // Gemini lists ids as "models/gemini-…": the chat endpoint takes them without the prefix.
+            var ids = (JsonNode.Parse(body)?["data"] as JsonArray)?.Select(m => m?["id"]?.ToString()).Where(x => x is not null)
+                .Select(x => x!.StartsWith("models/", StringComparison.Ordinal) ? x[7..] : x)
+                .Where(x => !s.IsGemini || (x.StartsWith("gemini", StringComparison.Ordinal) && !x.Contains("embedding") && !x.Contains("image") && !x.Contains("tts")))
+                .Distinct().Take(200).ToList() ?? new();
+            return new { ok = true, models = ids };
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            return new { ok = false, error = $"{s.BaseUrl} unreachable: {e.Message}", models = new List<string>() };
+        }
+    }
+
     public static void Map(RouteGroupBuilder secured)
     {
         var j = secured.MapGroup("/jarvis");
@@ -121,7 +144,7 @@ public static class JarvisEndpoints
                 NotesFolder = req.NotesFolder is { } nf ? nf.Trim().Trim('"') : o.NotesFolder,
                 LearnFromChats = req.LearnFromChats ?? o.LearnFromChats,
                 QuickChat = req.QuickChat ?? o.QuickChat,
-                QuickModel = req.QuickModel?.Trim() is { Length: > 0 } qm ? qm[..Math.Min(qm.Length, 120)] : o.QuickModel,
+                QuickModel = req.QuickModel is { } qm ? qm.Trim()[..Math.Min(qm.Trim().Length, 120)] : o.QuickModel,
                 DeepModel = req.DeepModel is { } dm ? dm.Trim()[..Math.Min(dm.Trim().Length, 120)] : o.DeepModel,
                 DeepEffort = req.DeepEffort?.Trim().ToLowerInvariant() is "low" or "medium" or "high" ? req.DeepEffort.Trim().ToLowerInvariant() : o.DeepEffort,
             };
@@ -157,30 +180,19 @@ public static class JarvisEndpoints
         });
 
         // Checks that the endpoint answers and the key is accepted, and lists its models (Gemini: gemini-flash-latest, …).
-        j.MapPost("/test", async (JarvisSettingsStore settings, CancellationToken ct) =>
+        j.MapPost("/test", async (JarvisSettingsStore settings, CancellationToken ct) => Results.Ok(await ListModels(settings.Llm(), ct)));
+
+        // Models of the main endpoint, or of the backup ("?endpoint=backup", FreeLLMAPI/OpenAI): for the pickers in the app.
+        j.MapGet("/models", async (string? endpoint, JarvisSettingsStore settings, CancellationToken ct) =>
         {
             var s = settings.Llm();
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-            using var req = new HttpRequestMessage(HttpMethod.Get, s.BaseUrl.TrimEnd('/') + "/models");
-            if (s.ApiKey is not null) req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", s.ApiKey);
-            try
+            if (endpoint == "backup")
             {
-                using var res = await http.SendAsync(req, ct);
-                var body = await res.Content.ReadAsStringAsync(ct);
-                if (!res.IsSuccessStatusCode) return Results.Ok(new { ok = false, error = $"HTTP {(int)res.StatusCode}: {(body.Length > 200 ? body[..200] : body)}" });
-                // Gemini lists ids as "models/gemini-…": the chat endpoint takes them without the prefix.
-                var ids = (JsonNode.Parse(body)?["data"] as JsonArray)?.Select(m => m?["id"]?.ToString()).Where(x => x is not null)
-                    .Select(x => x!.StartsWith("models/", StringComparison.Ordinal) ? x[7..] : x)
-                    .Where(x => !s.IsGemini || (x.StartsWith("gemini", StringComparison.Ordinal) && !x.Contains("embedding") && !x.Contains("image") && !x.Contains("tts")))
-                    .Take(50).ToList() ?? new();
-                return Results.Ok(new { ok = true, models = ids });
+                if (s.Backup is null) return Results.Ok(new { ok = false, error = "Riserva non configurata (manca la chiave)", models = Array.Empty<string>() });
+                s = s.Backup;
             }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
-            {
-                return Results.Ok(new { ok = false, error = $"{s.BaseUrl} unreachable: {e.Message}" });
-            }
+            return Results.Ok(await ListModels(s, ct));
         });
-
 
         // Diagnostics: real measurements of the pipeline and the agent process.
         j.MapGet("/diagnostics", (JarvisDiagnostics diagnostics, ProcessMetrics process, JarvisSettingsStore settings, HardwareHub hub, OpenAiCompatibleClient llm) =>

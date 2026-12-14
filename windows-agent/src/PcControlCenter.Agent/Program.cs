@@ -93,18 +93,8 @@ builder.Services.AddSingleton(sp =>
         FastModel = () => string.IsNullOrWhiteSpace(jarvisSettings.Options.FastModel) ? null : jarvisSettings.Options.FastModel.Trim(),
         Notes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.NotesFolder, localDir: jarvisSettings.MemoryCacheFolder),
         LearnFromChats = () => jarvisSettings.Options.LearnFromChats,
-        // The model by request (Gemini): light and without hidden reasoning for small talk, more reasoning for hard ones.
-        TierModel = tier =>
-        {
-            var o = jarvisSettings.Options;
-            if (!o.QuickChat || !jarvisSettings.Llm().IsGemini) return null;
-            return tier switch
-            {
-                PcControlCenter.Core.Jarvis.AiTier.Quick when !string.IsNullOrWhiteSpace(o.QuickModel) => (o.QuickModel.Trim(), "none"),
-                PcControlCenter.Core.Jarvis.AiTier.Deep => (string.IsNullOrWhiteSpace(o.DeepModel) ? o.Model : o.DeepModel.Trim(), string.IsNullOrWhiteSpace(o.DeepEffort) ? "medium" : o.DeepEffort),
-                _ => null,
-            };
-        },
+        // The model by request: light and without hidden reasoning for small talk, more reasoning for hard ones.
+        TierModel = tier => PcControlCenter.Agent.Services.JarvisSettingsStore.TierModel(jarvisSettings.Options, jarvisSettings.Llm().IsGemini, tier),
     };
 });
 builder.Services.AddSingleton<HardwareHub>();
@@ -157,6 +147,13 @@ void ShowCode(string code) => app.Logger.LogWarning(
     PairingUri.Build(PairingUri.LocalAddress(), options.Port, code, fingerprint));
 devices.PairingCodeChanged += ShowCode;
 ShowCode(devices.CurrentPairingCode());
+
+// Reach the memory folder at start: the area subfolders appear at once, so the user can see it is the right folder.
+app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(() =>
+{
+    try { app.Services.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisAssistant>().Notes?.All(); }
+    catch (Exception) { /* the folder may not be reachable yet: it is tried again at the first request */ }
+}));
 
 app.Run();
 
