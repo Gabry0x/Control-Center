@@ -137,7 +137,7 @@ public class OpenAiBackupTests
             return Json(HttpStatusCode.OK, Ok.Replace("MODEL", "llama-3.3-70b"));
         }));
         Assert.Equal("ok", (await client.CompleteAsync(History(), new JsonArray(), default)).Content);
-        Assert.Equal("http://127.0.0.1:3001/v1/chat/completions", url);
+        Assert.Equal("http://127.0.0.1:31415/v1/chat/completions", url);
         Assert.Equal("Bearer freellmapi-user-test", auth);
         Assert.Equal("auto", body!["model"]!.GetValue<string>());
         Assert.Null(body["reasoning_effort"]);

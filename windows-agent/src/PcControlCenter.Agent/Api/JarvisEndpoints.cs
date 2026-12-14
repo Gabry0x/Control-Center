@@ -82,7 +82,7 @@ public static class JarvisEndpoints
                 FreeLlmApiModel = req.FreeLlmApiModel?.Trim() is { Length: > 0 } fmm ? fmm[..Math.Min(fmm.Length, 120)] : o.FreeLlmApiModel,
             };
             if (!Uri.TryCreate(next.FreeLlmApiUrl, UriKind.Absolute, out var freeUrl) || freeUrl.Scheme is not ("http" or "https"))
-                return Results.BadRequest(new { error = "freeLlmApiUrl must be an http(s) URL, e.g. http://127.0.0.1:3001/v1" });
+                return Results.BadRequest(new { error = "freeLlmApiUrl must be an http(s) URL, e.g. http://127.0.0.1:31415/v1" });
             if (!Uri.TryCreate(next.BaseUrl, UriKind.Absolute, out var url) || url.Scheme is not ("http" or "https"))
                 return Results.BadRequest(new { error = "baseUrl must be an http(s) URL, e.g. http://localhost:1234/v1" });
             if (next.ReasoningEffort is not ("" or "none" or "minimal" or "low" or "medium" or "high"))

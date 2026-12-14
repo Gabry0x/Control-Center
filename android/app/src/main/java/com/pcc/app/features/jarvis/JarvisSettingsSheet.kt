@@ -236,7 +236,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
     }
 }
 
-private const val FREE_LLM_API_URL = "http://127.0.0.1:3001/v1"
+private const val FREE_LLM_API_URL = "http://127.0.0.1:31415/v1"
 private const val FREE_LLM_API_PAGE = "https://github.com/tashfeenahmed/freellmapi"
 
 /** What FreeLLMAPI is and how to get it running on the PC (it's a separate program, not part of the agent). */
@@ -245,7 +245,7 @@ private fun FreeLlmApiHelp(onOpen: () -> Unit) {
     Text("FreeLLMAPI è un programma gratuito (open source, MIT) da installare sul PC: riunisce i livelli gratuiti di molti servizi AI " +
         "(Groq, Cerebras, Mistral, OpenRouter…) con le TUE chiavi e li offre come un unico indirizzo. Installalo (Microsoft Store o GitHub), " +
         "aggiungi le tue chiavi dalla sua dashboard (icona nella barra delle applicazioni → Open Dashboard) e copia qui la chiave unificata (Copy Key). " +
-        "Indirizzo di solito http://127.0.0.1:3001/v1: usa 127.0.0.1, non localhost.",
+        "L'app desktop risponde su 127.0.0.1:31415 (con Docker invece sulla porta 3001).",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     TextButton(onClick = onOpen) { Text("Apri FreeLLMAPI su GitHub") }
 }
