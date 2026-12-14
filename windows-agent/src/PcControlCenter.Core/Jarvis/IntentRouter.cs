@@ -10,7 +10,7 @@ public enum IntentKind
     WebSearch, BrowserSearch, OpenSite, OfficialSite,
     SendMessage, OpenMessaging,
     SetVolume, ChangeVolume, Mute, Unmute, MediaPause, MediaToggle, MediaNext, MediaPrevious,
-    Time, Date, Thanks, Greeting, Ack,
+    Time, Date, Thanks, Greeting, Ack, HowAreYou, Presence,
 }
 
 /// <summary>One tool call of a plan. <see cref="Fallback"/> runs only when this step fails (e.g. app not installed → web site).</summary>
@@ -65,7 +65,8 @@ public static partial class IntentRouter
     public static IntentPlan? Route(string text)
     {
         var t = Clean(text);
-        if (t.Length == 0) return null;
+        // Only the name ("Aurora", "ehi Aurora"): she answers at once, no AI.
+        if (t.Length == 0) return Regex.IsMatch(Norm(text), @"\b(?:aurora|jarvis)\b") ? new(IntentKind.Presence, [], S()) : null;
 
         var plan = SmallTalk(t) ?? Messaging(t) ?? Volume(t) ?? Media(t) ?? TimeAndDate(t);
         if (plan is not null) return plan;
@@ -128,6 +129,8 @@ public static partial class IntentRouter
         if (Regex.IsMatch(n, @"^(?:ok |va bene |perfetto |ottimo )?(?:grazie(?: mille| tante| davvero)?|ti ringrazio|thanks|thank you)$")) return new(IntentKind.Thanks, [], S());
         if (Regex.IsMatch(n, @"^(?:ciao|buongiorno|buonasera|buon pomeriggio|salve|hey|ehi)$")) return new(IntentKind.Greeting, [], S());
         if (Regex.IsMatch(n, @"^(?:ok|okay|va bene|perfetto|ottimo|d accordo|bene|capito|benissimo)$")) return new(IntentKind.Ack, [], S());
+        if (Regex.IsMatch(n, @"^(?:(?:ciao|ehi|hey|buongiorno|buonasera|salve) )?(?:come (?:stai|va|te la passi|butta)|tutto (?:bene|ok|a posto)|stai bene)$")) return new(IntentKind.HowAreYou, [], S());
+        if (Regex.IsMatch(n, @"^(?:(?:ciao|ehi|hey) )?(?:ci sei|sei li|sei qui|sei sveglia|mi senti|svegliati|sveglia|sei accesa|mi ascolti)$")) return new(IntentKind.Presence, [], S());
         return null;
     }
 

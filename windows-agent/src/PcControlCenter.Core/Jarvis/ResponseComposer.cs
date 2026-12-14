@@ -5,7 +5,7 @@ namespace PcControlCenter.Core.Jarvis;
 /// <summary>Situations for which JARVIS speaks a short, locally generated line (no AI call).</summary>
 public enum Situation
 {
-    Wake, FollowUp, StillThere, Standby, Ack, Thanks, Greeting, Goodbye,
+    Wake, FollowUp, StillThere, Standby, Ack, Thanks, Greeting, Goodbye, HowAreYou,
     AppOpened, AppFocused, AppAlreadyOpen, AppClosed, AppNotFound, AppNotVerified,
     SearchStarted, SearchResults, TopResult, SearchNoResults, SiteOpened,
     VolumeSet, VolumeChanged, Muted, Unmuted, MediaPaused, MediaNext, MediaPrevious, MediaToggled,
@@ -276,6 +276,8 @@ internal static class Banks
         [Situation.Ack] = new Bank([P("Va bene"), P("Ricevuto"), P("D'accordo"), P("Perfetto"), P("Intesi"), P("Bene"), P("Capito")], [], []),
         [Situation.Thanks] = new Bank([P("Figurati"), P("Di niente"), P("Quando vuoi"), P("Con piacere"), P("Nessun problema"), P("È un piacere"), P("Per così poco"), P("Dovere", "formal"), P("Si figuri", "formal")], [], []),
         [Situation.Greeting] = new Bank([P("Ciao. Dimmi pure"), P("Ciao, eccomi"), P("Buongiorno", "morning"), P("Buonasera", "evening"), P("Salve. Cosa ti serve?"), P("Ehi, ciao. Che si fa?", "casual")], [], []),
+        [Situation.HowAreYou] = new Bank([P("Bene, grazie. Tu come stai?"), P("Tutto a posto, sono pronta. Cosa facciamo?"), P("Benissimo, il PC è tranquillo. E tu?"),
+            P("Bene, grazie. Dimmi pure"), P("Sempre accesa e di buon umore. Che si fa?", "casual"), P("Tutto bene. Come posso aiutarti?")], [], []),
         [Situation.Goodbye] = new Bank([P("A dopo"), P("Alla prossima"), P("Ci sentiamo"), P("Buona serata", "evening"), P("Buona giornata", "morning"), P("Buona notte", "night"), P("Quando vuoi, sono qui")], [], []),
 
         [Situation.AppOpened] = new Bank(

@@ -182,7 +182,8 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
 
     suspend fun jarvisState(): JsonElement = jarvis("GET", "/state")
     /** A typed or dictated request. Long timeout: the AI may chain several tools. */
-    suspend fun jarvisAsk(text: String): JsonElement = jarvis("POST", "/ask", buildJsonObject { put("text", text) }, timeoutMs = 240_000)
+    suspend fun jarvisAsk(text: String, rid: String? = null): JsonElement =
+        jarvis("POST", "/ask", buildJsonObject { put("text", text); if (rid != null) put("rid", rid) }, timeoutMs = 240_000)
     suspend fun jarvisStop(): JsonElement = jarvis("POST", "/stop")
     suspend fun jarvisClear(): JsonElement = jarvis("POST", "/clear")
     suspend fun jarvisClearMemory(): JsonElement = jarvis("DELETE", "/memory")

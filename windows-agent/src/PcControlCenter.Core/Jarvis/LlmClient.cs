@@ -147,6 +147,8 @@ internal sealed class RateLimited(string message, TimeSpan retryAfter, bool exha
 }
 
 internal sealed class ModelUnavailable(string message) : LlmException(message);
+/// <summary>The model refused the reasoning_effort sent: the request is repeated without it.</summary>
+internal sealed class EffortRejected(string message) : LlmException(message, retryable: true);
 
 /// <summary>The endpoint could not be reached at all (no connection, DNS): the backup can take over.</summary>
 internal sealed class EndpointUnreachable(string message) : LlmException(message);
@@ -172,13 +174,36 @@ public interface ILlmClient
 public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessageHandler? handler = null) : ILlmClient, ILlmStreamingClient, ILlmModelScope
 {
     private static readonly AsyncLocal<string?> ModelOverride = new();
+    private static readonly AsyncLocal<string?> EffortOverride = new();
+    /// <summary>"model|effort" pairs the endpoint refused: that effort is no longer sent to that model.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _effortRejected = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Uses <paramref name="model"/> (then the usual fallbacks) for the requests of the current async flow.</summary>
-    public IDisposable Use(string model)
+    public IDisposable Use(string model) => Use(model, null);
+
+    /// <summary>
+    /// Same, with <paramref name="effort"/> as reasoning_effort for that model (e.g. "none" for small talk: no hidden
+    /// reasoning before the first word). A model that refuses the value gets its default from then on.
+    /// </summary>
+    public IDisposable Use(string model, string? effort)
     {
-        var previous = ModelOverride.Value;
+        var (previousModel, previousEffort) = (ModelOverride.Value, EffortOverride.Value);
         ModelOverride.Value = model;
-        return new Restore(() => ModelOverride.Value = previous);
+        EffortOverride.Value = effort;
+        return new Restore(() => { ModelOverride.Value = previousModel; EffortOverride.Value = previousEffort; });
+    }
+
+    private string? Effort(LlmSettings s, string model)
+    {
+        string? Ok(string? e) => string.IsNullOrWhiteSpace(e) || _effortRejected.ContainsKey(model + "|" + e.Trim().ToLowerInvariant()) ? null : e.Trim().ToLowerInvariant();
+        var wanted = s.AllowModelOverride && EffortOverride.Value is { Length: > 0 } o && string.Equals(model, ModelOverride.Value, StringComparison.OrdinalIgnoreCase) ? o : null;
+        return Ok(wanted) ?? Ok(s.ReasoningEffort);
+    }
+
+    private LlmException Rejected(LlmException e, LlmSettings s, string model)
+    {
+        if (e is EffortRejected && Effort(s, model) is { } sent) _effortRejected[model + "|" + sent] = true;
+        return e;
     }
 
     private sealed class Restore(Action undo) : IDisposable { public void Dispose() => undo(); }
@@ -288,7 +313,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                 catch (LlmException e) when (e.Retryable)
                 {
                     last = e;
-                    if (attempt == 0) await Task.Delay(e is RateLimited r ? r.RetryAfter : TimeSpan.FromMilliseconds(600), ct);
+                    if (attempt == 0 && e is not EffortRejected) await Task.Delay(e is RateLimited r ? r.RetryAfter : TimeSpan.FromMilliseconds(600), ct);
                 }
                 catch (ModelUnavailable e) { last = e; break; } // next model
             }
@@ -299,7 +324,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     private static List<string> Models(LlmSettings s) =>
         new[] { (s.AllowModelOverride ? ModelOverride.Value : null) ?? s.Model, s.Model }.Concat(s.FallbackModels).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct().ToList();
 
-    private static JsonObject Body(LlmSettings s, string model, IReadOnlyList<JsonObject> messages, JsonArray tools, bool stream)
+    private JsonObject Body(LlmSettings s, string model, IReadOnlyList<JsonObject> messages, JsonArray tools, bool stream)
     {
         var body = new JsonObject
         {
@@ -310,7 +335,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         if (s.Temperature is { } temperature) body["temperature"] = temperature;
         var offered = s.IsGemini ? GeminiTools.Sanitize(tools) : tools.DeepClone().AsArray();
         if (offered.Count > 0) { body["tools"] = offered; body["tool_choice"] = "auto"; }
-        if (!string.IsNullOrWhiteSpace(s.ReasoningEffort)) body["reasoning_effort"] = s.ReasoningEffort.Trim().ToLowerInvariant();
+        if (Effort(s, model) is { } effort) body["reasoning_effort"] = effort;
         return body;
     }
 
@@ -367,7 +392,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             string text;
             try { text = await res.Content.ReadAsStringAsync(timeout.Token); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimedOut($"The AI did not answer within {s.Timeout.TotalSeconds:0} s"); }
-            if (!res.IsSuccessStatusCode) throw Failure(res, text, model);
+            if (!res.IsSuccessStatusCode) throw Rejected(Failure(res, text, model), s, model);
             return Parse(text, model, res.Headers.TryGetValues("X-Routed-Via", out var via) ? via.FirstOrDefault() : null);
         }
     }
@@ -383,6 +408,9 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             HttpStatusCode.BadRequest when System.Text.RegularExpressions.Regex.IsMatch(detail, @"api[ _-]?key", System.Text.RegularExpressions.RegexOptions.IgnoreCase) =>
                 new LlmException($"The AI endpoint refused the API key: {detail}", userMessage: KeyRejectedMessage),
             HttpStatusCode.TooManyRequests => RateLimit(res, model, detail),
+            // A reasoning_effort the model does not support ("minimal"/"none" on some Gemini versions): retried without it.
+            HttpStatusCode.BadRequest when System.Text.RegularExpressions.Regex.IsMatch(detail, @"reasoning|thinking", System.Text.RegularExpressions.RegexOptions.IgnoreCase) =>
+                new EffortRejected($"{model} refused the reasoning effort: {detail}"),
             HttpStatusCode.NotFound or HttpStatusCode.BadRequest when detail.Contains("model", StringComparison.OrdinalIgnoreCase) =>
                 new ModelUnavailable($"Model '{model}' is not available: {detail}"),
             // Some routers answer 5xx (not 429) when no route has a usable key: same handling, no pointless retries.
@@ -515,7 +543,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                 last = failure;
                 if (failure is TimedOut && s.Backup is not null) throw failure; // the backup answers sooner
                 if (failure is ModelUnavailable or RateLimited { Exhausted: true } or TimedOut) break;
-                if (attempt == 0) await Task.Delay(failure is RateLimited r ? r.RetryAfter : TimeSpan.FromMilliseconds(600), ct);
+                if (attempt == 0 && failure is not EffortRejected) await Task.Delay(failure is RateLimited r ? r.RetryAfter : TimeSpan.FromMilliseconds(600), ct);
             }
         }
         throw last ?? new LlmException("No model configured");
@@ -543,7 +571,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
 
         using (res)
         {
-            if (!res.IsSuccessStatusCode) throw Failure(res, await res.Content.ReadAsStringAsync(ct), model);
+            if (!res.IsSuccessStatusCode) throw Rejected(Failure(res, await res.Content.ReadAsStringAsync(ct), model), s, model);
 
             var routedVia = res.Headers.TryGetValues("X-Routed-Via", out var via) ? via.FirstOrDefault() : null;
             await using var stream = await res.Content.ReadAsStreamAsync(ct);

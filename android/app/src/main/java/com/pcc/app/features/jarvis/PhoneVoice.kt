@@ -66,6 +66,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
     /** Reads [text] aloud when replies are spoken; [onDone] runs once it's finished (right away when nothing is read). */
     fun speak(text: String, onDone: () -> Unit = {}) {
         if (text.isBlank()) { onDone(); return }
+        endStreamState()
         val n = ++next
         if (!_speakReplies.value) { _speech.value = AuroraSpeech(n, text).complete(); onDone(); return }
         val id = "aurora-$n"
@@ -77,10 +78,70 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         if (ready) say(engine, text, id) else pending = id to text
     }
 
-    private fun say(engine: TextToSpeech, text: String, id: String) {
+    private fun say(engine: TextToSpeech, text: String, id: String, mode: Int = TextToSpeech.QUEUE_FLUSH) {
         val params = Bundle()
         if (session != AudioManager.ERROR) params.putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, session)
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
+        engine.speak(text, mode, params, id)
+    }
+
+    // ------------------------------------------------------------------ streamed answers
+
+    /** Speech id of the answer arriving sentence by sentence, -1 = none. */
+    private var stream = -1
+    private var streamParts = 0
+    private var streamEnded = false
+    private var streamDone: (() -> Unit)? = null
+    /** Where each sentence starts in the whole answer, for the word highlight. */
+    private val offsets = mutableMapOf<String, Int>()
+    /** Sentences that arrived before the engine was ready. */
+    private val queued = mutableListOf<Pair<String, String>>()
+    /** When the voice last started (for the timings in the diagnostics log). */
+    var lastStartedAt = 0L
+        private set
+
+    /**
+     * Starts an answer that arrives sentence by sentence while the PC is still writing it: each [streamSentence] is
+     * read as soon as it comes, so the voice starts with the first sentence. [endStream] gives the callback for the end.
+     */
+    fun beginStream() {
+        stop()
+        stream = ++next
+        streamParts = 0
+        _speech.value = AuroraSpeech(stream, "")
+    }
+
+    fun streamSentence(text: String) {
+        val sentence = text.trim()
+        if (stream < 0 || sentence.isEmpty()) return
+        val s = _speech.value?.takeIf { it.id == stream } ?: AuroraSpeech(stream, "")
+        val offset = if (s.text.isEmpty()) 0 else s.text.length + 1
+        _speech.value = s.copy(text = if (s.text.isEmpty()) sentence else s.text + " " + sentence, finished = false)
+        if (!_speakReplies.value) { _speech.value = _speech.value?.revealAll(); return }
+        val id = "aurora-$stream-${streamParts++}"
+        offsets[id] = offset
+        callbacks[id] = {}
+        _speaking.value = true
+        val engine = tts ?: TextToSpeech(app, this).also { tts = it }
+        if (ready) say(engine, sentence, id, TextToSpeech.QUEUE_ADD) else queued.add(id to sentence)
+    }
+
+    /** No more sentences: [onDone] runs when the last one has been read (at once if all were read already). */
+    fun endStream(onDone: () -> Unit) {
+        if (stream < 0) { onDone(); return }
+        streamEnded = true
+        streamDone = onDone
+        if (callbacks.keys.none { it.startsWith("aurora-$stream-") }) finishStream(run = true)
+    }
+
+    private fun finishStream(run: Boolean) {
+        val done = streamDone
+        _speech.value?.takeIf { it.id == stream }?.let { _speech.value = if (run) it.complete() else it.stopped() }
+        endStreamState()
+        if (run) done?.invoke()
+    }
+
+    private fun endStreamState() {
+        stream = -1; streamParts = 0; streamEnded = false; streamDone = null; offsets.clear(); queued.clear()
     }
 
     override fun onInit(status: Int) {
@@ -96,12 +157,16 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
             override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) { main.post { word(utteranceId, start, end) } }
         })
         pending?.let { (id, text) -> pending = null; say(engine, text, id) }
+        queued.forEach { (id, text) -> say(engine, text, id, TextToSpeech.QUEUE_ADD) }
+        queued.clear()
     }
 
-    private fun current(id: String?): AuroraSpeech? = _speech.value?.takeIf { id == "aurora-${it.id}" }
+    private fun current(id: String?): AuroraSpeech? =
+        _speech.value?.takeIf { id == "aurora-${it.id}" || (id != null && id.startsWith("aurora-${it.id}-")) }
 
     private fun started(id: String?) {
         val s = current(id) ?: return
+        lastStartedAt = System.currentTimeMillis()
         startMeter()
         // No word progress from this engine within a moment: show the whole answer while it's read.
         main.postDelayed({ current(id)?.takeIf { it.revealed == 0 && !it.finished }?.let { _speech.value = it.revealAll() } }, 1200)
@@ -110,12 +175,21 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
 
     private fun word(id: String?, start: Int, end: Int) {
         val s = current(id) ?: return
-        _speech.value = s.at(start, end)
+        val offset = offsets[id] ?: 0
+        _speech.value = s.at(start + offset, end + offset)
         if (!measuredLevel) pulse() // no real level available: each word gives a beat
     }
 
     /** [id] null means every pending utterance (the engine failed to start). */
     private fun finished(id: String?, run: Boolean) {
+        if (stream >= 0 && (id == null || id.startsWith("aurora-$stream-"))) {
+            // One sentence of a streamed answer: the answer ends with the last sentence after endStream.
+            if (id == null) callbacks.clear() else { callbacks.remove(id); offsets.remove(id) }
+            val left = callbacks.keys.any { it.startsWith("aurora-$stream-") }
+            if (id == null || (!left && streamEnded)) finishStream(run = run || id == null)
+            if (callbacks.isEmpty()) { _speaking.value = false; stopMeter() }
+            return
+        }
         val cb = if (id == null) callbacks.values.firstOrNull().also { callbacks.clear() } else callbacks.remove(id)
         _speech.value?.let { s -> if (id == null || id == "aurora-${s.id}") _speech.value = if (run) s.complete() else s.stopped() }
         // The callback goes first: it may start listening for a reply before "speaking" turns off and the wake
@@ -127,6 +201,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
     fun stop() {
         pending = null; callbacks.clear(); _speaking.value = false; tts?.stop(); stopMeter()
         _speech.value?.let { if (!it.finished) _speech.value = it.stopped() }
+        endStreamState()
     }
 
     fun shutdown() { stop(); tts?.shutdown(); tts = null; ready = false }

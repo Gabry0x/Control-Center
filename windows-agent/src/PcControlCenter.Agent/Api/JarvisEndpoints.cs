@@ -5,7 +5,8 @@ using PcControlCenter.Core.Jarvis;
 
 namespace PcControlCenter.Agent.Api;
 
-public sealed record JarvisAskRequest(string Text);
+/// <param name="Rid">Phone's id for this request: the answer's sentences arrive as "speak" events with it while it is written.</param>
+public sealed record JarvisAskRequest(string Text, string? Rid = null);
 public sealed record JarvisConfirmRequest(bool Approve);
 public sealed record JarvisEvalRequest(List<string>? Models);
 public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, string? Model, List<string>? FallbackModels, int? TimeoutSeconds, string? ApiKey, bool ClearApiKey = false,
@@ -13,7 +14,7 @@ public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, strin
     string? FastModel = null, bool? LocalIntents = null, bool? SmartToolSelection = null, bool? DisableThinking = null,
     bool? OpenAiBackup = null, string? OpenAiModel = null, string? OpenAiKey = null, bool ClearOpenAiKey = false,
     string? BackupProvider = null, string? FreeLlmApiUrl = null, string? FreeLlmApiModel = null, string? FreeLlmApiKey = null, bool ClearFreeLlmApiKey = false,
-    string? NotesFolder = null, bool? LearnFromChats = null);
+    string? NotesFolder = null, bool? LearnFromChats = null, bool? QuickChat = null, string? QuickModel = null, string? DeepModel = null, string? DeepEffort = null);
 
 /// <summary>
 /// /api/v1/jarvis — the phone talks to JARVIS (text; speech is recognized and spoken on the phone, so the agent loads
@@ -42,12 +43,35 @@ public static class JarvisEndpoints
             } : null,
         }));
 
-        j.MapPost("/ask", async (JarvisAskRequest req, JarvisAssistant jarvis, JarvisSettingsStore settings, CancellationToken ct) =>
+        j.MapPost("/ask", async (JarvisAskRequest req, JarvisAssistant jarvis, JarvisSettingsStore settings, OpenAiCompatibleClient llm, CancellationToken ct) =>
         {
             if (!settings.Options.Enabled) return Results.Json(new { error = "Aurora is disabled on this PC" }, statusCode: 409);
             if (string.IsNullOrWhiteSpace(req.Text) || req.Text.Length > 2000) return Results.BadRequest(new { error = "text is required (max 2000 characters)" });
-            var answer = await jarvis.AskAsync(req.Text, ct);
-            return Results.Ok(new { answer, state = jarvis.State.ToString().ToLowerInvariant() });
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            double? firstText = null;
+            var text = new System.Text.StringBuilder();
+            var chunker = new SpeechChunker();
+            var rid = req.Rid is { Length: > 0 and <= 64 } r ? r : null;
+            var spoken = 0;
+            await foreach (var chunk in jarvis.AskStreamAsync(req.Text, ct))
+            {
+                if (chunk.Trim().Length > 0) firstText ??= sw.Elapsed.TotalMilliseconds;
+                text.Append(chunk);
+                if (rid is not null) foreach (var sentence in chunker.Push(chunk)) jarvis.PublishSpeech(rid, spoken++, sentence);
+            }
+            if (rid is not null) foreach (var rest in chunker.Flush()) jarvis.PublishSpeech(rid, spoken++, rest);
+            return Results.Ok(new
+            {
+                answer = text.ToString().Trim(), state = jarvis.State.ToString().ToLowerInvariant(),
+                spoken,
+                // Where the time went, as measured on the PC (the phone adds listening and its voice).
+                timing = new
+                {
+                    totalMs = Math.Round(sw.Elapsed.TotalMilliseconds), firstTextMs = firstText is { } f ? Math.Round(f) : (double?)null,
+                    local = jarvis.LastTurnLocal, tier = jarvis.LastTurnLocal ? null : jarvis.LastTier?.ToString().ToLowerInvariant(),
+                    model = jarvis.LastTurnLocal ? null : llm.LastModel,
+                },
+            });
         });
 
         j.MapPost("/stop", (JarvisAssistant jarvis) => { jarvis.Stop(); return Results.Ok(new { stopped = true }); });
@@ -96,6 +120,10 @@ public static class JarvisEndpoints
                 FreeLlmApiModel = req.FreeLlmApiModel?.Trim() is { Length: > 0 } fmm ? fmm[..Math.Min(fmm.Length, 120)] : o.FreeLlmApiModel,
                 NotesFolder = req.NotesFolder is { } nf ? nf.Trim().Trim('"') : o.NotesFolder,
                 LearnFromChats = req.LearnFromChats ?? o.LearnFromChats,
+                QuickChat = req.QuickChat ?? o.QuickChat,
+                QuickModel = req.QuickModel?.Trim() is { Length: > 0 } qm ? qm[..Math.Min(qm.Length, 120)] : o.QuickModel,
+                DeepModel = req.DeepModel is { } dm ? dm.Trim()[..Math.Min(dm.Trim().Length, 120)] : o.DeepModel,
+                DeepEffort = req.DeepEffort?.Trim().ToLowerInvariant() is "low" or "medium" or "high" ? req.DeepEffort.Trim().ToLowerInvariant() : o.DeepEffort,
             };
             if (next.NotesFolder.Length > 0)
             {

@@ -4,6 +4,23 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.9.2] - 2026-12-14
+### Changed
+- Aurora sceglie il modello in base alla richiesta (Gemini), senza chiamate in più: le decide il PC con regole locali.
+  - **veloce**: chiacchiere brevi e "rispondi veloce / in breve" vanno a `gemini-flash-lite-latest` senza ragionamento
+    nascosto (circa un secondo invece di alcuni);
+  - **normale**: richieste e comandi vanno al modello solito (ragionamento basso);
+  - **approfondito**: codice, calcoli, circuiti, analisi, confronti, testi lunghi e "pensa bene / ragionaci / approfondisci"
+    vanno al modello solito con più ragionamento (`deepEffort`, predefinito medium) o a un modello a scelta (`deepModel`).
+  Se un modello rifiuta il livello di ragionamento, Aurora ripete subito la richiesta senza e se lo ricorda. Si spegne con
+  `quickChat: false`.
+- Saluti e chiacchiere ("come stai?", "ci sei?", "ehi Aurora", "Aurora, svegliati") hanno risposta immediata dal PC.
+- La voce parte dalla prima frase: il PC manda ogni frase al telefono appena è scritta (evento `speak`) invece di
+  aspettare la risposta intera.
+- Il riconoscimento vocale chiude la richiesta dopo una pausa più breve, sui telefoni che lo permettono.
+- Tempi misurati: `/jarvis/ask` restituisce `timing` (tempo sul PC, prima frase, risposta locale o livello e modello) e
+  l'app scrive in Diagnostica una riga per richiesta (riconoscimento, PC, voce).
+
 ## [2.9.1] - 2026-12-14
 ### Changed
 - Profilo lungo diviso per sezioni (righe `**Nome:** …` o titoli `## …`): a ogni richiesta che riguarda l'utente vanno

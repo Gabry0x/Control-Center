@@ -16,6 +16,9 @@ public enum JarvisState { Standby, Listening, Thinking, Executing, Speaking, Int
 /// <summary>Something the UI (phone, voice loop) should know: state change, user/assistant line, action, confirmation, error.</summary>
 public sealed record JarvisEvent(string Type, JsonObject Data);
 
+/// <summary>How much a request needs: small talk, a normal request, or one that needs real reasoning.</summary>
+public enum AiTier { Quick, Normal, Deep }
+
 /// <summary>Asks the user to approve a risky action (by voice or on the phone). False on refusal or timeout.</summary>
 public interface IConfirmationBroker
 {
@@ -106,8 +109,54 @@ public sealed class JarvisAssistant
     private ITimer? _learnTimer;
     /// <summary>Model used for short requests that need the AI (e.g. "auto:fast"); null = always the configured model.</summary>
     public Func<string?>? FastModel { get; set; }
+    /// <summary>
+    /// Model and reasoning effort for each kind of request (see <see cref="ChooseTier"/>): a light model with no hidden
+    /// reasoning for small talk, the usual one for normal requests, more reasoning for hard ones. Null = the usual model.
+    /// </summary>
+    public Func<AiTier, (string Model, string? Effort)?>? TierModel { get; set; }
+    /// <summary>Kind of the last request that went to the AI (diagnostics).</summary>
+    public AiTier? LastTier { get; private set; }
+
+    /// <summary>
+    /// How much the request needs, decided on the PC at no cost (no extra AI call). The user can force it by voice:
+    /// "pensa bene / ragionaci / con calma / approfondisci" = Deep, "rispondi veloce / in breve / al volo" = Quick.
+    /// </summary>
+    public static AiTier ChooseTier(string text, bool topicTools)
+    {
+        var n = IntentRouter.Norm(text);
+        if (Regex.IsMatch(n, @"\b(?:pensa(?:ci)? bene|ragiona(?:ci)?|con calma|approfondisci|in dettaglio|nel dettaglio|ragionamento|step by step|passo passo)\b")) return AiTier.Deep;
+        if (Regex.IsMatch(n, @"\b(?:rispondi (?:veloce|in fretta|subito)|in breve|al volo|velocemente|veloce veloce)\b")) return AiTier.Quick;
+        if (Regex.IsMatch(n, @"\b(?:codice|script|programma (?:in|che)|funzione|algoritm\w*|debug\w*|bug|errore (?:nel|di) (?:codice|compilazione)|compila\w*|" +
+                             @"calcol\w*|equazion\w*|derivat\w*|integral\w*|dimostr\w*|matematic\w*|fisica|circuit\w*|analizz\w*|confront\w*|" +
+                             @"pro e contro|strategi\w*|pianific\w*|progett\w* (?:un|una)|ottimizz\w*|perche (?:non )?funziona|spiega\w* (?:bene|nel)|tesi|riassum\w*)\b")
+            || text.Length > 280) return AiTier.Deep;
+        if (!topicTools && IsSmallTalk(text)) return AiTier.Quick;
+        return AiTier.Normal;
+    }
+
+    /// <summary>
+    /// Plain conversation, no action and no lookup: short, and none of the words that call a tool, internet, the
+    /// memory or a long explanation. Those keep the main model, which uses tools more reliably.
+    /// </summary>
+    public static bool IsSmallTalk(string text) => text.Length <= 90
+        && !Regex.IsMatch(IntentRouter.Norm(text), @"^(?:chi|cos[ae]|che cos[ae]|quando|dove|qual\w*|quant\w*|in che|come mai|perche)\b") // factual questions
+        && !Regex.IsMatch(IntentRouter.Norm(text),
+        @"\b(?:apri\w*|chiud\w*|avvi\w*|lanci\w*|mett\w*|suon\w*|alz\w*|abbass\w*|cerc\w*|trov\w*|mand\w*|scriv\w*|spegn\w*|accend\w*|riavvi\w*|" +
+        @"impost\w*|crea|salva|ricord\w*|dimentic\w*|cancell\w*|spost\w*|minimizz\w*|massimizz\w*|volume|luc[ei]|whatsapp|spotify|youtube|google|" +
+        @"meteo|notizi\w*|prezz\w*|cost\w*|quanto|chi ha|risultat\w*|partit\w*|internet|web|sito|pc|computer|file|cartell\w*|programm\w*|" +
+        @"spiega\w*|come (?:si fa|funziona|faccio)|perche|calcol\w*|codice|traduc\w*|riassum\w*|scrivimi|elenc\w*|appunt\w*|memoria|progett\w*|" +
+        @"consigl\w*|organizz\w*|esam\w*|studi\w*)\b");
 
     public JarvisState State { get; private set; } = JarvisState.Standby;
+    /// <summary>The last request was answered on the PC, with no AI call.</summary>
+    public bool LastTurnLocal { get; private set; }
+
+    /// <summary>
+    /// One sentence of the answer being written, sent to the phone as soon as it is complete ("speak" event) so the voice
+    /// starts with the first sentence instead of waiting for the whole answer. <paramref name="rid"/> is the phone's request id.
+    /// </summary>
+    public void PublishSpeech(string rid, int seq, string text) =>
+        Emit("speak", new JsonObject { ["rid"] = rid, ["seq"] = seq, ["text"] = text });
     public bool IsBusy => _turn.CurrentCount == 0;
 
     public IReadOnlyList<JarvisLine> Lines { get { lock (_lock) return _lines.ToList(); } }
@@ -234,6 +283,7 @@ public sealed class JarvisAssistant
         }
         finally
         {
+            LastTurnLocal = local;
             Diagnostics.RecordRequestOutcome(success, sw.Elapsed.TotalMilliseconds, local);
             Diagnostics.Stage(local ? "turn_local" : "turn_ai", sw.Elapsed.TotalMilliseconds, success);
             lock (_lock) _current = null;
@@ -252,7 +302,7 @@ public sealed class JarvisAssistant
         PendingMessage? p;
         lock (_lock) { p = _pending; _pending = null; }
         if (p is null || p.Expires < _time.GetUtcNow()) return null;
-        if (IntentRouter.Route(text) is { } other && other.Kind is not (IntentKind.Ack or IntentKind.Thanks or IntentKind.Greeting)) return other; // a new request wins
+        if (IntentRouter.Route(text) is { } other && other.Kind is not (IntentKind.Ack or IntentKind.Thanks or IntentKind.Greeting or IntentKind.HowAreYou or IntentKind.Presence)) return other; // a new request wins
         var clean = IntentRouter.Clean(text);
         if (Regex.IsMatch(IntentRouter.Norm(clean), @"^(?:annulla|lascia stare|niente|nessuno|lascia perdere|no)$")) return new IntentPlan(IntentKind.SendMessage, [], Slots.Of(("cancelled", "1")));
         if (p.Awaiting == "contact")
@@ -293,6 +343,8 @@ public sealed class JarvisAssistant
             case IntentKind.Date: return (Composer.Say(Situation.Date, Slots.Of(("date", now.ToString("dddd d MMMM", it))), tone), true);
             case IntentKind.Thanks: return (Composer.Say(Situation.Thanks, tone: tone), true);
             case IntentKind.Greeting: return (Composer.Say(Situation.Greeting, tone: tone), true);
+            case IntentKind.HowAreYou: return (Composer.Say(Situation.HowAreYou, tone: tone), true);
+            case IntentKind.Presence: return (Composer.Say(Situation.Wake, tone: tone), true);
             case IntentKind.Ack: return (Composer.Say(Situation.Ack, tone: tone), true);
         }
         if (plan.Kind == IntentKind.SendMessage && slots.ContainsKey("cancelled")) return (Composer.Say(Situation.MessageCancelled, tone: tone), true);
@@ -476,8 +528,11 @@ public sealed class JarvisAssistant
 
         var failures = new Dictionary<string, int>(StringComparer.Ordinal);
         var invalid = 0;
-        var fast = userText.Length < 120 && selected.Count <= 30 ? FastModel?.Invoke() : null;
-        using var _ = fast is not null && _llm is ILlmModelScope scoped ? scoped.Use(fast) : null;
+        var tier = ChooseTier(userText, topicTools: selected.Count > ToolSelector.Core.Count);
+        LastTier = tier;
+        var choice = TierModel?.Invoke(tier);
+        var model = choice?.Model ?? (tier != AiTier.Deep && userText.Length < 120 && selected.Count <= 30 ? FastModel?.Invoke() : null);
+        using var _ = model is not null && _llm is ILlmModelScope scoped ? scoped.Use(model, choice?.Effort) : null;
 
         for (var step = 0; step < MaxSteps; step++)
         {
@@ -975,6 +1030,8 @@ public sealed class JarvisAssistant
 public interface ILlmModelScope
 {
     IDisposable Use(string model);
+    /// <summary>The model with a reasoning effort of its own (e.g. "none" for small talk).</summary>
+    IDisposable Use(string model, string? effort) => Use(model);
 }
 
 /// <summary>Preferences the user explicitly asked JARVIS to remember. Persisted as JSON; never conversations or audio.</summary>
