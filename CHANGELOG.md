@@ -3,6 +3,8 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+
+## [2.8.1] - 2026-12-14
 ### Added
 - **JARVIS ora si chiama Aurora** e parla al femminile (app, widget, risposte e prompt del modello).
 - **"Aurora, svegliati"** senza toccare nulla: il telefono aspetta sempre la frase e poi ascolta la richiesta, anche
