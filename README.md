@@ -4,7 +4,7 @@
 
 **Controlla, monitora e automatizza il tuo PC Windows dal telefono o dal tablet Android.**
 
-Dashboard olografica a widget · mixer SteelSeries Sonar · Spotify · casa smart · assistente JARVIS con Gemini ·
+Dashboard olografica a widget · mixer SteelSeries Sonar · Spotify · casa smart · assistente Aurora con Gemini ·
 aggiornamenti automatici · tutto in rete locale, senza cloud obbligatorio.
 
 ![Android 8+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
@@ -28,7 +28,7 @@ aggiornamenti automatici · tutto in rete locale, senza cloud obbligatorio.
   - [Audio: Sonar, mixer ed equalizzatore](#audio-sonar-mixer-ed-equalizzatore)
   - [Spotify, app, sistema e hardware](#spotify-app-sistema-e-hardware)
   - [Casa smart e sincronizzazione account](#casa-smart-e-sincronizzazione-account)
-  - [JARVIS con Gemini](#jarvis-con-gemini)
+  - [Aurora, l'assistente con Gemini](#aurora-lassistente-con-gemini)
   - [Pulsanti, macro, plugin e AI](#pulsanti-macro-plugin-e-ai)
   - [Aggiornamenti automatici](#aggiornamenti-automatici)
 - [Installazione](#installazione)
@@ -48,7 +48,7 @@ PC Control Center è composto da due parti che parlano tra loro **solo in rete l
 | | Cosa fa | Tecnologia |
 |---|---|---|
 | **Agent Windows** | Gira in background sul PC con un'icona nella tray. Esegue le azioni (avviare app, volume, Sonar, Spotify, luci…) e legge sensori e stato. | .NET 8, Minimal API + WebSocket, TLS self-signed |
-| **App Android** | Telefono o tablet diventa un pannello di controllo: dashboard a widget, pulsanti, macro, casa smart, JARVIS. | Kotlin, Jetpack Compose, Material 3 |
+| **App Android** | Telefono o tablet diventa un pannello di controllo: dashboard a widget, pulsanti, macro, casa smart, Aurora. | Kotlin, Jetpack Compose, Material 3 |
 
 Il collegamento si fa una volta sola con un **QR code** mostrato dal PC. Da quel momento l'app parla con l'agent
 via HTTPS con certificato pinnato.
@@ -81,7 +81,7 @@ Widget disponibili:
 | Audio e musica | Spotify, SteelSeries Sonar, Equalizzatore (APO) |
 | Casa | Casa smart (luci e prese), Telecomando (tasti Broadlink IR/RF) |
 | Olografici | Mappa olografica, Orologio |
-| Assistente | JARVIS *(con la PR di JARVIS, vedi sotto)* |
+| Assistente | Aurora (Gemini, voce sul telefono) |
 
 I widget non scorrono al loro interno: se il contenuto non entra, il widget viene impaginato più largo e
 rimpicciolito (fino al 55%) mantenendo le proporzioni. Alcuni widget hanno opzioni, come il grafico *sparkline*
@@ -151,22 +151,24 @@ aggiunge con i nomi che hanno nelle app originali. Le azioni funzionano da pulsa
 
 Si gestisce da **Impostazioni → Casa smart**; nella Home ci sono i widget *Casa smart* e *Telecomando*.
 
-### JARVIS con Gemini
+### Aurora, l'assistente con Gemini
 
-> [!NOTE]
-> JARVIS è nella [PR #11](../../pull/11), non ancora unita a `main`: arriverà con la prossima versione.
+Aurora è l'assistente che esegue le azioni sul PC e ti risponde a voce. Chiedile di aprire app, cercare sul web,
+gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
 
-JARVIS è l'assistente che esegue le azioni sul PC e ti risponde. Chiedigli a voce o per iscritto di aprire app,
-cercare sul web, gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
-
+- **"Aurora, svegliati"**: il telefono aspetta la frase e poi ascolta la richiesta, anche con l'app in background
+  (notifica fissa "Aurora ti ascolta", con il tasto Disattiva). Puoi dire tutto insieme: "Aurora svegliati, accendi
+  la luce". Quando Aurora ti fa una domanda, ascolta da sola la risposta.
 - L'AI è l'**API ufficiale Gemini** con una **chiave gratuita** di Google AI Studio
-  ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)), da inserire in *JARVIS → Impostazioni*.
+  ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)), da inserire in *Aurora → Impostazioni*.
   Modello predefinito `gemini-flash-latest`, con modelli di riserva quando finisce il limite gratuito.
-- Funziona anche con qualsiasi endpoint compatibile OpenAI (LM Studio, Ollama, OpenRouter…).
-- **Leggero sul PC**: nessun modello vocale o AI caricato nell'agent. Il microfono usa il riconoscimento vocale del
-  telefono e le risposte possono essere lette dalla voce del telefono.
+- **Riserva** quando Gemini è esaurito: OpenAI con la tua chiave, oppure
+  [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) installato sul PC. FreeLLMAPI può anche essere il motore
+  principale, come qualsiasi endpoint compatibile OpenAI (LM Studio, Ollama, OpenRouter…).
+- **Leggero sul PC**: nessun modello vocale o AI caricato nell'agent. Riconoscimento vocale e voce sono quelli del
+  telefono.
 - Le azioni rischiose chiedono conferma e ogni azione finisce nel registro con origine `ai`.
-- Widget *JARVIS* nella Home e voce in *Impostazioni → Strumenti*.
+- Widget *Aurora* nella Home e voce in *Impostazioni → Strumenti*.
 
 > [!WARNING]
 > I proxy che trasformano l'abbonamento Google AI Pro in una API (login di Gemini CLI) non sono supportati: i termini
