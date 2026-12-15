@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -132,7 +133,8 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             if (loaded == null) { Text("Caricamento…", color = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.height(24.dp)); return@Column }
 
             Toggle("Aurora attiva", "Se spento, il PC non risponde alle richieste", enabled) { enabled = it }
-            Toggle("Leggi le risposte ad alta voce", "Con la sintesi vocale del telefono (impostazione di questo telefono)", speak) { c.jarvis.voice.setSpeakReplies(it) }
+            Toggle("Leggi le risposte ad alta voce", "Con la voce scelta qui sotto (impostazione di questo telefono)", speak) { c.jarvis.voice.setSpeakReplies(it) }
+            VoiceSection(c.jarvis.voice)
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             Text("Motore AI", style = MaterialTheme.typography.titleMedium)
@@ -358,6 +360,56 @@ private fun SpotifySection() {
                     .onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Collegamento non riuscito")) }
             }
         }) { Text("Collega") }
+    }
+}
+
+/**
+ * Aurora's voice, stored on this phone: a Microsoft neural voice (read on the PC by edge-tts, free, no key) or one of
+ * the phone's own voices (engine: Google, Samsung, SherpaTTS…), each with a sample. Answers always use the chosen one,
+ * also when they're read sentence by sentence; when the neural voice fails the phone's voice takes over.
+ */
+@Composable
+private fun VoiceSection(voice: PhoneVoice) {
+    val engines by voice.engines.collectAsState()
+    val engine by voice.activeEngine.collectAsState()
+    val voices by voice.voices.collectAsState()
+    val chosen by voice.voiceName.collectAsState()
+    val cloud by voice.cloudPreset.collectAsState()
+    val cloudError by voice.cloudError.collectAsState()
+    LaunchedEffect(Unit) { voice.loadVoices() }
+    Text("Voce di Aurora", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+    Text("Voci Microsoft (gratis, lette dal PC)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    CloudPreset.ALL.forEach { p -> VoiceRow(p.label, null, cloud?.id == p.id, { voice.setCloudPreset(p) }) { voice.previewCloud(p) } }
+    if (cloudError != null) Text("Voce Microsoft non disponibile, uso quella del telefono: $cloudError", style = MaterialTheme.typography.bodySmall, color = Tokens.danger)
+    Text("Sul PC serve il programma gratuito edge-tts (una volta sola, nel terminale: pip install edge-tts). Usa il servizio di lettura " +
+        "di Edge, che non è ufficiale: se smette di funzionare, Aurora parla con la voce del telefono scelta qui sotto.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Voci del telefono (anche offline)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+    if (engines.size > 1) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            engines.forEach { e -> FilterChip(engine == e.name, { voice.setEngine(e.name) }, { Text(e.label) }) }
+        }
+    }
+    val list = voices
+    when {
+        list == null -> Text("Carico le voci del telefono…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        list.isEmpty() -> Text("Nessuna voce italiana in questo motore: Aurora usa la voce predefinita.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> {
+            VoiceRow("Predefinita del telefono", null, cloud == null && chosen == null, { voice.setCloudPreset(null); voice.setVoice(null) }) { voice.preview(null) }
+            list.forEach { v -> VoiceRow(v.label, v.name, cloud == null && chosen == v.name, { voice.setCloudPreset(null); voice.setVoice(v.name) }) { voice.preview(v.name) } }
+        }
+    }
+}
+
+@Composable
+private fun VoiceRow(label: String, detail: String?, selected: Boolean, onSelect: () -> Unit, onPreview: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = onSelect)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = onPreview) { Text("Ascolta") }
     }
 }
 

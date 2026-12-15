@@ -4,6 +4,19 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.10.2] - 2026-12-15
+### Added
+- Voce di Aurora a scelta (Impostazioni Aurora, sul telefono), con il pulsante "Ascolta" per l'anteprima. La voce
+  scelta resta salvata e Aurora la usa per ogni risposta, anche quando parla dalla prima frase.
+- Voci neurali Microsoft gratuite, senza chiave: predefinita "Elsa più decisa" (Elsa un po' più veloce e grave), poi
+  Elsa, Isabella e Ava. Le legge il PC con il programma gratuito edge-tts (`pip install edge-tts`), che usa il servizio
+  di lettura di Edge (non ufficiale); il telefono riproduce l'MP3 di ogni frase mentre scarica la successiva. L'agent
+  avvia edge-tts solo per la frase, quindi la RAM a riposo non cambia.
+- Se la voce Microsoft non risponde (edge-tts mancante, servizio cambiato, PC non raggiungibile), Aurora continua con
+  la voce del telefono per 5 minuti e le impostazioni mostrano il motivo.
+- Voci del telefono: motore di sintesi installato (Google, Samsung, SherpaTTS…) e una delle sue voci italiane, gratis,
+  senza limiti e anche offline.
+
 ## [2.10.1] - 2026-12-15
 ### Fixed
 - Riserva FreeLLMAPI: Aurora non aspetta più 50 secondi un'unica risposta da "auto". Se il provider scelto dal router

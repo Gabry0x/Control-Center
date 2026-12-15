@@ -8,6 +8,7 @@ namespace PcControlCenter.Agent.Api;
 /// <param name="Rid">Phone's id for this request: the answer's sentences arrive as "speak" events with it while it is written.</param>
 public sealed record JarvisAskRequest(string Text, string? Rid = null);
 public sealed record JarvisConfirmRequest(bool Approve);
+public sealed record JarvisTtsRequest(string Text, string Voice, string Rate = "+0%", string Pitch = "+0Hz");
 public sealed record JarvisEvalRequest(List<string>? Models);
 public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, string? Model, List<string>? FallbackModels, int? TimeoutSeconds, string? ApiKey, bool ClearApiKey = false,
     string? Provider = null, string? ReasoningEffort = null,
@@ -196,6 +197,15 @@ public static class JarvisEndpoints
                 s = s.Backup;
             }
             return Results.Ok(await ListModels(s, ct));
+        });
+
+        // Aurora's Microsoft neural voice: the MP3 of one sentence (base64), read by edge-tts on the PC. The phone falls
+        // back to its own voice when this fails.
+        j.MapPost("/tts", async (JarvisTtsRequest req, EdgeVoiceService voice, CancellationToken ct) =>
+        {
+            if (string.IsNullOrWhiteSpace(req.Text) || req.Text.Length > 3000) return Results.Ok(new { ok = false, error = "Testo vuoto o troppo lungo" });
+            try { return Results.Ok(new { ok = true, audio = Convert.ToBase64String(await voice.SynthesizeAsync(req.Text, req.Voice, req.Rate, req.Pitch, ct)) }); }
+            catch (Exception e) when (e is EdgeVoiceService.Unavailable or ArgumentException or IOException) { return Results.Ok(new { ok = false, error = e.Message }); }
         });
 
         // Diagnostics: real measurements of the pipeline and the agent process.
