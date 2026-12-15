@@ -128,7 +128,7 @@ public sealed class CalendarTools(GoogleApi api, GoogleContext context, TimeProv
     internal async Task<List<CalendarEvent>> ListAsync(DateTimeOffset from, DateTimeOffset to, string? query, int max, CancellationToken ct)
     {
         var url = $"{Events}?{GoogleApi.Query(("timeMin", GoogleTime.Rfc3339(from)), ("timeMax", GoogleTime.Rfc3339(to)), ("singleEvents", "true"), ("orderBy", "startTime"),
-            ("maxResults", max.ToString(CultureInfo.InvariantCulture)), ("q", string.IsNullOrEmpty(query) ? null : query), ("timeZone", Tz.Id))}";
+            ("maxResults", max.ToString(CultureInfo.InvariantCulture)), ("q", string.IsNullOrEmpty(query) ? null : query), ("timeZone", CalendarWriteTools.IanaId(Tz)))}";
         var json = await api.GetAsync(url, ct);
         return (json["items"] as JsonArray ?? new JsonArray()).Where(e => e is not null).Select(e => CalendarEvent.Parse(e!, Tz))
             .Where(e => e.Status != "cancelled").ToList();

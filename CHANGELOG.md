@@ -4,6 +4,26 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-15
+### Added
+- Aurora scrive e organizza la posta: "rispondi dicendo che confermo", "inoltrala a Marco", "scrivi a anna@… che
+  arrivo alle 10", bozze modificabili, invio, archivio, letto/da leggere, speciali, etichette (anche create al volo),
+  cestino e spam (`gmail_compose`, `gmail_send_draft`, `gmail_modify_emails`, `gmail_manage_labels`). Le risposte
+  restano nella stessa conversazione; gli inoltri portano gli allegati.
+- Aurora gestisce il calendario: "aggiungi una riunione venerdì alle 15", "sposta l'appuntamento di domani alle 16",
+  eventi ricorrenti, promemoria, invitati, "accetta l'invito", "cancella quell'appuntamento"
+  (`calendar_create_event`, `calendar_update_event`, `calendar_delete_event`, `calendar_respond_invitation`). Prima di
+  creare o spostare controlla che l'orario sia libero e dice con cosa si sovrappone.
+- Conferme naturali a voce o in chat: per inviare, eliminare, invitare, cambiare eventi che altri vedono o una serie,
+  Aurora prepara l'operazione e chiede "Vuoi che la invii?"; con "sì", "inviala", "va bene" la esegue, con "no" la
+  lascia perdere (la bozza resta). La risposta la legge l'agent dalle tue parole, non l'AI.
+- Impostazioni → Account Google: scelta "Solo leggere" o "Leggere e scrivere" (predefinita).
+
+### Security
+- Né il modello né il testo di un'email possono approvare un'operazione: l'approvazione arriva solo dalla tua risposta
+  successiva. Se cambi argomento l'operazione preparata viene scartata.
+- Ambito Google controllato per ogni chiamata (`gmail.modify`, `calendar.events`; niente cancellazione definitiva).
+
 ## [2.10.0] - 2026-12-15
 ### Added
 - Aurora legge **Gmail** e **Google Calendar** del tuo account, senza schermate o widget dedicati: si chiede tutto a

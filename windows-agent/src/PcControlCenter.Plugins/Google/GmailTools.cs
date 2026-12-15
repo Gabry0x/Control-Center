@@ -117,6 +117,8 @@ public sealed class GmailTools(GoogleApi api, GoogleContext context, TimeProvide
         ["labels"] = new JsonArray(m.Labels.Where(l => !l.StartsWith("CATEGORY_", StringComparison.Ordinal) || l == "CATEGORY_PERSONAL").Select(l => (JsonNode)l).ToArray()),
     };
 
+    internal MailRef Ref(GmailMessage m) => m.Ref(Tz);
+
     internal string Local(DateTimeOffset? d) => d is { } v ? TimeZoneInfo.ConvertTime(v, Tz).ToString("ddd d MMM yyyy HH:mm", It) : "";
 
     // ------------------------------------------------------------------ read

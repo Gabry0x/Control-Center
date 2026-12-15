@@ -205,10 +205,12 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     // ---- Google account for Aurora (Gmail, Calendar: the user's own OAuth client) --------
     suspend fun googleStatus(): JsonElement = call("GET", "/google/status", JsonElement.serializer())
     /** Client ID and secret of the user's "Desktop app" OAuth client; a blank secret keeps the saved one. */
-    suspend fun googleSetClient(clientId: String, clientSecret: String?): JsonElement =
+    /** [access]: "read" (only read) or "full" (also write and send, always with confirmation); used at the next login. */
+    suspend fun googleSetClient(clientId: String, clientSecret: String?, access: String? = null): JsonElement =
         call("PUT", "/google/settings", JsonElement.serializer(), buildJsonObject {
             put("clientId", clientId)
             if (!clientSecret.isNullOrBlank()) put("clientSecret", clientSecret)
+            if (access != null) put("access", access)
         }.toString())
     /** Opens Google's consent page in the PC's browser. */
     suspend fun googleConnect(): JsonElement = call("POST", "/google/connect", JsonElement.serializer(), "{}")

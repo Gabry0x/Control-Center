@@ -56,8 +56,8 @@ public sealed class GoogleApi(GoogleAccount account)
     public static string? RequiredScope(HttpMethod method, string url)
     {
         var read = method == HttpMethod.Get;
-        if (url.Contains("/gmail/v1/", StringComparison.Ordinal)) return read ? GoogleAccount.GmailRead : null;
-        if (url.Contains("/calendar/v3/", StringComparison.Ordinal)) return read ? GoogleAccount.CalendarRead : null;
+        if (url.Contains("/gmail/v1/", StringComparison.Ordinal)) return read ? GoogleAccount.GmailRead : GoogleAccount.GmailModify;
+        if (url.Contains("/calendar/v3/", StringComparison.Ordinal)) return read ? GoogleAccount.CalendarRead : GoogleAccount.CalendarWrite;
         return null;
     }
 

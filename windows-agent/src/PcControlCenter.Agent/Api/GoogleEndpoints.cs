@@ -2,7 +2,8 @@ using PcControlCenter.Plugins.Google;
 
 namespace PcControlCenter.Agent.Api;
 
-public sealed record GoogleSettingsInput(string? ClientId, string? ClientSecret);
+/// <param name="Access">"read" (only read) or "full" (also write and send, with confirmation); applies at the next login.</param>
+public sealed record GoogleSettingsInput(string? ClientId, string? ClientSecret, string? Access = null);
 
 /// <summary>
 /// Links the user's Google account (Gmail, Calendar) for Aurora: the only Google screen is this connection in the app's
@@ -16,7 +17,7 @@ public static class GoogleEndpoints
     {
         var g = secured.MapGroup("/google");
         g.MapGet("/status", (GoogleAccount a) => Results.Ok(a.Status()));
-        g.MapPut("/settings", (GoogleSettingsInput input, GoogleAccount a) => Guard(() => { a.SetClient(input.ClientId, input.ClientSecret); return a.Status(); }));
+        g.MapPut("/settings", (GoogleSettingsInput input, GoogleAccount a) => Guard(() => { a.SetClient(input.ClientId, input.ClientSecret, input.Access); return a.Status(); }));
         g.MapPost("/connect", (GoogleAccount a) => Guard(() => { a.StartLogin(); return a.Status(); }));
         g.MapPost("/disconnect", (GoogleAccount a, GoogleContext c) => { a.Disconnect(); c.Clear(); return Results.Ok(a.Status()); });
     }

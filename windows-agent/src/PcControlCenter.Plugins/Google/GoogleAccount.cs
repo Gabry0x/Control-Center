@@ -23,15 +23,29 @@ public sealed class GoogleAccount(ISecretVault vault, IShellOpener shell, HttpMe
 
     public const string GmailRead = "https://www.googleapis.com/auth/gmail.readonly";
     public const string CalendarRead = "https://www.googleapis.com/auth/calendar.events.readonly";
+    /// <summary>Read, label, archive, trash, drafts and send (not permanent deletion).</summary>
+    public const string GmailModify = "https://www.googleapis.com/auth/gmail.modify";
+    /// <summary>Create, change and delete events (not calendars or sharing).</summary>
+    public const string CalendarWrite = "https://www.googleapis.com/auth/calendar.events";
 
-    /// <summary>Scopes asked at the login: the minimum for what Aurora can do.</summary>
-    public static readonly string[] Scopes = { GmailRead, CalendarRead };
+    public const string ReadAccess = "read";
+    public const string FullAccess = "full";
+
+    /// <summary>Scopes asked for each access level chosen in the settings: the minimum for what Aurora may do.</summary>
+    public static string[] ScopesFor(string access) => access == ReadAccess ? new[] { GmailRead, CalendarRead } : new[] { GmailModify, CalendarWrite };
+
+    /// <summary>Scopes of the default (full) access.</summary>
+    public static readonly string[] Scopes = ScopesFor(FullAccess);
 
     private const string ClientIdKey = "google.client_id";
     private const string SecretKey = "google.client_secret";
     private const string RefreshKey = "google.refresh_token";
     private const string ScopesKey = "google.scopes";
     private const string EmailKey = "google.email";
+    private const string AccessKey = "google.access";
+
+    /// <summary>What the user lets Aurora do: "read" (only read) or "full" (also write and send, with confirmation). Used at the next login.</summary>
+    public string Access => vault.Get(AccessKey) == ReadAccess ? ReadAccess : FullAccess;
 
     private readonly HttpClient _http = new(handler ?? new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) }) { Timeout = TimeSpan.FromSeconds(20) };
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
@@ -77,8 +91,9 @@ public sealed class GoogleAccount(ISecretVault vault, IShellOpener shell, HttpMe
         _ => false,
     };
 
-    public void SetClient(string? clientId, string? clientSecret)
+    public void SetClient(string? clientId, string? clientSecret, string? access = null)
     {
+        if (access is ReadAccess or FullAccess) vault.Set(AccessKey, access);
         var id = clientId?.Trim();
         if (!string.IsNullOrEmpty(id) && !Regex.IsMatch(id, @"^[0-9]+-[A-Za-z0-9_]+\.apps\.googleusercontent\.com$"))
             throw new ArgumentException("Il Client ID di Google finisce con .apps.googleusercontent.com: copialo dalla pagina \"Client\" della Google Cloud Console.");
@@ -113,8 +128,9 @@ public sealed class GoogleAccount(ISecretVault vault, IShellOpener shell, HttpMe
     {
         ["clientId"] = ClientId, ["hasSecret"] = HasSecret, ["connected"] = IsConnected, ["email"] = Email,
         ["login"] = LoginState, ["error"] = LoginError, ["redirectUri"] = RedirectUri,
-        ["gmail"] = Has(GmailRead) ? "read" : "none",
-        ["calendar"] = Has(CalendarRead) ? "read" : "none",
+        ["access"] = Access,
+        ["gmail"] = Has(GmailModify) ? "write" : Has(GmailRead) ? "read" : "none",
+        ["calendar"] = Has(CalendarWrite) ? "write" : Has(CalendarRead) ? "read" : "none",
         ["scopes"] = new JsonArray(GrantedScopes.Select(s => (JsonNode)s).ToArray()),
     };
 
@@ -128,8 +144,8 @@ public sealed class GoogleAccount(ISecretVault vault, IShellOpener shell, HttpMe
         var (verifier, challenge) = OAuthLoopback.Pkce();
         var state = OAuthLoopback.State();
         var url = $"{AuthBase}?response_type=code&client_id={Uri.EscapeDataString(clientId)}&redirect_uri={Uri.EscapeDataString(RedirectUri)}" +
-                  $"&scope={Uri.EscapeDataString(string.Join(' ', Scopes))}&state={state}&code_challenge_method=S256&code_challenge={challenge}" +
-                  "&access_type=offline&prompt=consent&include_granted_scopes=true";
+                  $"&scope={Uri.EscapeDataString(string.Join(' ', ScopesFor(Access)))}&state={state}&code_challenge_method=S256&code_challenge={challenge}" +
+                  "&access_type=offline&prompt=consent";
 
         var listener = new TcpListener(IPAddress.Loopback, CallbackPort);
         try { listener.Start(); }

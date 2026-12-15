@@ -164,7 +164,107 @@ internal sealed class FakeGoogle : HttpMessageHandler
     public Func<HttpRequestMessage, string, System.Collections.Specialized.NameValueCollection, string, HttpResponseMessage?>? Extra { get; set; }
 
     private HttpResponseMessage Route(HttpRequestMessage r, string path, System.Collections.Specialized.NameValueCollection q, string body) =>
-        Extra?.Invoke(r, path, q, body) ?? NotFound();
+        Extra?.Invoke(r, path, q, body) ?? Write(r.Method, path, q, body) ?? NotFound();
+
+    /// <summary>Sent messages (drafts.send), decoded MIME text.</summary>
+    public List<(string Id, string ThreadId, string Mime)> Sent { get; } = new();
+    public List<(string Method, string Path, string SendUpdates, JsonObject? Body)> EventWrites { get; } = new();
+
+    private static string Mime(JsonNode? message) => Encoding.UTF8.GetString(PcControlCenter.Plugins.Google.GmailMessage.DecodeBytes(message?["raw"]?.ToString() ?? ""));
+
+    private HttpResponseMessage? Write(HttpMethod method, string path, System.Collections.Specialized.NameValueCollection q, string body)
+    {
+        var json = body.Length > 0 ? JsonNode.Parse(body) as JsonObject : null;
+        const string users = "/gmail/v1/users/me";
+        if (path == users + "/drafts" && method == HttpMethod.Post)
+        {
+            var id = "r" + NextId();
+            Drafts[id] = new JsonObject { ["id"] = id, ["message"] = json!["message"]!.DeepClone() };
+            return Json(HttpStatusCode.OK, Drafts[id].ToJsonString());
+        }
+        if (path.StartsWith(users + "/drafts/") && path != users + "/drafts/send")
+        {
+            var id = Uri.UnescapeDataString(path.Split('/')[^1]);
+            if (!Drafts.ContainsKey(id)) return NotFound();
+            if (method == HttpMethod.Put) { Drafts[id] = new JsonObject { ["id"] = id, ["message"] = json!["message"]!.DeepClone() }; return Json(HttpStatusCode.OK, Drafts[id].ToJsonString()); }
+            if (method == HttpMethod.Get)
+            {
+                var mime = Mime(Drafts[id]["message"]);
+                string H(string n) => System.Text.RegularExpressions.Regex.Match(mime, $"^{n}: (.*)$", System.Text.RegularExpressions.RegexOptions.Multiline).Groups[1].Value.TrimEnd('\r');
+                return Json(HttpStatusCode.OK, new JsonObject { ["id"] = id, ["message"] = new JsonObject { ["id"] = "dm" + id, ["threadId"] = "dt" + id,
+                    ["payload"] = new JsonObject { ["headers"] = new JsonArray(new JsonObject { ["name"] = "To", ["value"] = H("To") }, new JsonObject { ["name"] = "Subject", ["value"] = H("Subject") }) } } }.ToJsonString());
+            }
+        }
+        if (path == users + "/drafts/send" && method == HttpMethod.Post)
+        {
+            var id = json!["id"]!.ToString();
+            if (!Drafts.Remove(id, out var draft)) return NotFound();
+            var sentId = "s" + NextId();
+            var thread = draft["message"]?["threadId"]?.ToString() ?? "t" + sentId;
+            Sent.Add((sentId, thread, Mime(draft["message"])));
+            return Json(HttpStatusCode.OK, new JsonObject { ["id"] = sentId, ["threadId"] = thread, ["labelIds"] = new JsonArray("SENT") }.ToJsonString());
+        }
+        if (path.StartsWith(users + "/messages/") && (path.EndsWith("/trash") || path.EndsWith("/untrash")) && method == HttpMethod.Post)
+        {
+            var id = path.Split('/')[^2];
+            if (!Messages.TryGetValue(id, out var m)) return NotFound();
+            var labels = (m["labelIds"] as JsonArray)!;
+            if (path.EndsWith("/trash")) { labels.Add("TRASH"); RemoveLabel(labels, "INBOX"); } else RemoveLabel(labels, "TRASH");
+            return Json(HttpStatusCode.OK, m.ToJsonString());
+        }
+        if (path == users + "/messages/batchModify" && method == HttpMethod.Post)
+        {
+            foreach (var id in json!["ids"]!.AsArray().Select(i => i!.ToString()))
+            {
+                if (!Messages.TryGetValue(id, out var m)) continue;
+                var labels = (m["labelIds"] as JsonArray)!;
+                foreach (var a in json["addLabelIds"]!.AsArray()) if (!labels.Any(l => l!.ToString() == a!.ToString())) labels.Add(a!.ToString());
+                foreach (var a in json["removeLabelIds"]!.AsArray()) RemoveLabel(labels, a!.ToString());
+            }
+            return Json(HttpStatusCode.NoContent, "");
+        }
+        if (path == users + "/labels")
+        {
+            if (method == HttpMethod.Get) return Json(HttpStatusCode.OK, new JsonObject { ["labels"] = new JsonArray(Labels.Values.Select(l => l.DeepClone()).Append(new JsonObject { ["id"] = "INBOX", ["name"] = "INBOX", ["type"] = "system" }).ToArray()) }.ToJsonString());
+            var id = "Label_" + NextId();
+            Labels[id] = new JsonObject { ["id"] = id, ["name"] = json!["name"]!.ToString(), ["type"] = "user" };
+            return Json(HttpStatusCode.OK, Labels[id].ToJsonString());
+        }
+        if (path.StartsWith(users + "/labels/"))
+        {
+            var id = path.Split('/')[^1];
+            if (!Labels.ContainsKey(id)) return NotFound();
+            if (method == HttpMethod.Delete) { Labels.Remove(id); return Json(HttpStatusCode.NoContent, ""); }
+            Labels[id]["name"] = json!["name"]!.ToString();
+            return Json(HttpStatusCode.OK, Labels[id].ToJsonString());
+        }
+        const string events = "/calendar/v3/calendars/primary/events";
+        if (path == events && method == HttpMethod.Post)
+        {
+            var e = json!.DeepClone().AsObject();
+            e["id"] = "ev" + NextId(); e["status"] = "confirmed";
+            Events.Add(e);
+            EventWrites.Add(("POST", path, q["sendUpdates"] ?? "", json));
+            return Json(HttpStatusCode.OK, e.ToJsonString());
+        }
+        if (path.StartsWith(events + "/"))
+        {
+            var id = Uri.UnescapeDataString(path.Split('/')[^1]);
+            var e = Events.FirstOrDefault(x => x["id"]!.ToString() == id);
+            if (e is null) return NotFound();
+            if (method == HttpMethod.Get) return Json(HttpStatusCode.OK, e.ToJsonString());
+            EventWrites.Add((method.Method, path, q["sendUpdates"] ?? "", json));
+            if (method == HttpMethod.Delete) { Events.Remove(e); return Json(HttpStatusCode.NoContent, ""); }
+            foreach (var (k, v) in json!) e[k] = v?.DeepClone();
+            return Json(HttpStatusCode.OK, e.ToJsonString());
+        }
+        return null;
+    }
+
+    private static void RemoveLabel(JsonArray labels, string label)
+    {
+        foreach (var l in labels.Where(l => l!.ToString() == label).ToList()) labels.Remove(l);
+    }
 
     public string NextId() => "gen" + Interlocked.Increment(ref _ids);
 
