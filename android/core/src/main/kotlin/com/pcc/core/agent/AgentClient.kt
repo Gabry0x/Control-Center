@@ -192,9 +192,17 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun jarvisUpdateSettings(changes: JsonObject): JsonElement = jarvis("PUT", "/settings", changes)
     suspend fun jarvisTest(): JsonElement = jarvis("POST", "/test", timeoutMs = 20_000)
     /** Models of the main AI endpoint, or of the backup ([backup] true): for the model pickers. */
-    /** Aurora's Microsoft neural voice: {ok, audio (MP3, base64)} or {ok:false, error}, read on the PC by edge-tts. */
-    suspend fun jarvisTts(text: String, voice: String, rate: String, pitch: String): JsonElement =
-        jarvis("POST", "/tts", buildJsonObject { put("text", text); put("voice", voice); put("rate", rate); put("pitch", pitch) }, timeoutMs = 25_000)
+    /**
+     * Aurora's voice for [text]: Gemini TTS ([geminiVoice], while the free daily requests last), else the Edge voice
+     * ([voice], [rate], [pitch]) read by edge-tts. {ok, audio (base64), format: wav|mp3, provider} or {ok:false, error}.
+     * [only] = "gemini" / "edge" tries just that one.
+     */
+    suspend fun jarvisTts(text: String, voice: String, rate: String, pitch: String, geminiVoice: String? = null, only: String? = null): JsonElement =
+        jarvis("POST", "/tts", buildJsonObject {
+            put("text", text); put("voice", voice); put("rate", rate); put("pitch", pitch)
+            if (geminiVoice != null) put("geminiVoice", geminiVoice)
+            if (only != null) put("only", only)
+        }, timeoutMs = 45_000)
     suspend fun jarvisModels(backup: Boolean = false): JsonElement = jarvis("GET", if (backup) "/models?endpoint=backup" else "/models", timeoutMs = 20_000)
 
     // ---- Spotify account for Aurora (Web API, the user's own developer app) ----------------

@@ -94,13 +94,14 @@ class JarvisController(
 
     init {
         // Aurora's neural voice: each sentence is read on the PC (edge-tts) and played by the phone.
-        voice.cloudFetch = { preset, text ->
+        voice.cloudFetch = { preset, geminiVoice, only, text ->
             val client = agent() ?: throw java.io.IOException("PC non collegato")
-            val r = client.jarvisTts(text, preset.voice, preset.rate, preset.pitch) as? JsonObject
-            val audio = (r?.get("audio") as? JsonPrimitive)?.contentOrNull
-            if ((r?.get("ok") as? JsonPrimitive)?.booleanOrNull != true || audio == null)
-                throw java.io.IOException((r?.get("error") as? JsonPrimitive)?.contentOrNull ?: "voce non disponibile")
-            android.util.Base64.decode(audio, android.util.Base64.DEFAULT)
+            val r = client.jarvisTts(text, preset.voice, preset.rate, preset.pitch, geminiVoice, only) as? JsonObject
+            fun str(k: String) = (r?.get(k) as? JsonPrimitive)?.contentOrNull
+            val audio = str("audio")
+            if ((r?.get("ok") as? JsonPrimitive)?.booleanOrNull != true || audio == null) throw java.io.IOException(str("error") ?: "voce non disponibile")
+            CloudAudio(android.util.Base64.decode(audio, android.util.Base64.DEFAULT), str("format") ?: "mp3", str("provider") ?: "edge")
+                .also { if (it.provider == "edge" && geminiVoice != null) voice.noteGeminiSkipped(str("geminiError")) }
         }
         scope.launch {
             events.jarvisEvents.collect { (type, data) ->

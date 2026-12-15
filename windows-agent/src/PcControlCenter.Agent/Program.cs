@@ -84,6 +84,7 @@ builder.Services.AddSingleton(jarvisSettings);
 builder.Services.AddSingleton(new PcControlCenter.Core.Jarvis.JarvisMemory(Path.Combine(options.DataDirectory, "jarvis", "memory.json")));
 builder.Services.AddSingleton<JarvisConfirmations>();
 builder.Services.AddSingleton<EdgeVoiceService>();
+builder.Services.AddSingleton(new GeminiVoiceService(options.DataDirectory));
 var llmClient = new PcControlCenter.Core.Jarvis.OpenAiCompatibleClient(jarvisSettings.Llm);
 builder.Services.AddSingleton(llmClient);
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.ILlmClient>(llmClient);

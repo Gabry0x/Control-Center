@@ -6,12 +6,16 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 ### Added
 - Voce di Aurora a scelta (Impostazioni Aurora, sul telefono), con il pulsante "Ascolta" per l'anteprima. La voce
   scelta resta salvata e Aurora la usa per ogni risposta, anche quando parla dalla prima frase.
-- Voci neurali Microsoft gratuite, senza chiave: predefinita "Elsa più decisa" (Elsa un po' più veloce e grave), poi
+- Voce principale: Gemini di Google AI Studio (stessa chiave gratuita dell'AI), voci femminili a scelta (predefinita
+  Kore). Il piano gratuito ha poche richieste vocali al giorno (circa 100): l'agent le conta per giorno di Google
+  (si azzera alle 9 italiane) e passa a Elsa 5 richieste prima del limite, o subito se Google risponde 429. Per
+  risparmiare richieste il telefono raggruppa le frasi: la prima parte subito, le altre insieme mentre la prima suona.
+- Riserva: voci neurali Microsoft gratuite, senza chiave: predefinita "Elsa più decisa" (Elsa un po' più veloce e grave), poi
   Elsa, Isabella e Ava. Le legge il PC con il programma gratuito edge-tts (`pip install edge-tts`), che usa il servizio
   di lettura di Edge (non ufficiale); il telefono riproduce l'MP3 di ogni frase mentre scarica la successiva. L'agent
   avvia edge-tts solo per la frase, quindi la RAM a riposo non cambia.
-- Se la voce Microsoft non risponde (edge-tts mancante, servizio cambiato, PC non raggiungibile), Aurora continua con
-  la voce del telefono per 5 minuti e le impostazioni mostrano il motivo.
+- Se né Gemini né la voce Microsoft rispondono (edge-tts mancante, servizio cambiato, PC non raggiungibile), Aurora
+  continua con la voce del telefono per 5 minuti; le impostazioni mostrano il motivo e chi ha letto l'ultima frase.
 - Voci del telefono: motore di sintesi installato (Google, Samsung, SherpaTTS…) e una delle sue voci italiane, gratis,
   senza limiti e anche offline.
 
