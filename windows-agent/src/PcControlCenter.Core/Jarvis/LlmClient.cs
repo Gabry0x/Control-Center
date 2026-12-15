@@ -364,11 +364,23 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             // continued on another endpoint (the OpenAI backup) would be rejected with them.
             if (!s.IsGemini && m["tool_calls"] is JsonArray calls)
                 foreach (var c in calls.OfType<JsonObject>()) c.Remove("extra_content");
+            // Gemini 3 rejects (400 "Function call is missing a thought signature") any replayed functionCall without one:
+            // calls that never had it (read from text, history from another backend or an older version) get the
+            // documented placeholder instead of failing the whole request.
+            if (s.IsGemini && m["tool_calls"] is JsonArray geminiCalls)
+                foreach (var c in geminiCalls.OfType<JsonObject>())
+                    if (!HasThoughtSignature(c))
+                        c["extra_content"] = new JsonObject { ["google"] = new JsonObject { ["thought_signature"] = SkipSignature } };
             if (noThink && i == 0 && m["role"]?.ToString() == "system" && m["content"] is JsonValue v && v.TryGetValue<string>(out var text) && !text.Contains("/no_think"))
                 m["content"] = text + "\n/no_think";
             yield return m;
         }
     }
+
+    internal const string SkipSignature = "skip_thought_signature_validator";
+
+    private static bool HasThoughtSignature(JsonObject call) =>
+        call["extra_content"]?["google"]?["thought_signature"] is JsonValue v && v.TryGetValue<string>(out var sig) && !string.IsNullOrEmpty(sig);
 
     public static bool IsThinkingModel(string model) =>
         model.Contains("qwen3", StringComparison.OrdinalIgnoreCase) || model.Contains("qwen-3", StringComparison.OrdinalIgnoreCase)
