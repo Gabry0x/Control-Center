@@ -67,17 +67,8 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
     private val _cloudError = MutableStateFlow<String?>(null)
     /** Why the neural voice last failed (Aurora then used the phone's voice), null = working. */
     val cloudError: StateFlow<String?> = _cloudError.asStateFlow()
-    private val _geminiVoice = MutableStateFlow(prefs.getString(KEY_GEMINI, GeminiVoices.DEFAULT)?.takeIf { it != OFF })
-    /** Gemini voice tried first (free AI Studio requests), null = straight to [cloudPreset]. */
-    val geminiVoice: StateFlow<String?> = _geminiVoice.asStateFlow()
-    private val _lastProvider = MutableStateFlow<String?>(null)
-    /** Who read the last sentence: "gemini", "edge" or "phone". */
-    val lastProvider: StateFlow<String?> = _lastProvider.asStateFlow()
-    /**
-     * Asks the PC for the audio of some text (set by [JarvisController]): preset, Gemini voice (null = none), only
-     * ("gemini"/"edge"/null), text. Throws with a readable message.
-     */
-    var cloudFetch: (suspend (CloudPreset, String?, String?, String) -> CloudAudio)? = null
+    /** Asks the PC for the MP3 of one sentence (set by [JarvisController]); throws with a readable message. */
+    var cloudFetch: (suspend (CloudPreset, String) -> ByteArray)? = null
     /** After a failure the phone's voice is used for a while, so every sentence doesn't wait for a timeout. */
     private var cloudDownUntil = 0L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -170,136 +161,76 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         if (engine.setLanguage(Locale.ITALY) < TextToSpeech.LANG_AVAILABLE) engine.setLanguage(Locale.getDefault())
     }
 
-    /** Uses the neural voice [preset] when Gemini can't (null = the phone's voice chosen above). */
+    /** Uses the neural voice [preset] for every answer from now on (null = the phone's voice chosen above). */
     fun setCloudPreset(preset: CloudPreset?) {
         _cloudPreset.value = preset
-        prefs.edit().putString(KEY_CLOUD, preset?.id ?: OFF).apply()
+        prefs.edit().putString(KEY_CLOUD, preset?.id ?: "phone").apply()
         _cloudError.value = null
         cloudDownUntil = 0
     }
 
-    /** Gemini voice used first (null = don't use Gemini). */
-    fun setGeminiVoice(name: String?) {
-        _geminiVoice.value = name
-        prefs.edit().putString(KEY_GEMINI, name ?: OFF).apply()
-        _cloudError.value = null
-        cloudDownUntil = 0
-    }
-
-    /** Called when the PC used Elsa instead of Gemini (limit near, error): shown in the settings. */
-    fun noteGeminiSkipped(reason: String?) { if (reason != null) _cloudError.value = "Gemini: $reason" }
-
-    /** Reads a short sample with the Edge voice [preset] only. */
-    fun previewCloud(preset: CloudPreset) = previewRemote(Remote(preset, null, "edge"))
-
-    /** Reads a short sample with the Gemini voice [name] only (uses one of today's free requests). */
-    fun previewGemini(name: String) = previewRemote(Remote(_cloudPreset.value ?: CloudPreset.ELSA_DECISA, name, "gemini"))
-
-    private fun previewRemote(remote: Remote) {
+    /** Reads a short sample with the neural voice [preset]. */
+    fun previewCloud(preset: CloudPreset) {
         stop()
         _cloudError.value = null
-        cloudSay(PREVIEW_TEXT, "preview-${++next}", flush = true, remote = remote, preview = true)
+        cloudSay(PREVIEW_TEXT, "preview-${++next}", flush = true, preset = preset, preview = true)
     }
 
-    private fun remote(): Remote? {
-        val preset = _cloudPreset.value
-        val gemini = _geminiVoice.value
-        if (preset == null && gemini == null) return null
-        return Remote(preset ?: CloudPreset.ELSA_DECISA, gemini, if (preset == null) "gemini" else null)
-    }
-
-    private fun cloudActive() = remote() != null && cloudFetch != null && System.currentTimeMillis() >= cloudDownUntil
+    private fun cloudActive() = _cloudPreset.value != null && cloudFetch != null && System.currentTimeMillis() >= cloudDownUntil
 
     /** Reads with the phone's own engine (created on first use; sentences wait in [queued] until it's ready). */
     private fun phoneSay(text: String, id: String, mode: Int) {
-        _lastProvider.value = "phone"
         val engine = tts ?: newEngine()
         if (ready) say(engine, text, id, mode) else queued.add(id to text)
     }
 
-    // ------------------------------------------------------------------ voice from the PC (Gemini, then Elsa)
+    // ------------------------------------------------------------------ neural voice (MP3 from the PC)
 
-    private data class Remote(val preset: CloudPreset, val gemini: String?, val only: String?)
-
-    /**
-     * Text asked to the PC as one request. Sentences that arrive while earlier audio is still being fetched or played
-     * join the next clip that hasn't been asked yet, so a long answer costs two or three requests, not one per sentence
-     * (Gemini's free tier counts requests).
-     */
-    private class Clip(val remote: Remote, val preview: Boolean) {
-        val ids = mutableListOf<String>()
-        val text = StringBuilder()
-        var audio: Deferred<CloudAudio?>? = null
-    }
+    private class Clip(val id: String, val text: String, val audio: Deferred<ByteArray?>, val preview: Boolean)
+    /** Sentences asked to the PC, in reading order: the next ones download while the first one plays. */
     private val clips = ArrayDeque<Clip>()
     private var playing: Clip? = null
     private var player: MediaPlayer? = null
 
-    private fun cloudSay(text: String, id: String, flush: Boolean, remote: Remote? = remote(), preview: Boolean = false) {
+    private fun cloudSay(text: String, id: String, flush: Boolean, preset: CloudPreset? = _cloudPreset.value, preview: Boolean = false) {
+        val fetch = cloudFetch
         if (flush) stopCloud()
-        if (remote == null || cloudFetch == null) { phoneSay(text, id, if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD); return }
-        val open = clips.lastOrNull()?.takeIf { it.audio == null && !it.preview && !preview && it.remote == remote }
-        val clip = open ?: Clip(remote, preview).also { clips.addLast(it) }
-        clip.ids += id
-        if (clip.text.isNotEmpty()) clip.text.append(' ')
-        clip.text.append(text)
-        pump()
-    }
-
-    /** Asks the first clip at once, the second only once the first is playing; then plays the first when ready. */
-    private fun pump() {
-        clips.getOrNull(0)?.let { fetch(it) }
-        if (player != null) clips.getOrNull(1)?.let { fetch(it) }
-        if (playing == null) playNext()
-    }
-
-    private fun fetch(clip: Clip) {
-        if (clip.audio != null) return
-        val f = cloudFetch ?: return
-        val text = clip.text.toString()
-        clip.audio = scope.async {
-            try { f(clip.remote.preset, clip.remote.gemini, clip.remote.only, text) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        if (preset == null || fetch == null) { phoneSay(text, id, if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD); return }
+        val audio = scope.async {
+            try { fetch(preset, text) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 _cloudError.value = e.message ?: e.javaClass.simpleName
                 null
             }
         }
+        clips.addLast(Clip(id, text, audio, preview))
+        if (playing == null) playNext()
     }
 
     private fun playNext() {
         val clip = clips.firstOrNull() ?: return
-        val audio = clip.audio ?: return
         playing = clip
         scope.launch {
-            val result = try { audio.await() } catch (e: CancellationException) { return@launch }
+            val bytes = try { clip.audio.await() } catch (e: CancellationException) { return@launch }
             if (playing !== clip) return@launch
-            if (result == null) {
-                if (clip.preview) { clips.remove(clip); playing = null; clip.ids.forEach { finished(it, run = false) } } else fallBack()
-                return@launch
-            }
-            play(clip, result)
+            if (bytes == null) { if (clip.preview) { clips.remove(clip); playing = null; finished(clip.id, run = false) } else fallBack(); return@launch }
+            play(clip, bytes)
         }
     }
 
-    /** The PC couldn't give any voice: this text and the rest are read by the phone, and for 5 minutes new ones too. */
+    /** The neural voice failed: this sentence and the rest are read by the phone, and for 5 minutes new ones too. */
     private fun fallBack() {
-        Log.i("Aurora", "Voice from the PC unavailable, using the phone's voice: ${_cloudError.value}")
+        Log.i("Aurora", "Neural voice unavailable, using the phone's voice: ${_cloudError.value}")
         cloudDownUntil = System.currentTimeMillis() + 5 * 60_000
         val rest = clips.toList()
-        rest.forEach { it.audio?.cancel() }
         clips.clear(); playing = null
-        rest.forEach { c ->
-            // One utterance for the clip's sentences: it ends with the last one's id and starts at the first one's offset.
-            offsets[c.ids.first()]?.let { offsets[c.ids.last()] = it }
-            c.ids.dropLast(1).forEach { callbacks.remove(it); offsets.remove(it) }
-            phoneSay(c.text.toString(), c.ids.last(), TextToSpeech.QUEUE_ADD)
-        }
+        rest.forEach { phoneSay(it.text, it.id, TextToSpeech.QUEUE_ADD) }
     }
 
-    private fun play(clip: Clip, audio: CloudAudio) {
-        val file = File(app.cacheDir, "aurora-voice-${clip.ids.first()}.${audio.ext}")
+    private fun play(clip: Clip, bytes: ByteArray) {
+        val file = File(app.cacheDir, "aurora-voice-${clip.id}.mp3")
         val mp = MediaPlayer()
         try {
-            file.writeBytes(audio.bytes)
+            file.writeBytes(bytes)
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             if (session != AudioManager.ERROR) mp.audioSessionId = session
             mp.setDataSource(file.absolutePath)
@@ -308,9 +239,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
             _cloudError.value = "audio non riproducibile: ${e.message}"
             fallBack(); return
         }
-        _lastProvider.value = audio.provider
-        if (audio.provider == "gemini") _cloudError.value = null
-        mp.setOnPreparedListener { if (player === mp) { it.start(); started(clip.ids.first()); pump() } }
+        mp.setOnPreparedListener { if (player === mp) { it.start(); started(clip.id) } }
         mp.setOnCompletionListener { clipDone(clip, mp, file) }
         mp.setOnErrorListener { _, _, _ -> clipDone(clip, mp, file); true }
         player = mp
@@ -323,12 +252,13 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         file.delete()
         if (playing !== clip) return
         clips.remove(clip); playing = null
-        clip.ids.forEach { finished(it, run = true) }
-        pump()
+        _cloudError.value = null
+        finished(clip.id, run = true)
+        playNext()
     }
 
     private fun stopCloud() {
-        clips.forEach { it.audio?.cancel() }
+        clips.forEach { it.audio.cancel() }
         clips.clear(); playing = null
         player?.let { runCatching { it.stop() }; runCatching { it.release() } }
         player = null
@@ -393,7 +323,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         offsets[id] = offset
         callbacks[id] = {}
         _speaking.value = true
-        if (cloudActive() || clips.isNotEmpty()) cloudSay(sentence, id, flush = false) else phoneSay(sentence, id, TextToSpeech.QUEUE_ADD)
+        if (cloudActive() || playing != null) cloudSay(sentence, id, flush = false) else phoneSay(sentence, id, TextToSpeech.QUEUE_ADD)
     }
 
     /** No more sentences: [onDone] runs when the last one has been read (at once if all were read already). */
@@ -524,8 +454,6 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         const val KEY_VOICE = "voice_name"
         const val KEY_ENGINE = "voice_engine"
         const val KEY_CLOUD = "voice_cloud"
-        const val KEY_GEMINI = "voice_gemini"
-        const val OFF = "off"
         const val PREVIEW_TEXT = "Ciao, sono Aurora. Ti parlerò con questa voce."
     }
 }

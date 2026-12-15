@@ -18,16 +18,3 @@ data class CloudPreset(val id: String, val label: String, val voice: String, val
         fun byId(id: String?) = ALL.firstOrNull { it.id == id }
     }
 }
-
-/** Gemini's female prebuilt voices (Google AI Studio TTS), with Google's own one-word description. */
-object GeminiVoices {
-    const val DEFAULT = "Kore"
-    val FEMALE = listOf(
-        "Kore" to "decisa", "Zephyr" to "luminosa", "Leda" to "giovanile", "Aoede" to "leggera", "Callirrhoe" to "rilassata",
-        "Autonoe" to "brillante", "Despina" to "morbida", "Erinome" to "chiara", "Laomedeia" to "vivace", "Achernar" to "delicata",
-        "Gacrux" to "matura", "Pulcherrima" to "diretta", "Vindemiatrix" to "gentile", "Sulafat" to "calda",
-    )
-}
-
-/** Audio of one sentence from the PC: [ext] mp3 or wav, [provider] gemini or edge. */
-class CloudAudio(val bytes: ByteArray, val ext: String, val provider: String)

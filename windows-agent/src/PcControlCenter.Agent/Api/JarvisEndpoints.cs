@@ -8,10 +8,7 @@ namespace PcControlCenter.Agent.Api;
 /// <param name="Rid">Phone's id for this request: the answer's sentences arrive as "speak" events with it while it is written.</param>
 public sealed record JarvisAskRequest(string Text, string? Rid = null);
 public sealed record JarvisConfirmRequest(bool Approve);
-/// <param name="Voice">Edge voice (Elsa…), with <paramref name="Rate"/> and <paramref name="Pitch"/>.</param>
-/// <param name="GeminiVoice">Gemini prebuilt voice tried first (Kore…), null = Edge only.</param>
-/// <param name="Only">"gemini" or "edge" to try only that one (previews in the settings).</param>
-public sealed record JarvisTtsRequest(string Text, string Voice, string Rate = "+0%", string Pitch = "+0Hz", string? GeminiVoice = null, string? Only = null);
+public sealed record JarvisTtsRequest(string Text, string Voice, string Rate = "+0%", string Pitch = "+0Hz");
 public sealed record JarvisEvalRequest(List<string>? Models);
 public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, string? Model, List<string>? FallbackModels, int? TimeoutSeconds, string? ApiKey, bool ClearApiKey = false,
     string? Provider = null, string? ReasoningEffort = null,
@@ -202,39 +199,16 @@ public static class JarvisEndpoints
             return Results.Ok(await ListModels(s, ct));
         });
 
-        // Aurora's voice for one sentence (base64): Gemini TTS with the AI Studio key while the free daily requests last,
-        // then Elsa (edge-tts on the PC). The phone falls back to its own voice when both fail.
-        j.MapPost("/tts", async (JarvisTtsRequest req, JarvisSettingsStore settings, GeminiVoiceService gemini, EdgeVoiceService edge, CancellationToken ct) =>
+        // Aurora's Microsoft neural voice: the MP3 of one sentence (base64), read by edge-tts on the PC. The phone falls
+        // back to its own voice when this fails.
+        j.MapPost("/tts", async (JarvisTtsRequest req, EdgeVoiceService voice, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(req.Text) || req.Text.Length > 3000) return Results.Ok(new { ok = false, error = "Testo vuoto o troppo lungo" });
-            string? geminiError = null;
-            if (req.GeminiVoice is not null && req.Only != "edge")
-            {
-                var llm = settings.Llm();
-                if (!llm.IsGemini || llm.ApiKey is null) geminiError = "serve la chiave di Google AI Studio (motore AI: Google Gemini)";
-                else
-                {
-                    try
-                    {
-                        var wav = await gemini.SynthesizeAsync(llm.ApiKey, req.Text, req.GeminiVoice, null, GeminiVoiceService.DefaultDailyLimit, ct);
-                        return Results.Ok(new { ok = true, audio = Convert.ToBase64String(wav), format = "wav", provider = "gemini", geminiUsed = gemini.Usage(GeminiVoiceService.DefaultDailyLimit).Used });
-                    }
-                    catch (Exception e) when (e is GeminiVoiceService.Unavailable or ArgumentException or FormatException) { geminiError = e.Message; }
-                }
-                if (req.Only == "gemini") return Results.Ok(new { ok = false, error = geminiError });
-            }
-            try
-            {
-                var mp3 = await edge.SynthesizeAsync(req.Text, req.Voice, req.Rate, req.Pitch, ct);
-                return Results.Ok(new { ok = true, audio = Convert.ToBase64String(mp3), format = "mp3", provider = "edge", geminiError });
-            }
-            catch (Exception e) when (e is EdgeVoiceService.Unavailable or ArgumentException or IOException)
-            {
-                return Results.Ok(new { ok = false, error = geminiError is null ? e.Message : $"Gemini: {geminiError}. Elsa: {e.Message}" });
-            }
+            try { return Results.Ok(new { ok = true, audio = Convert.ToBase64String(await voice.SynthesizeAsync(req.Text, req.Voice, req.Rate, req.Pitch, ct)) }); }
+            catch (Exception e) when (e is EdgeVoiceService.Unavailable or ArgumentException or IOException) { return Results.Ok(new { ok = false, error = e.Message }); }
         });
 
-                // Diagnostics: real measurements of the pipeline and the agent process.
+        // Diagnostics: real measurements of the pipeline and the agent process.
         j.MapGet("/diagnostics", (JarvisDiagnostics diagnostics, ProcessMetrics process, JarvisSettingsStore settings, HardwareHub hub, OpenAiCompatibleClient llm) =>
         {
             var snapshot = diagnostics.GetSnapshot();

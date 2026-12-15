@@ -76,7 +76,7 @@ confirmations and audit apply). Speech is handled on the phone.
 | POST | `/jarvis/confirm/{id}` | `{approve}` answers a risky action requested by JARVIS |
 | GET/PUT | `/jarvis/settings` | `{enabled, provider: gemini\|custom, baseUrl, model, fallbackModels, timeoutSeconds, reasoningEffort, fastModel, localIntents, smartToolSelection, disableThinking}`; PUT also takes `apiKey` / `clearApiKey` (write-only, DPAPI; GET returns only `hasApiKey`). `provider: gemini` always uses the official endpoint |
 | POST | `/jarvis/test` | checks endpoint and key: `{ok, models}` or `{ok:false, error}` |
-| POST | `/jarvis/tts` | `{text, voice, rate, pitch, geminiVoice?, only?}` → `{ok, audio, format: wav\|mp3, provider: gemini\|edge}`: Gemini TTS (AI Studio key, counted daily free requests) then the Microsoft voice via edge-tts; or `{ok:false, error}` |
+| POST | `/jarvis/tts` | `{text, voice, rate, pitch}` → `{ok, audio}` (MP3 base64, Microsoft neural voice via edge-tts on the PC) or `{ok:false, error}` |
 | GET | `/jarvis/diagnostics` · `/jarvis/trace` | measured latencies, request counts, last tool executions |
 
 ## Real-time events

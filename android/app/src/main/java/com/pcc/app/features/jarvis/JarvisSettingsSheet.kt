@@ -364,9 +364,9 @@ private fun SpotifySection() {
 }
 
 /**
- * Aurora's voice, stored on this phone, as a chain: a Gemini voice (AI Studio key, while today's free requests last),
- * then a Microsoft neural voice (edge-tts on the PC, free, no key), then one of the phone's own voices (engine: Google,
- * Samsung, SherpaTTS…). Each has a sample; answers always follow the chain, also when read sentence by sentence.
+ * Aurora's voice, stored on this phone: a Microsoft neural voice (read on the PC by edge-tts, free, no key) or one of
+ * the phone's own voices (engine: Google, Samsung, SherpaTTS…), each with a sample. Answers always use the chosen one,
+ * also when they're read sentence by sentence; when the neural voice fails the phone's voice takes over.
  */
 @Composable
 private fun VoiceSection(voice: PhoneVoice) {
@@ -376,30 +376,15 @@ private fun VoiceSection(voice: PhoneVoice) {
     val chosen by voice.voiceName.collectAsState()
     val cloud by voice.cloudPreset.collectAsState()
     val cloudError by voice.cloudError.collectAsState()
-    val gemini by voice.geminiVoice.collectAsState()
-    val provider by voice.lastProvider.collectAsState()
-    var allGemini by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { voice.loadVoices() }
     Text("Voce di Aurora", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
-    provider?.let { Text("Ultima frase letta da: " + when (it) { "gemini" -> "Gemini"; "edge" -> "voce Microsoft"; else -> "telefono" }, style = MaterialTheme.typography.bodySmall) }
-    if (cloudError != null) Text(cloudError!!, style = MaterialTheme.typography.bodySmall, color = Tokens.danger)
-
-    Text("1. Voce principale: Google AI Studio (Gemini)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-    Text("Usa la stessa chiave gratuita di Gemini. Il piano gratuito ha poche richieste vocali al giorno (circa 100): Aurora le conta e " +
-        "passa alla voce Microsoft prima del limite; il conteggio riparte ogni giorno alle 9 (mezzanotte in California). " +
-        "\"Ascolta\" usa una richiesta.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    VoiceRow("Non usare Gemini", null, gemini == null, { voice.setGeminiVoice(null) }, null)
-    val shown = if (allGemini) GeminiVoices.FEMALE else GeminiVoices.FEMALE.filter { it.first == gemini || it.first in listOf("Kore", "Zephyr", "Leda", "Aoede", "Sulafat") }
-    shown.forEach { (name, mood) -> VoiceRow("$name ($mood)", null, gemini == name, { voice.setGeminiVoice(name) }) { voice.previewGemini(name) } }
-    if (!allGemini) TextButton(onClick = { allGemini = true }) { Text("Tutte le voci femminili") }
-
-    Text("2. Riserva: voci Microsoft (gratis, lette dal PC)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-    VoiceRow("Nessuna", null, cloud == null, { voice.setCloudPreset(null) }, null)
+    Text("Voci Microsoft (gratis, lette dal PC)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     CloudPreset.ALL.forEach { p -> VoiceRow(p.label, null, cloud?.id == p.id, { voice.setCloudPreset(p) }) { voice.previewCloud(p) } }
+    if (cloudError != null) Text("Voce Microsoft non disponibile, uso quella del telefono: $cloudError", style = MaterialTheme.typography.bodySmall, color = Tokens.danger)
     Text("Sul PC serve il programma gratuito edge-tts (una volta sola, nel terminale: pip install edge-tts). Usa il servizio di lettura " +
         "di Edge, che non è ufficiale: se smette di funzionare, Aurora parla con la voce del telefono scelta qui sotto.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Text("3. Ultima riserva: voci del telefono (anche offline)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+    Text("Voci del telefono (anche offline)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
     if (engines.size > 1) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             engines.forEach { e -> FilterChip(engine == e.name, { voice.setEngine(e.name) }, { Text(e.label) }) }
@@ -410,21 +395,21 @@ private fun VoiceSection(voice: PhoneVoice) {
         list == null -> Text("Carico le voci del telefono…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         list.isEmpty() -> Text("Nessuna voce italiana in questo motore: Aurora usa la voce predefinita.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else -> {
-            VoiceRow("Predefinita del telefono", null, chosen == null, { voice.setVoice(null) }) { voice.preview(null) }
-            list.forEach { v -> VoiceRow(v.label, v.name, chosen == v.name, { voice.setVoice(v.name) }) { voice.preview(v.name) } }
+            VoiceRow("Predefinita del telefono", null, cloud == null && chosen == null, { voice.setCloudPreset(null); voice.setVoice(null) }) { voice.preview(null) }
+            list.forEach { v -> VoiceRow(v.label, v.name, cloud == null && chosen == v.name, { voice.setCloudPreset(null); voice.setVoice(v.name) }) { voice.preview(v.name) } }
         }
     }
 }
 
 @Composable
-private fun VoiceRow(label: String, detail: String?, selected: Boolean, onSelect: () -> Unit, onPreview: (() -> Unit)?) {
+private fun VoiceRow(label: String, detail: String?, selected: Boolean, onSelect: () -> Unit, onPreview: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected = selected, onClick = onSelect)
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyMedium)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (onPreview != null) TextButton(onClick = onPreview) { Text("Ascolta") }
+        TextButton(onClick = onPreview) { Text("Ascolta") }
     }
 }
 
