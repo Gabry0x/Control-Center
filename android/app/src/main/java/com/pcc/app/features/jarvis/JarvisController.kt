@@ -9,6 +9,7 @@ import com.pcc.core.agent.AgentClient
 import com.pcc.core.jarvis.JarvisReducer
 import com.pcc.core.jarvis.JarvisUi
 import com.pcc.core.jarvis.WakePhrase
+import com.pcc.core.jarvis.aiProblems
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -129,6 +130,7 @@ class JarvisController(
             val answeredAt = System.currentTimeMillis()
             _asking.value = false
             response.onSuccess { o ->
+                logAiProblems(request, o?.get("timing") as? JsonObject)
                 val a = (o?.get("answer") as? JsonPrimitive)?.contentOrNull.orEmpty()
                 val spoken = (o?.get("spoken") as? JsonPrimitive)?.intOrNull ?: 0
                 val after: () -> Unit = {
@@ -165,6 +167,14 @@ class JarvisController(
         if (streamed == 0) voice.beginStream()
         streamed++
         voice.streamSentence(text)
+    }
+
+    /**
+     * The real errors of the AI, written to the diagnostics log as soon as the answer arrives (also when the voice is
+     * then interrupted): each endpoint's code and text when nobody could answer, and why the backup took over.
+     */
+    private fun logAiProblems(request: String, timing: JsonObject?) {
+        aiProblems(timing).forEach { log("«${request.take(40)}» · $it") }
     }
 
     private fun logTiming(request: String, recognitionMs: Long?, heardAt: Long, answeredAt: Long, timing: JsonObject?) {

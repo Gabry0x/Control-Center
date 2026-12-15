@@ -93,6 +93,10 @@ public static class JarvisEndpoints
                     totalMs = Math.Round(sw.Elapsed.TotalMilliseconds), firstTextMs = firstText is { } f ? Math.Round(f) : (double?)null,
                     local = jarvis.LastTurnLocal, tier = jarvis.LastTurnLocal ? null : jarvis.LastTier?.ToString().ToLowerInvariant(),
                     model = jarvis.LastTurnLocal ? null : llm.LastModel,
+                    // The real errors: why the backup answered instead of the primary, or why nobody did.
+                    endpoint = jarvis.LastTurnLocal ? null : llm.LastEndpoint,
+                    fallback = jarvis.LastTurnLocal || jarvis.LastError is not null || llm.LastEndpoint != "backup" ? null : llm.LastFallback,
+                    error = jarvis.LastError,
                 },
             });
         });

@@ -4,6 +4,22 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.9.8] - 2026-12-15
+### Fixed
+- Aurora diceva spesso "il limite di Gemini è esaurito e anche la riserva non ha risposto" senza dire cosa era successo
+  davvero. Ora il messaggio riporta codice e testo reali di entrambe le AI (per esempio "Gemini non ha risposto (errore
+  429: You exceeded your current quota…) e anche la riserva FreeLLMAPI ha fallito (errore 502: All 3 attempted provider
+  key(s) failed authentication…)"), con il consiglio giusto per quel tipo di errore.
+- La riserva viene provata per qualunque errore di Gemini, non solo per la quota: anche un 400 generico, un modello
+  non trovato o una chiave rifiutata. Il motivo resta visibile nel registro Diagnostica.
+- FreeLLMAPI come riserva aveva solo 25 secondi per la prima parola, mentre il suo router ne usa fino a 45 per provare
+  un provider dopo l'altro: Aurora lo abbandonava mentre stava ancora cercando un modello libero. Ora ha 50 secondi.
+- Un 429 di FreeLLMAPI non viene più descritto come "piano gratuito di Gemini" e non blocca più FreeLLMAPI per 30
+  secondi sul PC: i limiti dei provider li gestisce il suo router.
+### Added
+- Registro Diagnostica dell'app: per ogni richiesta andata male, l'errore reale di Gemini e della riserva; quando
+  risponde la riserva, il motivo per cui Gemini è stato lasciato.
+
 ## [2.9.5] - 2026-12-15
 ### Fixed
 - Aurora con Gemini: errore 400 "Function call is missing a thought signature in functionCall parts". Le chiamate agli

@@ -220,6 +220,8 @@ public sealed class JarvisSettingsStore(string dataDirectory)
         return new LlmSettings(o.BaseUrl, key, o.Model, o.FallbackModels, timeout)
         {
             DisableThinking = o.DisableThinking,
+            Name = o.Provider == "freellmapi" ? "FreeLLMAPI" : "AI",
+            RouterManagesLimits = o.Provider == "freellmapi",
             ReasoningEffort = string.IsNullOrWhiteSpace(o.ReasoningEffort) ? null : o.ReasoningEffort,
             // The backup is for the Gemini preset (a custom endpoint may already be OpenAI or a local server).
             Backup = !o.OpenAiBackup || o.Provider != "gemini" ? null

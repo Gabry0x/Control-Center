@@ -117,6 +117,11 @@ public sealed class JarvisAssistant
     /// <summary>Kind of the last request that went to the AI (diagnostics).</summary>
     public AiTier? LastTier { get; private set; }
 
+    /// <summary>Each endpoint's real answer, for the diagnostics: what failed first and what the backup said.</summary>
+    public static string DescribeFailure(LlmException e) => e is BackupFailedException b
+        ? $"{b.Primary.Endpoint ?? "AI"} {b.Primary.Brief(300)} · riserva {b.Backup.Endpoint ?? "AI"} {b.Backup.Brief(300)}"
+        : $"{e.Endpoint ?? "AI"} {e.Brief(300)}";
+
     /// <summary>
     /// How much the request needs, decided on the PC at no cost (no extra AI call). The user can force it by voice:
     /// "pensa bene / ragionaci / con calma / approfondisci" = Deep, "rispondi veloce / in breve / al volo" = Quick.
@@ -150,6 +155,11 @@ public sealed class JarvisAssistant
     public JarvisState State { get; private set; } = JarvisState.Standby;
     /// <summary>The last request was answered on the PC, with no AI call.</summary>
     public bool LastTurnLocal { get; private set; }
+    /// <summary>
+    /// Real error of the last request that failed (each endpoint's code and text: "Gemini errore 429: … · FreeLLMAPI
+    /// errore 502: …"), null when it was answered. Shown in the app's diagnostics log.
+    /// </summary>
+    public string? LastError { get; private set; }
 
     /// <summary>
     /// One sentence of the answer being written, sent to the phone as soon as it is complete ("speak" event) so the voice
@@ -208,6 +218,7 @@ public sealed class JarvisAssistant
         var sw = Stopwatch.StartNew();
         var answer = new StringBuilder();
         var local = false;
+        LastError = null;
         var success = true;
         void Write(string s) { if (s.Length == 0) return; answer.Append(s); output.TryWrite(s); }
 
@@ -269,7 +280,8 @@ public sealed class JarvisAssistant
             var msg = Composer.Say(Situation.AiUnavailable, Slots.Of(("reason", e.UserMessage ?? e.Message)));
             output.TryWrite((answer.Length > 0 ? " " : "") + msg);
             AddLine("assistant", (answer.Length > 0 ? answer.ToString().Trim() + " " : "") + msg);
-            Emit("error", new JsonObject { ["message"] = e.Message });
+            LastError = DescribeFailure(e);
+            Emit("error", new JsonObject { ["message"] = e.Message, ["detail"] = LastError });
             SetState(JarvisState.Error, e.Message);
         }
         catch (Exception e)

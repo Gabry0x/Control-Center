@@ -115,19 +115,50 @@ public class OpenAiBackupTests
     }
 
     [Fact]
-    public async Task Other_errors_and_no_backup_do_not_touch_openai()
+    public async Task Without_a_backup_openai_is_never_called()
     {
         var openAi = 0;
-        var handler = new Handler(req =>
-        {
-            if (!req.RequestUri!.Host.Contains("googleapis")) { openAi++; return Json(HttpStatusCode.OK, Ok); }
-            return Json(HttpStatusCode.BadRequest, """{"error":{"message":"API key not valid. Please pass a valid API key."}}""");
-        });
-        await Assert.ThrowsAnyAsync<LlmException>(() => new OpenAiCompatibleClient(WithBackup, handler).CompleteAsync(History(), new JsonArray(), default));
         var noBackup = new OpenAiCompatibleClient(() => LlmSettings.Default with { ApiKey = "k", FallbackModels = Array.Empty<string>() },
-            new Handler(_ => Json(HttpStatusCode.TooManyRequests, Exhausted)));
-        await Assert.ThrowsAnyAsync<LlmException>(() => noBackup.CompleteAsync(History(), new JsonArray(), default));
+            new Handler(req =>
+            {
+                if (!req.RequestUri!.Host.Contains("googleapis")) { openAi++; return Json(HttpStatusCode.OK, Ok); }
+                return Json(HttpStatusCode.TooManyRequests, Exhausted);
+            }));
+        var e = await Assert.ThrowsAnyAsync<LlmException>(() => noBackup.CompleteAsync(History(), new JsonArray(), default));
         Assert.Equal(0, openAi);
+        Assert.Equal(429, e.Status);
+        Assert.Contains("errore 429: Resource has been exhausted", e.UserMessage);
+    }
+
+    [Theory] // not only quota errors: whatever Gemini answers, the backup is asked before giving up
+    [InlineData(HttpStatusCode.BadRequest, """{"error":{"code":400,"message":"Request contains an invalid argument.","status":"INVALID_ARGUMENT"}}""", "errore 400: Request contains an invalid argument.")]
+    [InlineData(HttpStatusCode.BadRequest, """{"error":{"code":400,"message":"API key not valid. Please pass a valid API key."}}""", "errore 400: API key not valid")]
+    [InlineData(HttpStatusCode.NotFound, """{"error":{"code":404,"message":"models/gemini-9 is not found for API version v1beta"}}""", "errore 404: models/gemini-9 is not found")]
+    [InlineData(HttpStatusCode.Forbidden, """{"error":{"code":403,"message":"Permission denied"}}""", "errore 403: Permission denied")]
+    public async Task Any_gemini_error_continues_on_the_backup_and_says_why(HttpStatusCode code, string error, string expected)
+    {
+        var client = new OpenAiCompatibleClient(WithBackup, new Handler(req => req.RequestUri!.Host.Contains("googleapis")
+            ? Json(code, error)
+            : Json(HttpStatusCode.OK, Ok.Replace("MODEL", "gpt-5-mini"))));
+        Assert.Equal("ok", (await client.CompleteAsync(History(), new JsonArray(), default)).Content);
+        Assert.Equal("backup", client.LastEndpoint);
+        Assert.StartsWith("Gemini " + expected, client.LastFallback);
+        Assert.EndsWith("risposto da OpenAI", client.LastFallback);
+    }
+
+    [Fact]
+    public async Task Primary_answering_clears_the_fallback_reason()
+    {
+        var fail = true;
+        var client = new OpenAiCompatibleClient(WithBackup, new Handler(req => req.RequestUri!.Host.Contains("googleapis") && fail
+            ? Json(HttpStatusCode.ServiceUnavailable, """{"error":{"code":503,"message":"overloaded"}}""")
+            : Json(HttpStatusCode.OK, Ok.Replace("MODEL", "x"))));
+        await client.CompleteAsync(History(), new JsonArray(), default);
+        Assert.NotNull(client.LastFallback);
+        fail = false;
+        await client.CompleteAsync(History(), new JsonArray(), default);
+        Assert.Equal("primary", client.LastEndpoint);
+        Assert.Null(client.LastFallback);
     }
 
     [Fact]
@@ -138,6 +169,59 @@ public class OpenAiBackupTests
             : Json(HttpStatusCode.Unauthorized, """{"error":{"message":"Incorrect API key provided"}}""")));
         var e = await Assert.ThrowsAnyAsync<LlmException>(() => client.CompleteAsync(History(), new JsonArray(), default));
         Assert.Contains("riserva OpenAI", e.UserMessage);
+        Assert.Contains("errore 429: Resource has been exhausted", e.UserMessage); // Gemini's real answer
+        Assert.Contains("errore 401: Incorrect API key provided", e.UserMessage);   // and OpenAI's
+        Assert.Contains("chiave di OpenAI", e.UserMessage);
+        var both = Assert.IsType<BackupFailedException>(e);
+        Assert.Equal("Gemini errore 429: Resource has been exhausted (e.g. check quota). · riserva OpenAI errore 401: Incorrect API key provided",
+            JarvisAssistant.DescribeFailure(both));
+    }
+
+    private static LlmSettings WithFreeLlmApi() => LlmSettings.Default with
+    {
+        ApiKey = "AIza-test", FallbackModels = Array.Empty<string>(),
+        Backup = LlmSettings.FreeLlmApiBackup(null, "freellmapi-user-test", null, TimeSpan.FromSeconds(30)),
+    };
+
+    [Fact]
+    public async Task FreeLlmApi_errors_are_reported_as_its_own_not_as_gemini_quota()
+    {
+        // FreeLLMAPI's real answer when all its provider keys failed (fallback-loop.ts exhaustedRetryError).
+        const string authFailed = """{"error":{"message":"All 3 attempted provider key(s) failed authentication. Check the provider keys in the dashboard. Attempt trail: groq/llama (auth), mistral/small (auth), cerebras/qwen (auth). Last error: 401 invalid key","type":"provider_error","code":"provider_authentication_failed"}}""";
+        var client = new OpenAiCompatibleClient(WithFreeLlmApi, new Handler(req => req.RequestUri!.Host.Contains("googleapis")
+            ? Json(HttpStatusCode.TooManyRequests, """{"error":{"code":429,"message":"You exceeded your current quota. Please retry in 23.4s.","status":"RESOURCE_EXHAUSTED"}}""")
+            : Json(HttpStatusCode.BadGateway, authFailed)));
+        var e = await Assert.ThrowsAnyAsync<LlmException>(() => client.CompleteAsync(History(), new JsonArray(), default));
+        Assert.Contains("Gemini non ha risposto (errore 429: You exceeded your current quota", e.UserMessage);
+        Assert.Contains("riserva FreeLLMAPI ha fallito (errore 502: All 3 attempted provider key(s) failed authentication", e.UserMessage);
+        Assert.Contains("log di FreeLLMAPI", e.UserMessage);
+        Assert.DoesNotContain("piano gratuito", e.UserMessage);
+    }
+
+    [Fact]
+    public async Task FreeLlmApi_rate_limit_is_not_cooled_locally_and_does_not_blame_gemini()
+    {
+        var freeCalls = 0;
+        const string limited = """{"error":{"message":"All models exhausted: 12 routes checked (12 rate-limited or on cooldown). Soonest reset ~40s","type":"rate_limit_error"}}""";
+        var client = new OpenAiCompatibleClient(WithFreeLlmApi, new Handler(req =>
+        {
+            if (req.RequestUri!.Host.Contains("googleapis")) return Json(HttpStatusCode.TooManyRequests, Exhausted);
+            freeCalls++;
+            return Json(HttpStatusCode.TooManyRequests, limited);
+        }));
+        var e = await Assert.ThrowsAnyAsync<LlmException>(() => client.CompleteAsync(History(), new JsonArray(), default));
+        Assert.Contains("errore 429: All models exhausted", e.UserMessage);
+        await Assert.ThrowsAnyAsync<LlmException>(() => client.CompleteAsync(History(), new JsonArray(), default));
+        Assert.Equal(2, freeCalls); // the router keeps its own cooldowns: asked again, not refused locally for 40 s
+    }
+
+    [Fact]
+    public void FreeLlmApi_gets_the_time_its_router_needs_to_fail_over()
+    {
+        var s = LlmSettings.FreeLlmApiBackup(null, "k", null, TimeSpan.FromSeconds(30));
+        Assert.True(s.FirstTokenTimeout > TimeSpan.FromSeconds(45)); // FreeLLMAPI's default failover budget
+        Assert.True(s.Timeout >= TimeSpan.FromSeconds(90));
+        Assert.True(s.RouterManagesLimits);
     }
 
     [Fact]

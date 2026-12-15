@@ -79,11 +79,24 @@ public sealed record LlmSettings(string BaseUrl, string? ApiKey, string Model, I
             ReasoningEffort = null,
             AllowModelOverride = false,
             Name = "FreeLLMAPI",
-            FirstTokenTimeout = TimeSpan.FromSeconds(25),
+            // The router tries provider after provider before the first byte (its default failover budget is 45 s):
+            // giving up at 25 s, as before, cut it off while it was still looking for a free model.
+            FirstTokenTimeout = TimeSpan.FromSeconds(50),
+            Timeout = timeout < TimeSpan.FromSeconds(90) ? TimeSpan.FromSeconds(90) : timeout,
+            RouterManagesLimits = true,
         };
 
-    /// <summary>Name of this endpoint in messages to the user ("OpenAI", "FreeLLMAPI").</summary>
+    /// <summary>Name of this endpoint in messages to the user ("Gemini", "OpenAI", "FreeLLMAPI").</summary>
     public string Name { get; init; } = "AI";
+
+    /// <summary>Name shown to the user: the official Gemini endpoint is "Gemini" even when not named explicitly.</summary>
+    public string Label => Name == "AI" && IsGemini ? "Gemini" : Name;
+
+    /// <summary>
+    /// A router (FreeLLMAPI) tracks its providers' limits and cooldowns itself: no local cooldown of its model ("auto"),
+    /// which would refuse requests for seconds without even asking it.
+    /// </summary>
+    public bool RouterManagesLimits { get; init; }
     public const string DefaultOpenAiModel = "gpt-5-mini";
 
     /// <summary>Settings for the OpenAI backup with the user's key and <paramref name="model"/>.</summary>
@@ -130,6 +143,24 @@ public class LlmException(string message, bool retryable = false, string? userMe
     public bool Retryable { get; } = retryable;
     /// <summary>Short Italian explanation for the user, when the technical message is not suitable.</summary>
     public string? UserMessage { get; } = userMessage;
+    /// <summary>HTTP status the endpoint answered with (null: no answer at all, a timeout or a broken stream).</summary>
+    public int? Status { get; internal set; }
+    /// <summary>The endpoint's own error text, as it sent it.</summary>
+    public string? Detail { get; internal set; }
+    /// <summary>Endpoint that failed ("Gemini", "FreeLLMAPI"…).</summary>
+    public string? Endpoint { get; internal set; }
+
+    /// <summary>
+    /// What really happened, short, for the user and the diagnostics log: "429 You exceeded your current quota…",
+    /// "nessuna risposta entro 15 s", "non raggiungibile (Connection refused)".
+    /// </summary>
+    public string Brief(int max = 160)
+    {
+        static string Clip(string t, int n) { t = System.Text.RegularExpressions.Regex.Replace(t, @"\s+", " ").Trim(); return t.Length > n ? t[..n].TrimEnd() + "…" : t; }
+        if (Status is { } code) return string.IsNullOrWhiteSpace(Detail) ? $"errore {code}" : $"errore {code}: {Clip(Detail!, max)}";
+        if (!string.IsNullOrWhiteSpace(Detail)) return Clip(Detail!, max);
+        return Clip(Message, max);
+    }
 }
 
 /// <summary>
@@ -152,6 +183,14 @@ internal sealed class EffortRejected(string message) : LlmException(message, ret
 
 /// <summary>The endpoint could not be reached at all (no connection, DNS): the backup can take over.</summary>
 internal sealed class EndpointUnreachable(string message) : LlmException(message);
+
+/// <summary>The backup was asked too and failed as well: both real errors are kept for the diagnostics.</summary>
+public sealed class BackupFailedException(string message, string userMessage, LlmException primary, LlmException backup)
+    : LlmException(message, userMessage: userMessage)
+{
+    public LlmException Primary { get; } = primary;
+    public LlmException Backup { get; } = backup;
+}
 
 /// <summary>
 /// The endpoint did not answer in time. With a backup configured it takes over at once: retrying the same overloaded
@@ -210,7 +249,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         if (status != HttpStatusCode.BadRequest || e is ModelUnavailable || e.UserMessage == KeyRejectedMessage) return e;
         if (Effort(s, model) is not { } sent) return e;
         _effortRejected[model + "|" + sent] = true;
-        return e as EffortRejected ?? new EffortRejected($"{model} refused reasoning_effort '{sent}': {e.Message}");
+        return e as EffortRejected ?? Tag(new EffortRejected($"{model} refused reasoning_effort '{sent}': {e.Message}"), s, e.Status, e.Detail);
     }
 
     private sealed class Restore(Action undo) : IDisposable { public void Dispose() => undo(); }
@@ -233,29 +272,49 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     {
         var now = DateTimeOffset.UtcNow;
         var all = Models(s);
-        var ready = all.Where(m => !_cooldown.TryGetValue(m, out var c) || c.Until <= now).ToList();
+        var ready = all.Where(m => !_cooldown.TryGetValue(CoolKey(s, m), out var c) || c.Until <= now).ToList();
         if (ready.Count > 0) return ready;
-        var soonest = all.Select(m => _cooldown[m]).OrderBy(c => c.Until).First();
+        var soonest = all.Select(m => _cooldown[CoolKey(s, m)]).OrderBy(c => c.Until).First();
         var wait = soonest.Until - now;
-        throw new RateLimited(soonest.Error.Message, TimeSpan.Zero, exhausted: true, wait,
-            soonest.Error.MissingKey ? soonest.Error.UserMessage : RateLimitMessage(wait), soonest.Error.MissingKey);
+        // Not asked again before the reset: the error is the one it gave last time, with its real code and text.
+        throw Tag(new RateLimited(soonest.Error.Message, TimeSpan.Zero, exhausted: true, wait,
+            soonest.Error.MissingKey ? soonest.Error.UserMessage : RateLimitMessage(s, wait, soonest.Error), soonest.Error.MissingKey),
+            s, soonest.Error.Status, soonest.Error.Detail);
     }
 
-    private void Cool(string model, RateLimited e)
+    private static string CoolKey(LlmSettings s, string model) => s.BaseUrl.TrimEnd('/') + "|" + model;
+
+    private void Cool(LlmSettings s, string model, RateLimited e)
     {
-        if (e.Exhausted) _cooldown[model] = (DateTimeOffset.UtcNow + (e.ResetAfter ?? TimeSpan.FromSeconds(30)), e);
+        if (e.Exhausted && !s.RouterManagesLimits) _cooldown[CoolKey(s, model)] = (DateTimeOffset.UtcNow + (e.ResetAfter ?? TimeSpan.FromSeconds(30)), e);
     }
 
-    internal static string RateLimitMessage(TimeSpan? reset)
+    private static T Tag<T>(T e, LlmSettings s, int? status, string? detail) where T : LlmException
+    {
+        e.Endpoint = s.Label;
+        e.Status = status;
+        e.Detail = detail;
+        return e;
+    }
+
+    /// <summary>
+    /// A 429. Only Gemini's own answer is described as Gemini's free-tier limit; anything else is named by its endpoint,
+    /// and the real code and text always follow (a router's 429 is not "Gemini's quota").
+    /// </summary>
+    internal static string RateLimitMessage(LlmSettings s, TimeSpan? reset, LlmException? cause = null)
     {
         var when = reset is { } r && r > TimeSpan.Zero ? $" Riprova tra circa {Math.Max(1, (int)Math.Ceiling(r.TotalSeconds))} secondi." : "";
-        return "il limite di richieste del modello AI è esaurito (il piano gratuito di Gemini ha un tetto al minuto e al giorno)." + when +
-               " Puoi scegliere un altro modello nelle impostazioni di Aurora. I comandi comuni funzionano comunque.";
+        var what = s.IsGemini
+            ? "Gemini ha rifiutato la richiesta: limite di richieste raggiunto (il piano gratuito ha un tetto al minuto e al giorno per ogni modello)"
+            : $"{(s.Label == "AI" ? "il servizio AI" : s.Label)} ha rifiutato la richiesta: limite di richieste raggiunto";
+        var real = cause is null ? "" : $" Risposta: {cause.Brief(120)}.";
+        return what + "." + real + when + " Puoi scegliere un altro modello nelle impostazioni di Aurora. I comandi comuni funzionano comunque.";
     }
 
-    internal static string MissingKeyMessage(string model) =>
-        $"Il servizio AI non ha una chiave API utilizzabile per il modello «{model}». Inserisci la chiave nelle impostazioni di Aurora" +
-        " (per Gemini: aistudio.google.com/apikey). I comandi comuni funzionano comunque.";
+    internal static string MissingKeyMessage(LlmSettings s, string model) => s.RouterManagesLimits
+        ? $"{s.Label} non ha una chiave utilizzabile per il modello «{model}»: aggiungi o riattiva le chiavi dei provider nella dashboard di {s.Label}. I comandi comuni funzionano comunque."
+        : $"Il servizio AI non ha una chiave API utilizzabile per il modello «{model}». Inserisci la chiave nelle impostazioni di Aurora" +
+          " (per Gemini: aistudio.google.com/apikey). I comandi comuni funzionano comunque.";
 
     internal const string KeyRejectedMessage =
         "la chiave API è stata rifiutata. Controlla la chiave nelle impostazioni di Aurora (per Gemini creala gratis su aistudio.google.com/apikey).";
@@ -263,14 +322,26 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     /// <summary>Endpoint that served the last successful request: "primary" or "backup".</summary>
     public string? LastEndpoint { get; private set; }
 
-    /// <summary>The primary endpoint is unavailable for now (see remarks) and a backup is configured: switch to it.</summary>
+    /// <summary>
+    /// Why the last request left the primary for the backup ("Gemini errore 429: …"), null when the primary answered.
+    /// Shown in the app's diagnostics log.
+    /// </summary>
+    public string? LastFallback { get; private set; }
+
+    private void Served(string endpoint, LlmSettings s, LlmException? primaryFailure)
+    {
+        LastEndpoint = endpoint;
+        LastFallback = primaryFailure is null ? null : $"{s.Label} {primaryFailure.Brief()} → risposto da {s.Backup!.Label}";
+    }
+
+    /// <summary>The primary endpoint failed and a backup is configured: switch to it.</summary>
     /// <remarks>
-    /// The backup takes over when the primary can't serve right now: quota or rate limit (429), overload or server error
-    /// (503 "high demand", other 5xx), timeouts, an interrupted stream, or no connection. Not for a wrong key, a bad
-    /// request or an unknown model: those need the user's attention and the backup would only hide them.
+    /// Any failure, not only a quota: a 429, a 5xx, a timeout, no connection, but also a 400, an unknown model or a refused
+    /// key. Telling 429s apart from the rest guessed wrong too often (a generic Gemini 400 left the user without an
+    /// answer while the backup was idle); the primary's real error is kept in <see cref="LastFallback"/> and shown in the
+    /// app's diagnostics, so a key or model that needs fixing is still visible.
     /// </remarks>
-    private static bool UseBackup(LlmSettings s, LlmException e) => s.Backup is not null &&
-        (e is RateLimited { MissingKey: false } || e is EndpointUnreachable || (e.Retryable && e is not RateLimited));
+    private static bool UseBackup(LlmSettings s, LlmException e) => s.Backup is not null;
 
     public async Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
     {
@@ -278,7 +349,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         try
         {
             var reply = await CompleteWithAsync(s, messages, tools, ct);
-            LastEndpoint = "primary";
+            Served("primary", s, null);
             return reply;
         }
         catch (LlmException e) when (UseBackup(s, e))
@@ -286,20 +357,34 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             try
             {
                 var reply = await CompleteWithAsync(s.Backup!, messages, tools, ct);
-                LastEndpoint = "backup";
+                Served("backup", s, e);
                 return reply;
             }
-            catch (LlmException b) { throw BackupFailed(s.Backup!, e, b); }
+            catch (LlmException b) { throw BackupFailed(s, e, b); }
         }
     }
 
-    /// <summary>Both failed: the user hears about the backup (the primary's limit is already known to be the cause).</summary>
-    private static LlmException BackupFailed(LlmSettings backupSettings, LlmException primary, LlmException backup) =>
-        new($"{primary.Message} — {backupSettings.Name} backup failed too: {backup.Message}", userMessage:
-            (primary is RateLimited ? "il limite di Gemini è esaurito" : "Gemini non è disponibile in questo momento") +
-            $" e anche la riserva {backupSettings.Name} non ha risposto (" +
-            (backup.UserMessage ?? backup.Message) + $"). Controlla la riserva {backupSettings.Name} nelle impostazioni di Aurora" +
-            (backupSettings.Name == "FreeLLMAPI" ? " e che FreeLLMAPI sia avviato sul PC." : "."));
+    /// <summary>
+    /// Both failed: the user hears each endpoint's real answer (code and text), not a guess such as "quota exhausted",
+    /// and what to check on the backup for that kind of failure.
+    /// </summary>
+    private static BackupFailedException BackupFailed(LlmSettings s, LlmException primary, LlmException backup)
+    {
+        var b = s.Backup!;
+        var hint = backup switch
+        {
+            EndpointUnreachable => b.RouterManagesLimits ? $"Controlla che {b.Label} sia avviato sul PC." : "Controlla la connessione a internet.",
+            TimedOut => $"{b.Label} non ha trovato un modello che rispondesse in tempo: guarda i suoi log.",
+            RateLimited { MissingKey: true } => backup.UserMessage!,
+            _ when backup.UserMessage == KeyRejectedMessage => $"Controlla la chiave di {b.Label} nelle impostazioni di Aurora.",
+            _ when b.RouterManagesLimits => $"Il dettaglio è nei log di {b.Label}.",
+            _ => $"Controlla la riserva {b.Label} nelle impostazioni di Aurora.",
+        };
+        return new BackupFailedException(
+            $"{s.Label}: {primary.Message} — {b.Label} backup failed too: {backup.Message}",
+            $"{s.Label} non ha risposto ({primary.Brief(100)}) e anche la riserva {b.Label} ha fallito ({backup.Brief(140)}). {hint}",
+            primary, backup);
+    }
 
     private async Task<LlmReply> CompleteWithAsync(LlmSettings s, IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
     {
@@ -315,7 +400,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                     LastModel = reply.Model;
                     return reply;
                 }
-                catch (RateLimited e) when (e.Exhausted) { last = e; Cool(model, e); break; } // no capacity: next model, no retry
+                catch (RateLimited e) when (e.Exhausted) { last = e; Cool(s, model, e); break; } // no capacity: next model, no retry
                 catch (TimedOut) when (s.Backup is not null) { throw; }                       // the backup answers sooner
                 catch (TimedOut e) { last = e; break; }                                       // next model, no retry of a stuck one
                 catch (EffortRejected e) when (effortRetries++ < 2) { last = e; attempt--; }    // same model, next effort
@@ -405,22 +490,34 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         timeout.CancelAfter(s.Timeout);
         HttpResponseMessage res;
         try { res = await _http.SendAsync(req, timeout.Token); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimedOut($"The AI did not answer within {s.Timeout.TotalSeconds:0} s"); }
-        catch (HttpRequestException e) { throw new EndpointUnreachable($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw NoAnswer(s, model, s.Timeout); }
+        catch (HttpRequestException e) { throw Unreachable(s, e); }
 
         using (res)
         {
             string text;
             try { text = await res.Content.ReadAsStringAsync(timeout.Token); }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimedOut($"The AI did not answer within {s.Timeout.TotalSeconds:0} s"); }
-            if (!res.IsSuccessStatusCode) throw Rejected(Failure(res, text, model), s, model, res.StatusCode);
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw NoAnswer(s, model, s.Timeout); }
+            if (!res.IsSuccessStatusCode) throw Rejected(Failure(s, res, text, model), s, model, res.StatusCode);
             return Parse(text, model, res.Headers.TryGetValues("X-Routed-Via", out var via) ? via.FirstOrDefault() : null);
         }
     }
 
-    private static LlmException Failure(HttpResponseMessage res, string body, string model)
+    private static TimedOut NoAnswer(LlmSettings s, string model, TimeSpan after, string? what = null) =>
+        Tag(new TimedOut(what ?? $"The AI did not answer within {after.TotalSeconds:0} s"), s, null, $"nessuna risposta da {model} entro {after.TotalSeconds:0} s");
+
+    private static EndpointUnreachable Unreachable(LlmSettings s, HttpRequestException e) =>
+        Tag(new EndpointUnreachable($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."),
+            s, null, $"{s.BaseUrl} non raggiungibile ({e.Message})");
+
+    private static LlmException Failure(LlmSettings s, HttpResponseMessage res, string body, string model)
     {
         var detail = ErrorMessage(body) ?? res.ReasonPhrase ?? "";
+        return Tag(FailureOf(s, res, detail, model), s, (int)res.StatusCode, detail);
+    }
+
+    private static LlmException FailureOf(LlmSettings s, HttpResponseMessage res, string detail, string model)
+    {
         return res.StatusCode switch
         {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
@@ -428,20 +525,20 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             // Gemini answers 400 "API key not valid" (not 401) for a wrong key.
             HttpStatusCode.BadRequest when System.Text.RegularExpressions.Regex.IsMatch(detail, @"api[ _-]?key", System.Text.RegularExpressions.RegexOptions.IgnoreCase) =>
                 new LlmException($"The AI endpoint refused the API key: {detail}", userMessage: KeyRejectedMessage),
-            HttpStatusCode.TooManyRequests => RateLimit(res, model, detail),
+            HttpStatusCode.TooManyRequests => RateLimit(s, res, model, detail),
             // A reasoning_effort the model does not support ("minimal"/"none" on some Gemini versions): retried without it.
             HttpStatusCode.BadRequest when System.Text.RegularExpressions.Regex.IsMatch(detail, @"reasoning|thinking", System.Text.RegularExpressions.RegexOptions.IgnoreCase) =>
                 new EffortRejected($"{model} refused the reasoning effort: {detail}"),
             HttpStatusCode.NotFound or HttpStatusCode.BadRequest when detail.Contains("model", StringComparison.OrdinalIgnoreCase) =>
                 new ModelUnavailable($"Model '{model}' is not available: {detail}"),
             // Some routers answer 5xx (not 429) when no route has a usable key: same handling, no pointless retries.
-            >= HttpStatusCode.InternalServerError when RouterExhausted(detail) => RateLimit(res, model, detail),
+            >= HttpStatusCode.InternalServerError when RouterExhausted(detail) => RateLimit(s, res, model, detail),
             >= HttpStatusCode.InternalServerError => new LlmException($"AI server error ({(int)res.StatusCode}) with {model}: {detail}", retryable: true),
             _ => new LlmException($"AI request failed ({(int)res.StatusCode}) with {model}: {detail}"),
         };
     }
 
-    private static RateLimited RateLimit(HttpResponseMessage res, string model, string detail)
+    private static RateLimited RateLimit(LlmSettings s, HttpResponseMessage res, string model, string detail)
     {
         var exhausted = RouterExhausted(detail);
         var missingKey = System.Text.RegularExpressions.Regex.IsMatch(detail, @"no candidate model|no usable key|usable provider key", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -450,8 +547,9 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         TimeSpan? reset = res.Headers.RetryAfter?.Delta;
         if (m.Success && double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var n))
             reset = m.Groups[2].Value.ToLowerInvariant() switch { "ms" => TimeSpan.FromMilliseconds(n), "m" or "min" => TimeSpan.FromMinutes(n), _ => TimeSpan.FromSeconds(n) };
-        if (missingKey) return new RateLimited($"No usable provider key for {model}: {detail}", TimeSpan.Zero, exhausted: true, reset, MissingKeyMessage(model), missingKey: true);
-        return new RateLimited($"Rate limited by {model}: {detail}", RetryDelay(res), exhausted, reset, exhausted ? RateLimitMessage(reset) : null);
+        if (missingKey) return new RateLimited($"No usable provider key for {model}: {detail}", TimeSpan.Zero, exhausted: true, reset, MissingKeyMessage(s, model), missingKey: true);
+        var cause = new LlmException(detail) { Status = (int)res.StatusCode, Detail = detail };
+        return new RateLimited($"Rate limited by {model} ({(int)res.StatusCode}): {detail}", RetryDelay(res), exhausted, reset, RateLimitMessage(s, reset, cause));
     }
 
     private static bool RouterExhausted(string detail) =>
@@ -522,7 +620,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                 bool hasNext;
                 try { hasNext = await primary.MoveNextAsync(); }
                 catch (LlmException e) when (!emitted && UseBackup(s, e)) { switchToBackup = e; break; }
-                if (!hasNext) { LastEndpoint = "primary"; yield break; }
+                if (!hasNext) { Served("primary", s, null); yield break; }
                 emitted = true;
                 yield return primary.Current;
             }
@@ -532,8 +630,8 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         {
             bool hasNext;
             try { hasNext = await backup.MoveNextAsync(); }
-            catch (LlmException b) { throw BackupFailed(s.Backup!, switchToBackup!, b); }
-            if (!hasNext) { LastEndpoint = "backup"; yield break; }
+            catch (LlmException b) { throw BackupFailed(s, switchToBackup!, b); }
+            if (!hasNext) { Served("backup", s, switchToBackup); yield break; }
             yield return backup.Current;
         }
     }
@@ -555,7 +653,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                         bool hasNext;
                         try { hasNext = await enumerator.MoveNextAsync(); }
                         catch (ModelUnavailable e) when (!emitted) { failure = e; break; }
-                        catch (RateLimited e) when (e.Exhausted && !emitted) { failure = e; Cool(model, e); break; }
+                        catch (RateLimited e) when (e.Exhausted && !emitted) { failure = e; Cool(s, model, e); break; }
                         catch (LlmException e) when (e.Retryable && !emitted) { failure = e; break; }
                         if (!hasNext) { LastModel = model; yield break; }
                         emitted = true;
@@ -589,12 +687,12 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
 
         HttpResponseMessage res;
         try { res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimedOut(TimeoutMessage(false)); }
-        catch (HttpRequestException e) { throw new EndpointUnreachable($"AI endpoint unreachable at {s.BaseUrl} ({e.Message}). Check the internet connection and the Aurora endpoint."); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw NoAnswer(s, model, total.IsCancellationRequested ? s.Timeout : silence, TimeoutMessage(false)); }
+        catch (HttpRequestException e) { throw Unreachable(s, e); }
 
         using (res)
         {
-            if (!res.IsSuccessStatusCode) throw Rejected(Failure(res, await res.Content.ReadAsStringAsync(ct), model), s, model, res.StatusCode);
+            if (!res.IsSuccessStatusCode) throw Rejected(Failure(s, res, await res.Content.ReadAsStringAsync(ct), model), s, model, res.StatusCode);
 
             var routedVia = res.Headers.TryGetValues("X-Routed-Via", out var via) ? via.FirstOrDefault() : null;
             await using var stream = await res.Content.ReadAsStreamAsync(ct);
@@ -606,8 +704,8 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             {
                 string? line;
                 try { line = await reader.ReadLineAsync(timeout.Token); }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimedOut(TimeoutMessage(started)); }
-                catch (IOException e) { throw new LlmException("The AI stream was interrupted: " + e.Message, retryable: true); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw NoAnswer(s, model, total.IsCancellationRequested ? s.Timeout : silence, TimeoutMessage(started)); }
+                catch (IOException e) { throw Tag(new LlmException("The AI stream was interrupted: " + e.Message, retryable: true), s, null, "risposta interrotta: " + e.Message); }
                 if (line is null) break;
                 // Any line (data, keep-alive comment, separator) shows the endpoint is alive: restart the silence clock.
                 if (!total.IsCancellationRequested) timeout.CancelAfter(silence);
@@ -619,7 +717,11 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                 JsonObject root;
                 try { root = JsonNode.Parse(data)!.AsObject(); }
                 catch (Exception e) when (e is JsonException or InvalidOperationException or NullReferenceException) { continue; }
-                if (root["error"] is { } err) throw new LlmException("AI stream error: " + (err["message"]?.ToString() ?? err.ToJsonString()), retryable: true);
+                if (root["error"] is { } err)
+                {
+                    var text = err["message"]?.ToString() ?? err.ToJsonString();
+                    throw Tag(new LlmException("AI stream error: " + text, retryable: true), s, err["code"] is JsonValue cv && cv.TryGetValue<int>(out var code) ? code : null, text);
+                }
 
                 chunkModel = root["model"]?.GetValue<string>() ?? chunkModel;
                 if (root["choices"] is not JsonArray { Count: > 0 } choices || choices[0] is not JsonObject choice) continue;
