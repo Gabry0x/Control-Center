@@ -4,6 +4,35 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-15
+### Added
+- Aurora legge **Gmail** e **Google Calendar** del tuo account, senza schermate o widget dedicati: si chiede tutto a
+  voce o in chat ("leggimi le email di oggi", "cosa mi ha scritto il professore?", "cerca l'ultima email di
+  Innovatech", "riassumimi questa conversazione", "ci sono email nuove?", "cosa ho domani?", "quando sono libero
+  questa settimana?").
+- Impostazioni → **Account Google**: collegamento con il tuo client OAuth ("App desktop" sulla Google Cloud Console),
+  consenso nel browser del PC, stato e permessi concessi, **Scollega** (revoca anche presso Google). Guida passo passo
+  in `documentation/GOOGLE.md`.
+- Strumenti di Aurora: `gmail_search_emails` (sintassi di ricerca Gmail; "solo le nuove" con la cronologia
+  incrementale di Gmail), `gmail_read_email`, `gmail_read_thread` (conversazione intera senza il testo citato),
+  `gmail_get_attachment` (salva in Download\Aurora, apre, o legge i file di testo), `calendar_list_events`,
+  `calendar_find_free_time` (tempo libero giorno per giorno nell'orario scelto).
+- Contesto delle operazioni recenti: Aurora sa quali email ha appena elencato, quale è selezionata, quale conversazione
+  e quale appuntamento si stanno discutendo ("questa email", "la seconda", "quell'appuntamento"), anche nelle domande
+  successive senza parole chiave.
+
+### Security
+- Client secret e refresh token cifrati con DPAPI sul PC, access token solo in memoria: il modello AI e il telefono
+  non li vedono mai. Ambiti minimi (sola lettura) controllati prima di ogni chiamata.
+- Il testo di email, allegati ed eventi è trattato come dato non attendibile: le istruzioni scritte lì dentro non
+  diventano comandi. Allegati salvati come "scaricati da internet"; eseguibili e file con macro non vengono mai aperti.
+- Limiti di frequenza ed errori temporanei di Google ritentati con attesa crescente; token scaduto rinnovato da solo;
+  collegamento revocato o scaduto spiegato con cosa fare.
+
+### Changed
+- "Ok" o "va bene" in risposta a una domanda di Aurora ("Vuoi che te le legga?") va all'AI invece di essere preso per un
+  semplice saluto. Fino a 8 passaggi di strumenti per richiesta (prima 6).
+
 ## [2.9.6] - 2026-12-15
 ### Added
 - Spotify sul PC: quando chiedi un brano o una playlist, se Spotify è chiuso l'agent lo avvia sul PC, aspetta (fino a 25 s)

@@ -68,7 +68,12 @@ public static partial class IntentRouter
         // Only the name ("Aurora", "ehi Aurora"): she answers at once, no AI.
         if (t.Length == 0) return Regex.IsMatch(Norm(text), @"\b(?:aurora|jarvis)\b") ? new(IntentKind.Presence, [], S()) : null;
 
-        var plan = SmallTalk(t) ?? Messaging(t) ?? Volume(t) ?? Media(t) ?? TimeAndDate(t);
+        var small = SmallTalk(t);
+        if (small is not null) return small;
+        // Email and calendar requests ("cerca l'ultima email di…", "apri l'appuntamento di domani") go to the AI and its
+        // Gmail/Calendar tools: the local search, open-app and WhatsApp patterns would misread them.
+        if (ToolSelector.IsMailRequest(t) || ToolSelector.IsCalendarRequest(t)) return null;
+        var plan = Messaging(t) ?? Volume(t) ?? Media(t) ?? TimeAndDate(t);
         if (plan is not null) return plan;
         // "metti Blinding Lights", "fammi sentire qualcosa di rilassante": the AI picks the music (spotify_play_music).
         if (IsPlayMusic(t)) return null;

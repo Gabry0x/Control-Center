@@ -340,6 +340,10 @@ class JarvisController(
     suspend fun spotifySetClientId(id: String): Result<JsonObject> = runCatching { client().spotifySetClientId(id) as JsonObject }
     suspend fun spotifyConnect(): Result<JsonObject> = runCatching { client().spotifyConnect() as JsonObject }
     suspend fun spotifyDisconnect(): Result<JsonObject> = runCatching { client().spotifyDisconnect() as JsonObject }
+    suspend fun googleStatus(): Result<JsonObject> = runCatching { client().googleStatus() as JsonObject }
+    suspend fun googleSetClient(id: String, secret: String?): Result<JsonObject> = runCatching { client().googleSetClient(id, secret) as JsonObject }
+    suspend fun googleConnect(): Result<JsonObject> = runCatching { client().googleConnect() as JsonObject }
+    suspend fun googleDisconnect(): Result<JsonObject> = runCatching { client().googleDisconnect() as JsonObject }
 
     private fun refreshLater() { scope.launch { refresh() } }
 }

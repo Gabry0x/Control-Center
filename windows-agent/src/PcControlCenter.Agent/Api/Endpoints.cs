@@ -108,6 +108,7 @@ public static class Endpoints
                 : Results.NotFound(new { error = "No APK downloaded yet" }));
         SmartHomeEndpoints.Map(secured);
         SpotifyEndpoints.Map(secured);
+        GoogleEndpoints.Map(secured);
         secured.MapPost("/update/agent/install", (UpdateService updates) => Guard(() => new { installing = updates.InstallAgentUpdate() }));
     }
 

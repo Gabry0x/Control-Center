@@ -22,6 +22,12 @@ public static class ToolSelector
         "set_system_volume", "change_system_volume", "spotify_play_music",
     };
 
+    private static readonly Regex MailWords = Rx(@"\b(?:e ?mail\w*|mail|posta|gmail|inbox|casella|bozz\w*|allegat\w*|inoltr\w*|rispond\w*|risposta|mittent\w*|newsletter|" +
+        @"conversazion\w*|etichett\w*|archivi\w*|non lett\w*|mi ha scritto|ha scritto|hanno scritto|scritto (?:il|la|lo))\b");
+    private static readonly Regex CalendarWords = Rx(@"\b(?:calendari\w*|agenda|appuntament\w*|riunion\w*|event[oi]|impegn\w*|meeting|call|promemoria|invit\w*|" +
+        @"cosa (?:ho|devo fare|c e) (?:da fare )?(?:oggi|domani|stasera|dopodomani|stamattina|questa|la prossima|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|nel weekend)|" +
+        @"sono liber\w*|(?:quando|che giorno) (?:sono|saro) liber\w*|disponibilit\w*|che impegni|ho tempo|tempo libero)\b");
+
     private static readonly (Regex Pattern, string[] Categories, string[] Tools)[] Topics =
     {
         (Rx(@"cerca|ricerc|google|youtube|bing|sito|pagina|link|risultat|internet|web|browser|chrome|edge|firefox|\.(?:com|it|org|net)\b"), Array.Empty<string>(),
@@ -41,8 +47,16 @@ public static class ToolSelector
         (Rx(@"volume|audio|muto"), new[] { "audio" }, Array.Empty<string>()),
         (Rx(@"finestr|schermo|minimizz|massimizz|primo piano"), new[] { "windows" }, Array.Empty<string>()),
         (Rx(@"dashboard|macro|pulsant|widget"), new[] { "dashboard", "macro" }, Array.Empty<string>()),
+        (MailWords, new[] { "gmail" }, Array.Empty<string>()),
+        (CalendarWords, new[] { "calendar" }, Array.Empty<string>()),
+        (Rx(@"organizz\w* (?:la |la mia )?(?:giornata|mattina|settimana)|prepar\w* (?:alla|per la|la) (?:riunion|call|lezion|incontr)|cosa (?:ho|c e) (?:di nuovo|oggi)"), new[] { "gmail", "calendar" }, Array.Empty<string>()),
         (Rx(@"luc[ei]|lampad|led|stris|presa|prese|smart|tapo|condizionator|clima|telecomando|tv\b|televis|accend|spegn|colore|luminosit"), new[] { "smarthome" }, Array.Empty<string>()),
     };
+
+    /// <summary>A request about emails (Gmail tools).</summary>
+    public static bool IsMailRequest(string request) => MailWords.IsMatch(IntentRouter.Norm(request));
+    /// <summary>A request about appointments and free time (Calendar tools).</summary>
+    public static bool IsCalendarRequest(string request) => CalendarWords.IsMatch(IntentRouter.Norm(request));
 
     /// <summary>Tools that only resume what Spotify already had loaded.</summary>
     public static readonly HashSet<string> ResumeTools = new(StringComparer.Ordinal) { "spotify_play", "spotify_play_pause" };
@@ -60,10 +74,12 @@ public static class ToolSelector
 
     private static Regex Rx(string p) => new(p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    public static IReadOnlyList<AiToolDefinition> Select(IReadOnlyList<AiToolDefinition> all, string request, IEnumerable<string> usedRecently, int max = 30)
+    /// <param name="activeCategories">Categories a recent operation keeps offered (follow-ups such as "leggimi la seconda").</param>
+    public static IReadOnlyList<AiToolDefinition> Select(IReadOnlyList<AiToolDefinition> all, string request, IEnumerable<string> usedRecently, int max = 30,
+        IEnumerable<string>? activeCategories = null)
     {
         var text = IntentRouter.Norm(request);
-        var categories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var categories = new HashSet<string>(activeCategories ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         var extra = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (pattern, cats, tools) in Topics)
             if (pattern.IsMatch(text)) { categories.UnionWith(cats); extra.UnionWith(tools); }
