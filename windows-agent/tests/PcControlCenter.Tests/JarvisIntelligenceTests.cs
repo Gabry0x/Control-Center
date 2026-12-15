@@ -386,7 +386,7 @@ public class AiToolCallingTests
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"{sw.Elapsed.TotalMilliseconds} ms");
         Assert.Contains("limite di richieste", answer);
         Assert.Contains("38 secondi", answer);
-        Assert.DoesNotContain("routes checked", answer);                       // no technical English read aloud
+        Assert.Contains("errore 429: All models exhausted", answer);            // the router's real answer, not a guess
 
         // During the cooldown the endpoint is not called again; local commands still work.
         var again = await jarvis.AskAsync("raccontami un'altra barzelletta");

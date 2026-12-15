@@ -11,11 +11,23 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   partire la richiesta lì. Prima la musica poteva finire sul telefono se era quello il dispositivo attivo.
 - Nuovo comando `spotify_transfer_to_pc` ("sposta la musica sul PC"): la musica che suona altrove continua sul PC,
   avviando Spotify se serve.
+- Registro Diagnostica dell'app: per ogni richiesta andata male, l'errore reale di Gemini e della riserva; quando
+  risponde la riserva, il motivo per cui Gemini è stato lasciato.
 
 ### Fixed
 - Spotify già aperto non viene più riavviato o portato in primo piano a ogni richiesta; se il PC non risponde entro il
   tempo massimo Aurora lo dice invece di suonare su un altro dispositivo. Un 404 subito dopo l'avvio (dispositivo
   appena comparso) viene ritentato.
+- Aurora diceva spesso "il limite di Gemini è esaurito e anche la riserva non ha risposto" senza dire cosa era successo
+  davvero. Ora il messaggio riporta codice e testo reali di entrambe le AI (per esempio "Gemini non ha risposto (errore
+  429: You exceeded your current quota…) e anche la riserva FreeLLMAPI ha fallito (errore 502: All 3 attempted provider
+  key(s) failed authentication…)"), con il consiglio giusto per quel tipo di errore.
+- La riserva viene provata per qualunque errore di Gemini, non solo per la quota: anche un 400 generico, un modello
+  non trovato o una chiave rifiutata. Il motivo resta visibile nel registro Diagnostica.
+- FreeLLMAPI come riserva aveva solo 25 secondi per la prima parola, mentre il suo router ne usa fino a 45 per provare
+  un provider dopo l'altro: Aurora lo abbandonava mentre stava ancora cercando un modello libero. Ora ha 50 secondi.
+- Un 429 di FreeLLMAPI non viene più descritto come "piano gratuito di Gemini" e non blocca più FreeLLMAPI per 30
+  secondi sul PC: i limiti dei provider li gestisce il suo router.
 - Aurora non perde più le richieste di una parola sola ("luce", "sì", "stop"). Con un comando così breve il riconoscimento
   vocale spesso finiva con "nessuna corrispondenza" anche se la parola era già comparsa a schermo, e Aurora tornava in
   attesa della frase di risveglio. Ora:
