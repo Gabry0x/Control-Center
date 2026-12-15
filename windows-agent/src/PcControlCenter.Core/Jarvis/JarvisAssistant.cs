@@ -632,6 +632,8 @@ public sealed class JarvisAssistant
         var choice = TierModel?.Invoke(tier);
         var model = choice?.Model ?? (tier != AiTier.Deep && userText.Length < 120 && selected.Count <= 30 ? FastModel?.Invoke() : null);
         using var _ = model is not null && _llm is ILlmModelScope scoped ? scoped.Use(model, choice?.Effort) : null;
+        // Small talk must not wait as long as a real question when the backup router is slow.
+        using var hurry = tier == AiTier.Quick && _llm is ILlmUrgency urgency ? urgency.Hurry() : null;
 
         for (var step = 0; step < MaxSteps; step++)
         {

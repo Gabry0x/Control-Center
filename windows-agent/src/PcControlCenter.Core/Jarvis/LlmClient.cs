@@ -12,6 +12,15 @@ namespace PcControlCenter.Core.Jarvis;
 /// </summary>
 public sealed record LlmStreamChunk(string? ContentDelta, IReadOnlyList<LlmToolCall>? ToolCalls, string? FinishReason, string Model, string? RoutedVia);
 
+/// <summary>
+/// A client that can be told the current request is a quick one (small talk, "rispondi veloce"): it then gives up on a
+/// silent endpoint sooner instead of keeping the phone quiet for the full wait.
+/// </summary>
+public interface ILlmUrgency
+{
+    IDisposable Hurry();
+}
+
 /// <summary>Streaming version of ILlmClient for token-by-token response processing.</summary>
 public interface ILlmStreamingClient
 {
@@ -79,12 +88,26 @@ public sealed record LlmSettings(string BaseUrl, string? ApiKey, string Model, I
             ReasoningEffort = null,
             AllowModelOverride = false,
             Name = "FreeLLMAPI",
-            // The router tries provider after provider before the first byte (its default failover budget is 45 s):
-            // giving up at 25 s, as before, cut it off while it was still looking for a free model.
-            FirstTokenTimeout = TimeSpan.FromSeconds(50),
+            // Waiting 50 s for "auto" failed when the router's first pick was a provider that stays silent: FreeLLMAPI
+            // waits up to 60 s for each one before failing over. Now "auto" gets RouterAutoWait, then the router's ready
+            // models are asked one by one with RouterModelWait each (see RouterPlan), within RouterBudget overall.
+            FirstTokenTimeout = TimeSpan.FromSeconds(20),
             Timeout = timeout < TimeSpan.FromSeconds(90) ? TimeSpan.FromSeconds(90) : timeout,
             RouterManagesLimits = true,
         };
+
+    /// <summary>Router only: longest wait for the first word from its own pick ("auto").</summary>
+    public TimeSpan RouterAutoWait { get; init; } = TimeSpan.FromSeconds(20);
+    /// <summary>Router only: longest wait for the first word from each specific model tried after "auto".</summary>
+    public TimeSpan RouterModelWait { get; init; } = TimeSpan.FromSeconds(12);
+    /// <summary>Router only: no new attempt starts after this long (the phone must not stay silent for minutes).</summary>
+    public TimeSpan RouterBudget { get; init; } = TimeSpan.FromSeconds(55);
+    /// <summary>Router only: same, for quick requests ("ciao", "rispondi veloce").</summary>
+    public TimeSpan RouterQuickBudget { get; init; } = TimeSpan.FromSeconds(22);
+    /// <summary>Router only: specific models tried after "auto" at most.</summary>
+    public int RouterMaxModels { get; init; } = 4;
+    /// <summary>Router only: how long a specific model that failed is skipped.</summary>
+    public TimeSpan RouterFailureMemory { get; init; } = TimeSpan.FromMinutes(5);
 
     /// <summary>Name of this endpoint in messages to the user ("Gemini", "OpenAI", "FreeLLMAPI").</summary>
     public string Name { get; init; } = "AI";
@@ -210,9 +233,18 @@ public interface ILlmClient
 /// (429, honouring Retry-After up to 5 s), server errors and unknown models by moving to the next model in the chain.
 /// One pooled HttpClient keeps the connection to the endpoint alive between requests (no TCP/TLS handshake per turn).
 /// </summary>
-public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessageHandler? handler = null) : ILlmClient, ILlmStreamingClient, ILlmModelScope
+public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessageHandler? handler = null) : ILlmClient, ILlmStreamingClient, ILlmModelScope, ILlmUrgency
 {
     private static readonly AsyncLocal<string?> ModelOverride = new();
+    private static readonly AsyncLocal<bool> Urgent = new();
+
+    /// <summary>Marks the requests of the current async flow as quick ones (shorter waits on a router backup).</summary>
+    public IDisposable Hurry()
+    {
+        var previous = Urgent.Value;
+        Urgent.Value = true;
+        return new Restore(() => Urgent.Value = previous);
+    }
     private static readonly AsyncLocal<string?> EffortOverride = new();
     /// <summary>"model|effort" pairs the endpoint refused: that effort is no longer sent to that model.</summary>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _effortRejected = new(StringComparer.OrdinalIgnoreCase);
@@ -331,7 +363,8 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     private void Served(string endpoint, LlmSettings s, LlmException? primaryFailure)
     {
         LastEndpoint = endpoint;
-        LastFallback = primaryFailure is null ? null : $"{s.Label} {primaryFailure.Brief()} → risposto da {s.Backup!.Label}";
+        LastFallback = primaryFailure is null ? null
+            : $"{s.Label} {primaryFailure.Brief()} → risposto da {s.Backup!.Label}{(s.Backup.RouterManagesLimits && LastModel is { Length: > 0 } m ? $" ({m})" : "")}";
     }
 
     /// <summary>The primary endpoint failed and a backup is configured: switch to it.</summary>
@@ -374,7 +407,8 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         var hint = backup switch
         {
             EndpointUnreachable => b.RouterManagesLimits ? $"Controlla che {b.Label} sia avviato sul PC." : "Controlla la connessione a internet.",
-            TimedOut => $"{b.Label} non ha trovato un modello che rispondesse in tempo: guarda i suoi log.",
+            TimedOut when b.RouterManagesLimits => $"Nessun modello di {b.Label} ha risposto in tempo: nella sua dashboard controlla che i provider abbiano chiavi attive (Keys → Test) e guarda i log delle richieste.",
+            TimedOut => $"{b.Label} non ha risposto in tempo: riprova tra poco.",
             RateLimited { MissingKey: true } => backup.UserMessage!,
             _ when backup.UserMessage == KeyRejectedMessage => $"Controlla la chiave di {b.Label} nelle impostazioni di Aurora.",
             _ when b.RouterManagesLimits => $"Il dettaglio è nei log di {b.Label}.",
@@ -382,12 +416,13 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         };
         return new BackupFailedException(
             $"{s.Label}: {primary.Message} — {b.Label} backup failed too: {backup.Message}",
-            $"{s.Label} non ha risposto ({primary.Brief(100)}) e anche la riserva {b.Label} ha fallito ({backup.Brief(140)}). {hint}",
+            $"{s.Label} non ha risposto ({primary.Brief(100)}) e anche la riserva {b.Label} ha fallito ({backup.Brief(220)}). {hint}",
             primary, backup);
     }
 
     private async Task<LlmReply> CompleteWithAsync(LlmSettings s, IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
     {
+        if (s.RouterManagesLimits) return await RouterCompleteAsync(s, messages, tools, ct);
         LlmException? last = null;
         foreach (var model in Available(s))
         {
@@ -638,6 +673,11 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
 
     private async IAsyncEnumerable<LlmStreamChunk> CompleteStreamWithAsync(LlmSettings s, IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
+        if (s.RouterManagesLimits)
+        {
+            await foreach (var chunk in RouterStreamAsync(s, messages, tools, ct)) yield return chunk;
+            yield break;
+        }
         LlmException? last = null;
         foreach (var model in Available(s))
         {
@@ -668,6 +708,175 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             }
         }
         throw last ?? new LlmException("No model configured");
+    }
+
+    // ── Router backup (FreeLLMAPI) ──────────────────────────────────────────────────────────────────────────────
+    // One long wait for "auto" was not enough: when the router's first pick is a provider that stays silent, FreeLLMAPI
+    // waits up to 60 s for it before failing over, and the request was lost. Now "auto" gets a short wait, then the
+    // router's ready models are asked one by one (each with a short wait), within one overall budget. Models that fail
+    // are skipped for a few minutes; the last one that answered is tried first while "auto" keeps failing.
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _routerFailed = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _routerLastGood = new(StringComparer.OrdinalIgnoreCase);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTimeOffset Until, IReadOnlyList<RouterModel> Models)> _routerCatalog = new(StringComparer.OrdinalIgnoreCase);
+
+    internal sealed record RouterModel(string Id, bool Tools);
+
+    private bool RecentlyFailed(LlmSettings s, string model) =>
+        _routerFailed.TryGetValue(CoolKey(s, model), out var until) && until > DateTimeOffset.UtcNow;
+
+    /// <summary>
+    /// The router's models that can serve a request now (GET /models?execution_status=ready), cached for a few minutes.
+    /// "auto", "fusion", named chains and alias entries are left out: only real models are worth a direct attempt.
+    /// </summary>
+    private async Task<IReadOnlyList<RouterModel>> RouterModelsAsync(LlmSettings s, TimeSpan wait, CancellationToken ct)
+    {
+        var key = s.BaseUrl.TrimEnd('/');
+        if (_routerCatalog.TryGetValue(key, out var cached) && cached.Until > DateTimeOffset.UtcNow) return cached.Models;
+        var models = new List<RouterModel>();
+        var ok = false;
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, key + "/models?execution_status=ready");
+            if (!string.IsNullOrEmpty(s.ApiKey)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", s.ApiKey);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(wait < TimeSpan.FromSeconds(5) ? wait : TimeSpan.FromSeconds(5));
+            using var res = await _http.SendAsync(req, timeout.Token);
+            if (res.IsSuccessStatusCode && JsonNode.Parse(await res.Content.ReadAsStringAsync(timeout.Token))?["data"] is JsonArray data)
+            {
+                ok = true;
+                foreach (var m in data.OfType<JsonObject>())
+                {
+                    var id = m["id"] is JsonValue v && v.TryGetValue<string>(out var t) ? t.Trim() : "";
+                    if (id.Length == 0 || id is "auto" or "fusion" || id.StartsWith("auto:", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (m["owned_by"]?.ToString() == "freellmapi") continue;                                         // aliases of "auto"
+                    if (m["available"] is JsonValue a && a.TryGetValue<bool>(out var available) && !available) continue;
+                    if (m["execution_status"] is JsonValue es && es.TryGetValue<string>(out var status) && !string.Equals(status, "ready", StringComparison.OrdinalIgnoreCase)) continue;
+                    var tools = m["supported_parameters"] is not JsonArray p || p.Any(x => x?.ToString() == "tools");
+                    models.Add(new RouterModel(id, tools));
+                }
+            }
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException && !ct.IsCancellationRequested) { }
+        _routerCatalog[key] = (DateTimeOffset.UtcNow + (ok ? TimeSpan.FromMinutes(5) : TimeSpan.FromMinutes(1)), models);
+        return models;
+    }
+
+    /// <summary>The attempts of one request on the router: which model next, how long to wait for it, when to stop.</summary>
+    private sealed class RouterPlan(OpenAiCompatibleClient client, LlmSettings s, bool tools, bool urgent)
+    {
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+        private readonly List<(string Model, LlmException Error)> _failures = new();
+        private readonly HashSet<string> _tried = new(StringComparer.OrdinalIgnoreCase);
+        private Queue<string>? _next;
+        private bool _catalogRead;
+
+        private TimeSpan Budget => urgent && s.RouterQuickBudget < s.RouterBudget ? s.RouterQuickBudget : s.RouterBudget;
+        private TimeSpan Remaining => Budget - _clock.Elapsed;
+        /// <summary>Less than this left: not worth starting another model.</summary>
+        private TimeSpan Least => s.RouterModelWait / 2 < TimeSpan.FromSeconds(2) ? s.RouterModelWait / 2 : TimeSpan.FromSeconds(2);
+
+        public async Task<(string Model, TimeSpan Wait)?> NextAsync(CancellationToken ct)
+        {
+            if (_next is null)
+            {
+                _next = new Queue<string>();
+                // "auto" timed out a moment ago: the model that answered last time goes first.
+                if (client.RecentlyFailed(s, s.Model) && client._routerLastGood.TryGetValue(s.BaseUrl.TrimEnd('/'), out var good) && !client.RecentlyFailed(s, good))
+                    _next.Enqueue(good);
+                _next.Enqueue(s.Model);
+            }
+            while (true)
+            {
+                if (_next.Count == 0)
+                {
+                    if (_catalogRead || Remaining < Least) return null;
+                    _catalogRead = true;
+                    var ready = await client.RouterModelsAsync(s, Remaining, ct);
+                    foreach (var m in ready.Where(m => (m.Tools || !tools) && !_tried.Contains(m.Id) && !client.RecentlyFailed(s, m.Id)).Take(s.RouterMaxModels))
+                        _next.Enqueue(m.Id);
+                    if (_next.Count == 0) return null;
+                }
+                var model = _next.Dequeue();
+                if (!_tried.Add(model)) continue;
+                var left = Remaining;
+                if (left < Least) return null;
+                var wait = string.Equals(model, s.Model, StringComparison.OrdinalIgnoreCase) ? s.RouterAutoWait : s.RouterModelWait;
+                if (urgent) wait = wait / 2;
+                return (model, wait < left ? wait : left);
+            }
+        }
+
+        public void Succeeded(string model)
+        {
+            client._routerFailed.TryRemove(CoolKey(s, model), out _);
+            if (!string.Equals(model, s.Model, StringComparison.OrdinalIgnoreCase)) client._routerLastGood[s.BaseUrl.TrimEnd('/')] = model;
+        }
+
+        /// <summary>Records the failure; true when trying other models is pointless (router down, key refused, all exhausted).</summary>
+        public bool Failed(string model, LlmException e)
+        {
+            _failures.Add((model, e));
+            var isAuto = string.Equals(model, s.Model, StringComparison.OrdinalIgnoreCase);
+            if (e is EndpointUnreachable || e.UserMessage == KeyRejectedMessage) return true;
+            if (isAuto && e is RateLimited { Exhausted: true }) return true; // the router itself says nothing is available
+            client._routerFailed[CoolKey(s, model)] = DateTimeOffset.UtcNow + s.RouterFailureMemory;
+            return false;
+        }
+
+        /// <summary>The error the user hears: the only one, or a short list of what each model did.</summary>
+        public LlmException Final()
+        {
+            if (_failures.Count == 0) return Tag(new TimedOut("No router model could be tried in time"), s, null, "nessun modello provato in tempo");
+            if (_failures.Count == 1) return _failures[0].Error;
+            string What((string Model, LlmException Error) f) => f.Error is TimedOut ? $"{f.Model} muto" : $"{f.Model} {f.Error.Brief(50)}";
+            var summary = $"provati {_failures.Count} modelli in {_clock.Elapsed.TotalSeconds:0} s: " + string.Join(", ", _failures.Select(What));
+            var message = "No router model answered: " + string.Join("; ", _failures.Select(f => $"{f.Model}: {f.Error.Message}"));
+            LlmException final = _failures.All(f => f.Error is TimedOut) ? new TimedOut(message) : new LlmException(message);
+            return Tag(final, s, null, summary);
+        }
+    }
+
+    private async Task<LlmReply> RouterCompleteAsync(LlmSettings s, IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
+    {
+        var plan = new RouterPlan(this, s, tools.Count > 0, Urgent.Value);
+        while (await plan.NextAsync(ct) is { } next)
+        {
+            try
+            {
+                // Not streamed: the whole answer must arrive, so a little more than the first-word wait.
+                var reply = await SendAsync(s with { Timeout = next.Wait * 2 }, next.Model, messages, tools, ct);
+                plan.Succeeded(next.Model);
+                LastModel = reply.Model;
+                return reply;
+            }
+            catch (LlmException e) { if (plan.Failed(next.Model, e)) break; }
+        }
+        throw plan.Final();
+    }
+
+    private async IAsyncEnumerable<LlmStreamChunk> RouterStreamAsync(LlmSettings s, IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var plan = new RouterPlan(this, s, tools.Count > 0, Urgent.Value);
+        while (await plan.NextAsync(ct) is { } next)
+        {
+            LlmException? failure = null;
+            var emitted = false;
+            await using (var enumerator = SendStreamAsync(s with { FirstTokenTimeout = next.Wait }, next.Model, messages, tools, ct).GetAsyncEnumerator(ct))
+            {
+                while (true)
+                {
+                    bool hasNext;
+                    try { hasNext = await enumerator.MoveNextAsync(); }
+                    catch (LlmException e) when (!emitted) { failure = e; break; } // nothing said yet: the next model can still answer
+                    if (!hasNext) { plan.Succeeded(next.Model); yield break; }
+                    if (!emitted) { emitted = true; LastModel = enumerator.Current.Model; }
+                    yield return enumerator.Current;
+                }
+            }
+            if (plan.Failed(next.Model, failure!)) break;
+        }
+        throw plan.Final();
     }
 
     private async IAsyncEnumerable<LlmStreamChunk> SendStreamAsync(LlmSettings s, string model, IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
