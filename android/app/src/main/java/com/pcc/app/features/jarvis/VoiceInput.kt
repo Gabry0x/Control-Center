@@ -10,6 +10,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.core.content.ContextCompat
+import com.pcc.core.jarvis.HeardRequest
 
 /**
  * Aurora's ears: the phone's own speech recognizer, used by the app (no system dialog), so it can wait for
@@ -45,9 +46,10 @@ class VoiceInput(context: Context) {
 
     /**
      * Listens for one utterance. [onPartial] gets the text while the user speaks (request mode only); [onDone] gets the
-     * recognizer's alternatives, best first, or the error code (a SpeechRecognizer.ERROR_* value).
+     * recognizer's alternatives, best first, or the error code (a SpeechRecognizer.ERROR_* value), with the last partial
+     * text, whether a voice was heard and how long it took (so a one-word request cut short isn't lost).
      */
-    fun listen(wake: Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit = {}, onDone: (results: List<String>, error: Int?) -> Unit) {
+    fun listen(wake: Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit = {}, onDone: (HeardRequest.Attempt) -> Unit) {
         cancel()
         val onDevice = wake && !onDeviceUnavailable && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(app)
         val r = recognizer?.takeIf { recognizerOnDevice == onDevice } ?: run {
@@ -57,21 +59,25 @@ class VoiceInput(context: Context) {
         }
         val id = ++session
         var finished = false
+        var partial: String? = null
+        var spoke = false
+        val startedAt = System.currentTimeMillis()
         fun finish(results: List<String>, error: Int?) {
             if (finished || id != session) return
             finished = true
             // The on-device engine can't do Italian on this phone: use the default recognizer from now on.
             if (onDevice && error != null && error in ON_DEVICE_UNSUPPORTED) { onDeviceUnavailable = true; destroyRecognizer() }
-            onDone(results, error)
+            onDone(HeardRequest.Attempt(results, error, partial, spoke, System.currentTimeMillis() - startedAt))
         }
         r.setRecognitionListener(object : RecognitionListener {
             override fun onResults(b: Bundle?) = finish(b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }, null)
             override fun onError(error: Int) = finish(emptyList(), error)
             override fun onPartialResults(b: Bundle?) {
-                if (id == session && !wake) b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let(onPartial)
+                if (id == session && !wake) b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
+                    ?.let { partial = it; spoke = true; onPartial(it) }
             }
             override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
+            override fun onBeginningOfSpeech() { if (id == session) spoke = true }
             // The recognizer's own measure of the user's voice (about -2..10 dB): drives the hologram while listening.
             override fun onRmsChanged(rmsdB: Float) { if (id == session && !wake) onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
             override fun onBufferReceived(buffer: ByteArray?) {}
