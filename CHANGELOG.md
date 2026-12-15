@@ -28,6 +28,13 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   un provider dopo l'altro: Aurora lo abbandonava mentre stava ancora cercando un modello libero. Ora ha 50 secondi.
 - Un 429 di FreeLLMAPI non viene più descritto come "piano gratuito di Gemini" e non blocca più FreeLLMAPI per 30
   secondi sul PC: i limiti dei provider li gestisce il suo router.
+- Aurora non perde più le richieste di una parola sola ("luce", "sì", "stop"). Con un comando così breve il riconoscimento
+  vocale spesso finiva con "nessuna corrispondenza" anche se la parola era già comparsa a schermo, e Aurora tornava in
+  attesa della frase di risveglio. Ora:
+  - se il risultato finale manca si usa l'ultimo testo parziale sentito;
+  - se il riconoscitore fallisce da solo all'avvio (occupato, errore client, "nessuna corrispondenza" immediata, rete)
+    viene riavviato e riascolta una volta;
+  - se ha sentito una voce ma non l'ha capita dice "Non ho capito, ripeti" e riascolta una volta, invece di tornare in attesa.
 
 ## [2.9.5] - 2026-12-15
 ### Fixed

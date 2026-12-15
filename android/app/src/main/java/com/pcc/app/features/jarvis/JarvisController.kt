@@ -8,6 +8,7 @@ import com.pcc.app.net.EventsClient
 import com.pcc.core.agent.AgentClient
 import com.pcc.core.jarvis.JarvisReducer
 import com.pcc.core.jarvis.JarvisUi
+import com.pcc.core.jarvis.HeardRequest
 import com.pcc.core.jarvis.WakePhrase
 import com.pcc.core.jarvis.aiProblems
 import kotlinx.coroutines.CoroutineScope
@@ -233,6 +234,7 @@ class JarvisController(
     /** Stops listening for a request (back to waiting for the wake phrase, if on). */
     fun stopListening() {
         if (_ears.value != Ears.REQUEST) return
+        retry?.cancel()
         input.cancel()
         _ears.value = Ears.OFF
         _heard.value = null
@@ -240,22 +242,30 @@ class JarvisController(
         resumeWaiting()
     }
 
-    private fun listenForRequest() {
+    /**
+     * Listens for one request. A short request (one word) that the recognizer cut short is taken from the partial text,
+     * and a start that failed by itself or a voice it didn't understand gets one more listen (see [HeardRequest]).
+     */
+    private fun listenForRequest(retried: Boolean = false) {
         if (!foreground || !canListen()) { resumeWaiting(); return }
         retry?.cancel()
         _ears.value = Ears.REQUEST
         _heard.value = null
-        input.listen(wake = false, onPartial = { _heard.value = it }, onLevel = { _micLevel.value = it }) { results, error ->
+        input.listen(wake = false, onPartial = { _heard.value = it }, onLevel = { _micLevel.value = it }) { attempt ->
+            if (_ears.value != Ears.REQUEST) return@listen
             _ears.value = Ears.OFF
             _heard.value = null
             _micLevel.value = 0f
-            val text = results.firstOrNull()
-            when {
-                text != null -> submit(text)
-                error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> { _notices.tryEmit("Serve il permesso del microfono"); resumeWaiting() }
-                error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT || error == SpeechRecognizer.ERROR_SERVER ->
-                    { _notices.tryEmit("Riconoscimento vocale non raggiungibile, riprova"); resumeWaiting() }
-                else -> resumeWaiting() // nothing said
+            when (val outcome = HeardRequest.resolve(attempt, retried)) {
+                is HeardRequest.Outcome.Send -> submit(outcome.text)
+                is HeardRequest.Outcome.Retry -> {
+                    log("ascolto ripetuto (errore ${attempt.error}, voce ${if (attempt.spoke) "sì" else "no"}, ${attempt.elapsedMs} ms)")
+                    outcome.notice?.let { _notices.tryEmit(it) }
+                    if (outcome.fresh) input.destroyRecognizer()
+                    _ears.value = Ears.REQUEST // keeps the wake phrase from taking the microphone in between
+                    retry = scope.launch { delay(if (outcome.fresh) 250L else 100L); retry = null; _ears.value = Ears.OFF; listenForRequest(retried = true) }
+                }
+                is HeardRequest.Outcome.Stop -> { outcome.notice?.let { _notices.tryEmit(it) }; resumeWaiting() }
             }
         }
     }
@@ -271,7 +281,9 @@ class JarvisController(
         }
         if (_ears.value == Ears.WAKE || retry?.isActive == true) return
         _ears.value = Ears.WAKE
-        input.listen(wake = true, onPartial = {}) { results, error ->
+        input.listen(wake = true, onPartial = {}) { attempt ->
+            val results = attempt.results
+            val error = attempt.error
             if (_ears.value != Ears.WAKE) return@listen
             _ears.value = Ears.OFF
             val match = WakePhrase.matchAny(results)
