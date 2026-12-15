@@ -270,16 +270,23 @@ internal sealed class FakeGoogle : HttpMessageHandler
 
     private IEnumerable<JsonObject> Search(string query)
     {
-        var all = Messages.Values.OrderByDescending(m => long.Parse(m["internalDate"]!.ToString()));
-        foreach (var term in query.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        IEnumerable<JsonObject> all = Messages.Values;
+        // from:/to: anywhere (also in "(from:a OR to:a)" groups): any of them matches.
+        var people = System.Text.RegularExpressions.Regex.Matches(query, @"\b(?:from|to):([^\s()]+)").Select(m => m.Groups[1].Value).ToList();
+        if (people.Count > 0) all = all.Where(m => people.Any(p => Header(m, "From").Contains(p, StringComparison.OrdinalIgnoreCase) || Header(m, "To").Contains(p, StringComparison.OrdinalIgnoreCase)));
+        var subject = System.Text.RegularExpressions.Regex.Match(query, @"subject:\(([^)]*)\)");
+        if (subject.Success) all = all.Where(m => subject.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(w => Header(m, "Subject").Contains(w, StringComparison.OrdinalIgnoreCase)));
+        var rest = System.Text.RegularExpressions.Regex.Replace(query, @"\([^)]*\)|subject:\([^)]*\)", " ");
+        foreach (var t in rest.Split(' ', StringSplitOptions.RemoveEmptyEntries))
         {
-            var t = term;
-            if (t.StartsWith("from:")) { var who = t[5..]; all = all.Where(m => Header(m, "From").Contains(who, StringComparison.OrdinalIgnoreCase)).OrderByDescending(m => long.Parse(m["internalDate"]!.ToString())); }
-            else if (t == "is:unread") all = all.Where(m => (m["labelIds"] as JsonArray)!.Any(l => l!.ToString() == "UNREAD")).OrderByDescending(m => long.Parse(m["internalDate"]!.ToString()));
-            else if (t == "in:inbox") all = all.Where(m => (m["labelIds"] as JsonArray)!.Any(l => l!.ToString() == "INBOX")).OrderByDescending(m => long.Parse(m["internalDate"]!.ToString()));
-            else if (!t.Contains(':')) all = all.Where(m => (Header(m, "Subject") + " " + Header(m, "From") + " " + m["snippet"]).Contains(t, StringComparison.OrdinalIgnoreCase)).OrderByDescending(m => long.Parse(m["internalDate"]!.ToString()));
+            if (t == "OR" || t.StartsWith("from:") || t.StartsWith("to:")) continue;
+            if (t == "is:unread") all = all.Where(m => (m["labelIds"] as JsonArray)!.Any(l => l!.ToString() == "UNREAD"));
+            else if (t == "in:inbox") all = all.Where(m => (m["labelIds"] as JsonArray)!.Any(l => l!.ToString() == "INBOX"));
+            else if (t.StartsWith("-category:")) { var cat = "CATEGORY_" + t[10..].ToUpperInvariant(); all = all.Where(m => (m["labelIds"] as JsonArray)!.All(l => l!.ToString() != cat)); }
+            else if (t.StartsWith("subject:")) { var w = t[8..]; all = all.Where(m => Header(m, "Subject").Contains(w, StringComparison.OrdinalIgnoreCase)); }
+            else if (!t.Contains(':')) all = all.Where(m => (Header(m, "Subject") + " " + Header(m, "From") + " " + m["snippet"]).Contains(t, StringComparison.OrdinalIgnoreCase));
         }
-        return all.ToList();
+        return all.OrderByDescending(m => long.Parse(m["internalDate"]!.ToString())).ToList();
     }
 
     public static string Header(JsonObject m, string name) =>

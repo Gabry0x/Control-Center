@@ -71,7 +71,7 @@ public sealed class GmailTools(GoogleApi api, GoogleContext context, TimeProvide
             return ActionResult.Ok($"{messages.Count} email(s){note}, {unread} unread", new JsonObject { ["emails"] = data, ["untrusted"] = Untrusted });
         }));
 
-    private async Task<(IReadOnlyList<string> Ids, bool First)> NewSinceLastCheckAsync(int max, CancellationToken ct)
+    internal async Task<(IReadOnlyList<string> Ids, bool First)> NewSinceLastCheckAsync(int max, CancellationToken ct)
     {
         var start = Account.GetState("history_id");
         var profile = await api.GetAsync($"{Users}/profile", ct);
@@ -104,13 +104,22 @@ public sealed class GmailTools(GoogleApi api, GoogleContext context, TimeProvide
         }
     }
 
-    private async Task<List<GmailMessage>> MetadataAsync(IReadOnlyList<string> ids, CancellationToken ct)
+    internal async Task<List<GmailMessage>> MetadataAsync(IReadOnlyList<string> ids, CancellationToken ct)
     {
-        var tasks = ids.Select(id => api.GetAsync($"{Users}/messages/{Uri.EscapeDataString(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date", ct));
+        var tasks = ids.Select(id => api.GetAsync($"{Users}/messages/{Uri.EscapeDataString(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc" +
+            "&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=List-Unsubscribe&metadataHeaders=Precedence", ct));
         return (await Task.WhenAll(tasks)).Select(GmailMessage.Parse).ToList();
     }
 
-    private JsonObject Summary(GmailMessage m, int n) => new()
+    /// <summary>Emails matching a Gmail query (metadata and snippet), newest first.</summary>
+    internal async Task<List<GmailMessage>> SearchAsync(string query, int max, CancellationToken ct)
+    {
+        var list = await api.GetAsync($"{Users}/messages?{GoogleApi.Query(("q", query), ("maxResults", max.ToString(CultureInfo.InvariantCulture)))}", ct);
+        var ids = (list["messages"] as JsonArray ?? new JsonArray()).Select(m => m?["id"]?.ToString() ?? "").Where(s => s.Length > 0).Take(max).ToList();
+        return await MetadataAsync(ids, ct);
+    }
+
+    internal JsonObject Summary(GmailMessage m, int n) => new()
     {
         ["n"] = n, ["id"] = m.Id, ["threadId"] = m.ThreadId, ["from"] = m.From, ["subject"] = m.Subject, ["date"] = Local(m.Date),
         ["snippet"] = GmailMessage.Cut(m.Snippet, 200), ["unread"] = m.Unread, ["important"] = m.Important, ["starred"] = m.Starred,

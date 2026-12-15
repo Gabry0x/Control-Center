@@ -4,6 +4,15 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-15
+### Added
+- "Cosa ho oggi?", "organizzami la giornata": Aurora unisce in una sola risposta appuntamenti, tempo libero ed email da
+  leggere, segnalando quelle che sembrano aspettare una tua risposta (`google_day_overview`).
+- "Preparami alla riunione di domani": evento, partecipanti, luogo/link e le email recenti con quelle persone o
+  sull'argomento, riassunte (`google_prepare_meeting`).
+- Da un'email che propone un appuntamento: Aurora controlla il calendario, se l'orario è occupato propone alternative
+  libere, altrimenti prepara l'evento e chiede conferma prima di crearlo (`calendar_propose_from_email`).
+
 ## [2.11.0] - 2026-12-15
 ### Added
 - Aurora scrive e organizza la posta: "rispondi dicendo che confermo", "inoltrala a Marco", "scrivi a anna@… che
