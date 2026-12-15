@@ -1,7 +1,9 @@
 package com.pcc.app.features.jarvis
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.audiofx.Visualizer
 import android.os.Bundle
 import android.os.Handler
@@ -11,9 +13,17 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
 import com.pcc.core.jarvis.AuroraSpeech
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
 import java.util.Locale
 import kotlin.math.sqrt
 
@@ -50,6 +60,18 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
     private val _voices = MutableStateFlow<List<VoiceOption>?>(null)
     /** The Italian voices installed on this phone, once the engine is ready (null = not loaded yet). */
     val voices: StateFlow<List<VoiceOption>?> = _voices.asStateFlow()
+
+    private val _cloudPreset = MutableStateFlow(CloudPreset.byId(prefs.getString(KEY_CLOUD, CloudPreset.ELSA_DECISA.id)))
+    /** The Microsoft neural voice chosen in the settings (read on the PC by edge-tts), null = a voice of the phone. */
+    val cloudPreset: StateFlow<CloudPreset?> = _cloudPreset.asStateFlow()
+    private val _cloudError = MutableStateFlow<String?>(null)
+    /** Why the neural voice last failed (Aurora then used the phone's voice), null = working. */
+    val cloudError: StateFlow<String?> = _cloudError.asStateFlow()
+    /** Asks the PC for the MP3 of one sentence (set by [JarvisController]); throws with a readable message. */
+    var cloudFetch: (suspend (CloudPreset, String) -> ByteArray)? = null
+    /** After a failure the phone's voice is used for a while, so every sentence doesn't wait for a timeout. */
+    private var cloudDownUntil = 0L
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private var tts: TextToSpeech? = null
     private var ready = false
@@ -139,6 +161,109 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         if (engine.setLanguage(Locale.ITALY) < TextToSpeech.LANG_AVAILABLE) engine.setLanguage(Locale.getDefault())
     }
 
+    /** Uses the neural voice [preset] for every answer from now on (null = the phone's voice chosen above). */
+    fun setCloudPreset(preset: CloudPreset?) {
+        _cloudPreset.value = preset
+        prefs.edit().putString(KEY_CLOUD, preset?.id ?: "phone").apply()
+        _cloudError.value = null
+        cloudDownUntil = 0
+    }
+
+    /** Reads a short sample with the neural voice [preset]. */
+    fun previewCloud(preset: CloudPreset) {
+        stop()
+        _cloudError.value = null
+        cloudSay(PREVIEW_TEXT, "preview-${++next}", flush = true, preset = preset, preview = true)
+    }
+
+    private fun cloudActive() = _cloudPreset.value != null && cloudFetch != null && System.currentTimeMillis() >= cloudDownUntil
+
+    /** Reads with the phone's own engine (created on first use; sentences wait in [queued] until it's ready). */
+    private fun phoneSay(text: String, id: String, mode: Int) {
+        val engine = tts ?: newEngine()
+        if (ready) say(engine, text, id, mode) else queued.add(id to text)
+    }
+
+    // ------------------------------------------------------------------ neural voice (MP3 from the PC)
+
+    private class Clip(val id: String, val text: String, val audio: Deferred<ByteArray?>, val preview: Boolean)
+    /** Sentences asked to the PC, in reading order: the next ones download while the first one plays. */
+    private val clips = ArrayDeque<Clip>()
+    private var playing: Clip? = null
+    private var player: MediaPlayer? = null
+
+    private fun cloudSay(text: String, id: String, flush: Boolean, preset: CloudPreset? = _cloudPreset.value, preview: Boolean = false) {
+        val fetch = cloudFetch
+        if (flush) stopCloud()
+        if (preset == null || fetch == null) { phoneSay(text, id, if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD); return }
+        val audio = scope.async {
+            try { fetch(preset, text) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                _cloudError.value = e.message ?: e.javaClass.simpleName
+                null
+            }
+        }
+        clips.addLast(Clip(id, text, audio, preview))
+        if (playing == null) playNext()
+    }
+
+    private fun playNext() {
+        val clip = clips.firstOrNull() ?: return
+        playing = clip
+        scope.launch {
+            val bytes = try { clip.audio.await() } catch (e: CancellationException) { return@launch }
+            if (playing !== clip) return@launch
+            if (bytes == null) { if (clip.preview) { clips.remove(clip); playing = null; finished(clip.id, run = false) } else fallBack(); return@launch }
+            play(clip, bytes)
+        }
+    }
+
+    /** The neural voice failed: this sentence and the rest are read by the phone, and for 5 minutes new ones too. */
+    private fun fallBack() {
+        Log.i("Aurora", "Neural voice unavailable, using the phone's voice: ${_cloudError.value}")
+        cloudDownUntil = System.currentTimeMillis() + 5 * 60_000
+        val rest = clips.toList()
+        clips.clear(); playing = null
+        rest.forEach { phoneSay(it.text, it.id, TextToSpeech.QUEUE_ADD) }
+    }
+
+    private fun play(clip: Clip, bytes: ByteArray) {
+        val file = File(app.cacheDir, "aurora-voice-${clip.id}.mp3")
+        val mp = MediaPlayer()
+        try {
+            file.writeBytes(bytes)
+            mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            if (session != AudioManager.ERROR) mp.audioSessionId = session
+            mp.setDataSource(file.absolutePath)
+        } catch (e: Exception) {
+            mp.release(); file.delete()
+            _cloudError.value = "audio non riproducibile: ${e.message}"
+            fallBack(); return
+        }
+        mp.setOnPreparedListener { if (player === mp) { it.start(); started(clip.id) } }
+        mp.setOnCompletionListener { clipDone(clip, mp, file) }
+        mp.setOnErrorListener { _, _, _ -> clipDone(clip, mp, file); true }
+        player = mp
+        mp.prepareAsync()
+    }
+
+    private fun clipDone(clip: Clip, mp: MediaPlayer, file: File) {
+        if (player === mp) player = null
+        runCatching { mp.release() }
+        file.delete()
+        if (playing !== clip) return
+        clips.remove(clip); playing = null
+        _cloudError.value = null
+        finished(clip.id, run = true)
+        playNext()
+    }
+
+    private fun stopCloud() {
+        clips.forEach { it.audio.cancel() }
+        clips.clear(); playing = null
+        player?.let { runCatching { it.stop() }; runCatching { it.release() } }
+        player = null
+    }
+
     /** Reads [text] aloud when replies are spoken; [onDone] runs once it's finished (right away when nothing is read). */
     fun speak(text: String, onDone: () -> Unit = {}) {
         if (text.isBlank()) { onDone(); return }
@@ -150,6 +275,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         callbacks[id] = onDone
         _speech.value = AuroraSpeech(n, text)
         _speaking.value = true
+        if (cloudActive()) { cloudSay(text, id, flush = true); return }
         val engine = tts ?: newEngine()
         if (ready) say(engine, text, id) else pending = id to text
     }
@@ -197,8 +323,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         offsets[id] = offset
         callbacks[id] = {}
         _speaking.value = true
-        val engine = tts ?: newEngine()
-        if (ready) say(engine, sentence, id, TextToSpeech.QUEUE_ADD) else queued.add(id to sentence)
+        if (cloudActive() || playing != null) cloudSay(sentence, id, flush = false) else phoneSay(sentence, id, TextToSpeech.QUEUE_ADD)
     }
 
     /** No more sentences: [onDone] runs when the last one has been read (at once if all were read already). */
@@ -278,7 +403,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun stop() {
-        pending = null; callbacks.clear(); _speaking.value = false; tts?.stop(); stopMeter()
+        pending = null; callbacks.clear(); _speaking.value = false; tts?.stop(); stopCloud(); stopMeter()
         _speech.value?.let { if (!it.finished) _speech.value = it.stopped() }
         endStreamState()
     }
@@ -328,6 +453,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         const val KEY_SPEAK = "speak_replies"
         const val KEY_VOICE = "voice_name"
         const val KEY_ENGINE = "voice_engine"
+        const val KEY_CLOUD = "voice_cloud"
         const val PREVIEW_TEXT = "Ciao, sono Aurora. Ti parlerò con questa voce."
     }
 }

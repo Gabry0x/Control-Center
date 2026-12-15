@@ -364,18 +364,27 @@ private fun SpotifySection() {
 }
 
 /**
- * Aurora's voice, stored on this phone: the speech engine (Google, Samsung, SherpaTTS…) and one of its Italian voices,
- * each with a sample. Answers always use the chosen one, also when they're read sentence by sentence.
+ * Aurora's voice, stored on this phone: a Microsoft neural voice (read on the PC by edge-tts, free, no key) or one of
+ * the phone's own voices (engine: Google, Samsung, SherpaTTS…), each with a sample. Answers always use the chosen one,
+ * also when they're read sentence by sentence; when the neural voice fails the phone's voice takes over.
  */
 @Composable
 private fun VoiceSection(voice: PhoneVoice) {
-    val uri = LocalUriHandler.current
     val engines by voice.engines.collectAsState()
     val engine by voice.activeEngine.collectAsState()
     val voices by voice.voices.collectAsState()
     val chosen by voice.voiceName.collectAsState()
+    val cloud by voice.cloudPreset.collectAsState()
+    val cloudError by voice.cloudError.collectAsState()
     LaunchedEffect(Unit) { voice.loadVoices() }
     Text("Voce di Aurora", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+    Text("Voci Microsoft (gratis, lette dal PC)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    CloudPreset.ALL.forEach { p -> VoiceRow(p.label, null, cloud?.id == p.id, { voice.setCloudPreset(p) }) { voice.previewCloud(p) } }
+    if (cloudError != null) Text("Voce Microsoft non disponibile, uso quella del telefono: $cloudError", style = MaterialTheme.typography.bodySmall, color = Tokens.danger)
+    Text("Sul PC serve il programma gratuito edge-tts (una volta sola, nel terminale: pip install edge-tts). Usa il servizio di lettura " +
+        "di Edge, che non è ufficiale: se smette di funzionare, Aurora parla con la voce del telefono scelta qui sotto.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Voci del telefono (anche offline)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
     if (engines.size > 1) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             engines.forEach { e -> FilterChip(engine == e.name, { voice.setEngine(e.name) }, { Text(e.label) }) }
@@ -386,13 +395,10 @@ private fun VoiceSection(voice: PhoneVoice) {
         list == null -> Text("Carico le voci del telefono…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         list.isEmpty() -> Text("Nessuna voce italiana in questo motore: Aurora usa la voce predefinita.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else -> {
-            VoiceRow("Predefinita del telefono", null, chosen == null, { voice.setVoice(null) }) { voice.preview(null) }
-            list.forEach { v -> VoiceRow(v.label, v.name, chosen == v.name, { voice.setVoice(v.name) }) { voice.preview(v.name) } }
+            VoiceRow("Predefinita del telefono", null, cloud == null && chosen == null, { voice.setCloudPreset(null); voice.setVoice(null) }) { voice.preview(null) }
+            list.forEach { v -> VoiceRow(v.label, v.name, cloud == null && chosen == v.name, { voice.setCloudPreset(null); voice.setVoice(v.name) }) { voice.preview(v.name) } }
         }
     }
-    Text("Voci gratuite senza limiti: quelle \"sul telefono\" funzionano anche offline. Per altre voci naturali gratuite puoi installare " +
-        "SherpaTTS (voci Piper, es. Paola) e sceglierlo qui sopra.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    TextButton(onClick = { uri.openUri("https://f-droid.org/packages/org.woheller69.ttsengine/") }) { Text("SherpaTTS su F-Droid") }
 }
 
 @Composable

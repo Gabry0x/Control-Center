@@ -93,6 +93,15 @@ class JarvisController(
     private var retry: Job? = null
 
     init {
+        // Aurora's neural voice: each sentence is read on the PC (edge-tts) and played by the phone.
+        voice.cloudFetch = { preset, text ->
+            val client = agent() ?: throw java.io.IOException("PC non collegato")
+            val r = client.jarvisTts(text, preset.voice, preset.rate, preset.pitch) as? JsonObject
+            val audio = (r?.get("audio") as? JsonPrimitive)?.contentOrNull
+            if ((r?.get("ok") as? JsonPrimitive)?.booleanOrNull != true || audio == null)
+                throw java.io.IOException((r?.get("error") as? JsonPrimitive)?.contentOrNull ?: "voce non disponibile")
+            android.util.Base64.decode(audio, android.util.Base64.DEFAULT)
+        }
         scope.launch {
             events.jarvisEvents.collect { (type, data) ->
                 if (type == "speak") onSpeak(data as? JsonObject) else _ui.update { JarvisReducer.apply(it, type, data) }
