@@ -14,6 +14,19 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
     viene riavviato e riascolta una volta;
   - se ha sentito una voce ma non l'ha capita dice "Non ho capito, ripeti" e riascolta una volta, invece di tornare in attesa.
 
+## [2.9.6] - 2026-12-15
+### Added
+- Spotify sul PC: quando chiedi un brano o una playlist, se Spotify è chiuso l'agent lo avvia sul PC, aspetta (fino a 25 s)
+  che il PC compaia tra i dispositivi Spotify Connect, ci trasferisce la riproduzione ("Transfer playback") e poi fa
+  partire la richiesta lì. Prima la musica poteva finire sul telefono se era quello il dispositivo attivo.
+- Nuovo comando `spotify_transfer_to_pc` ("sposta la musica sul PC"): la musica che suona altrove continua sul PC,
+  avviando Spotify se serve.
+
+### Fixed
+- Spotify già aperto non viene più riavviato o portato in primo piano a ogni richiesta; se il PC non risponde entro il
+  tempo massimo Aurora lo dice invece di suonare su un altro dispositivo. Un 404 subito dopo l'avvio (dispositivo
+  appena comparso) viene ritentato.
+
 ## [2.9.5] - 2026-12-15
 ### Fixed
 - Aurora con Gemini: errore 400 "Function call is missing a thought signature in functionCall parts". Le chiamate agli

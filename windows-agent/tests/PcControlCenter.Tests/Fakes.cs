@@ -20,12 +20,13 @@ public sealed class FakeApps : IApplicationService
     public IReadOnlyList<AppEntry> GetInstalledApplications(bool refresh = false) { Scans++; return Installed; }
     public void Launch(AppEntry app) { Launched.Add(app.Id); LaunchedEntries.Add(app); OnLaunch?.Invoke(app); }
     public int Close(string processName, bool force) { Closed.Add(processName); return 1; }
-    public IReadOnlyList<ProcessSnapshot> GetProcesses() => new[]
+    public List<ProcessSnapshot> Processes { get; } = new()
     {
         new ProcessSnapshot(1, "chrome", 900L * 1024 * 1024, 5, "Chrome"),
         new ProcessSnapshot(2, "Discord", 400L * 1024 * 1024, 1, null),
         new ProcessSnapshot(3, "game", 3000L * 1024 * 1024, 60, "Game"),
     };
+    public IReadOnlyList<ProcessSnapshot> GetProcesses() => Processes.ToList();
 }
 
 public sealed class FakeWindows : IWindowService

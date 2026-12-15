@@ -13,7 +13,11 @@ public class SpotifyMusicTests
 {
     private const string ClientId = "0123456789abcdef0123456789abcdef";
 
-    public SpotifyMusicTests() => SpotifyPlugin.SpotifyPlayCheckWait = TimeSpan.Zero;
+    public SpotifyMusicTests()
+    {
+        SpotifyPlugin.SpotifyPlayCheckWait = TimeSpan.Zero;
+        SpotifyPlugin.SpotifyDeviceWait = TimeSpan.Zero;
+    }
 
     private sealed class Api(Func<HttpRequestMessage, string, HttpResponseMessage> respond) : HttpMessageHandler
     {
@@ -45,6 +49,7 @@ public class SpotifyMusicTests
         if (url.Contains("/search")) return Json(HttpStatusCode.OK, searchJson);
         if (url.Contains("/me/player/devices")) return Json(HttpStatusCode.OK, Devices);
         if (url.Contains("/me/player/play")) return Json(play, playBody);
+        if (url.EndsWith("/me/player") && r.Method == HttpMethod.Put) return new HttpResponseMessage(HttpStatusCode.NoContent);
         return Json(HttpStatusCode.NotFound, "{}");
     });
 
@@ -142,6 +147,115 @@ public class SpotifyMusicTests
         var res = await host.Run("spotify.play_music", O(("query", "blinding lights"), ("type", "track")));
         Assert.False(res.IsSuccess);
         Assert.Contains("still playing something else", res.Message);
+    }
+
+    /// <summary>Spotify mock where the PC shows up in the device list only after <paramref name="pcAfter"/> reads (-1 = never).</summary>
+    private static Api SlowPc(int pcAfter, Func<int>? transferStatus = null)
+    {
+        var reads = 0;
+        return new Api((r, _) =>
+        {
+            var url = r.RequestUri!.ToString();
+            if (url.Contains("/api/token")) return Json(HttpStatusCode.OK, """{"access_token":"tok","expires_in":3600}""");
+            if (url.Contains("/search")) return Json(HttpStatusCode.OK, """{"playlists":{"items":[{"name":"Lofi Girl","uri":"spotify:playlist:lofi","owner":{"display_name":"Lofi Girl"}}]}}""");
+            if (url.Contains("/me/player/devices"))
+                return Json(HttpStatusCode.OK, pcAfter >= 0 && ++reads > pcAfter
+                    ? """{"devices":[{"id":"phone1","name":"Pixel","type":"Smartphone","is_active":true},{"id":"pc1","name":"DESKTOP-PC01","type":"Computer","is_active":false}]}"""
+                    : """{"devices":[{"id":"phone1","name":"Pixel","type":"Smartphone","is_active":true}]}""");
+            if (url.Contains("/me/player/play")) return new HttpResponseMessage(HttpStatusCode.NoContent);
+            if (url.EndsWith("/me/player") && r.Method == HttpMethod.Put) return new HttpResponseMessage((HttpStatusCode)(transferStatus?.Invoke() ?? 204));
+            return Json(HttpStatusCode.NotFound, "{}");
+        });
+    }
+
+    [Fact]
+    public async Task A_closed_spotify_is_started_on_the_pc_then_playback_is_transferred_there()
+    {
+        var api = SlowPc(pcAfter: 3);                                                // phone playing, PC offline for 3 reads
+        var host = new TestHost(spotify: shell => new SpotifyAccount(Connected(), shell, api));
+        var res = await host.Run("spotify.play_music", O(("query", "lofi"), ("type", "playlist")));
+
+        Assert.True(res.IsSuccess, res.Message);
+        Assert.Equal("spotify:", host.Shell.Opened.Single());                       // started once, not on every check
+        Assert.Equal(4, api.Calls.Count(c => c.Url.Contains("/me/player/devices")));
+        var transfer = api.Calls.FindIndex(c => c.Method == "PUT" && c.Url.EndsWith("/me/player"));
+        var play = api.Calls.FindIndex(c => c.Url.Contains("/me/player/play"));
+        Assert.True(transfer >= 0 && transfer < play, "transfer must come before play");
+        var body = JsonNode.Parse(api.Calls[transfer].Body)!;
+        Assert.Equal("pc1", body["device_ids"]![0]!.ToString());
+        Assert.False(body["play"]!.GetValue<bool>());
+        Assert.Contains("device_id=pc1", api.Calls[play].Url);                      // the PC, not the active phone
+        Assert.Contains("DESKTOP-PC01", res.Message);
+    }
+
+    [Fact]
+    public async Task A_running_spotify_is_not_restarted()
+    {
+        var api = SlowPc(pcAfter: 0);
+        var host = new TestHost(spotify: shell => new SpotifyAccount(Connected(), shell, api));
+        host.Apps.Processes.Add(new PcControlCenter.Core.Platform.ProcessSnapshot(9, "Spotify", 300L * 1024 * 1024, 1, "Spotify Premium"));
+        var res = await host.Run("spotify.play_music", O(("query", "lofi"), ("type", "playlist")));
+        Assert.True(res.IsSuccess, res.Message);
+        Assert.Empty(host.Shell.Opened);
+    }
+
+    [Fact]
+    public async Task When_the_pc_never_comes_online_it_fails_instead_of_playing_on_the_phone()
+    {
+        SpotifyPlugin.SpotifyDeviceTimeout = TimeSpan.FromSeconds(5);
+        try
+        {
+            var api = SlowPc(pcAfter: -1);
+            var host = new TestHost(spotify: shell => new SpotifyAccount(Connected(), shell, api));
+            var res = await host.Run("spotify.play_music", O(("query", "lofi"), ("type", "playlist")));
+            Assert.False(res.IsSuccess);
+            Assert.Contains("did not come online on this PC", res.Message);
+            Assert.DoesNotContain(api.Calls, c => c.Url.Contains("/me/player/play"));
+            Assert.Single(host.Shell.Opened);
+        }
+        finally { SpotifyPlugin.SpotifyDeviceTimeout = TimeSpan.FromSeconds(25); }
+    }
+
+    [Fact]
+    public async Task Transfer_is_retried_while_the_new_device_is_still_unknown()
+    {
+        var transfers = 0;
+        var api = SlowPc(pcAfter: 0, () => ++transfers < 3 ? 404 : 204);
+        var host = new TestHost(spotify: shell => new SpotifyAccount(Connected(), shell, api));
+        var res = await host.Run("spotify.play_music", O(("query", "lofi"), ("type", "playlist")));
+        Assert.True(res.IsSuccess, res.Message);
+        Assert.Equal(3, transfers);
+    }
+
+    [Fact]
+    public async Task Moving_the_music_to_the_pc_keeps_it_playing()
+    {
+        var api = SlowPc(pcAfter: 1);
+        var host = new TestHost(spotify: shell => new SpotifyAccount(Connected(), shell, api));
+        var res = await host.Run("spotify.transfer_to_pc", new JsonObject());
+        Assert.True(res.IsSuccess, res.Message);
+        var transfer = api.Calls.Single(c => c.Method == "PUT" && c.Url.EndsWith("/me/player"));
+        Assert.True(JsonNode.Parse(transfer.Body)!["play"]!.GetValue<bool>());
+        Assert.DoesNotContain(api.Calls, c => c.Url.Contains("/me/player/play"));
+        Assert.Equal("spotify:", host.Shell.Opened.Single());
+    }
+
+    [Fact]
+    public async Task Moving_the_music_needs_the_account()
+    {
+        var host = new TestHost(spotify: shell => new SpotifyAccount(new InMemorySecretVault(), shell));
+        var res = await host.Run("spotify.transfer_to_pc", new JsonObject());
+        Assert.False(res.IsSuccess);
+        Assert.Contains("Premium", res.Message);
+    }
+
+    [Fact]
+    public void The_pc_is_found_by_its_name_and_phones_or_speakers_are_never_picked()
+    {
+        JsonObject D(string id, string name, string type, bool active = false) => new() { ["id"] = id, ["name"] = name, ["type"] = type, ["is_active"] = active };
+        Assert.Equal("me", SpotifyPlugin.PickPc(new[] { D("lap", "LAPTOP", "Computer", true), D("me", "gaming-pc", "Computer") }, "GAMING-PC")!.Id);
+        Assert.Equal("lap", SpotifyPlugin.PickPc(new[] { D("x", "Old PC", "Computer"), D("lap", "LAPTOP", "Computer", true) }, "GAMING-PC")!.Id);
+        Assert.Null(SpotifyPlugin.PickPc(new[] { D("p", "Pixel", "Smartphone", true), D("s", "Echo", "Speaker") }, "GAMING-PC"));
     }
 
     [Theory]
