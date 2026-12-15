@@ -24,6 +24,8 @@ public class JarvisSettingsEndpointTests
         builder.Services.AddSingleton<JarvisConfirmations>();
         builder.Services.AddSingleton<JarvisDiagnostics>();
         builder.Services.AddSingleton<ProcessMetrics>();
+        builder.Services.AddSingleton<EdgeVoiceService>();
+        builder.Services.AddSingleton(new GeminiVoiceService(dir));
         builder.Services.AddSingleton<HardwareHub>(_ => throw new InvalidOperationException("Not used in this test."));
         builder.Services.AddSingleton(new OpenAiCompatibleClient(() => LlmSettings.Default));
         builder.Services.AddSingleton<PcControlCenter.Core.Actions.ActionEngine>(_ => throw new InvalidOperationException("Not used in this test."));
