@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Mail
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,13 +52,14 @@ internal fun GoogleAccountCard() {
     var clientId by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
     var watching by remember { mutableStateOf(false) }
+    var access by remember { mutableStateOf("full") }
     fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
     fun JsonObject.b(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull == true
     val connected = status?.b("connected") == true
     val hasSecret = status?.b("hasSecret") == true
     val login = status?.s("login")
 
-    LaunchedEffect(Unit) { c.jarvis.googleStatus().onSuccess { status = it; clientId = it.s("clientId").orEmpty() } }
+    LaunchedEffect(Unit) { c.jarvis.googleStatus().onSuccess { status = it; clientId = it.s("clientId").orEmpty(); access = it.s("access") ?: "full" } }
     // While the consent page is open on the PC, follow it until Google answers.
     LaunchedEffect(watching) {
         if (!watching) return@LaunchedEffect
@@ -81,8 +83,9 @@ internal fun GoogleAccountCard() {
         }
         Spacer(Modifier.height(8.dp))
         Text(when {
-            connected -> "Collegato" + (status?.s("email")?.let { " come $it" } ?: "") + ". Aurora può leggere Gmail e Google Calendar: chiedile \"cosa ho oggi?\" " +
-                "o \"leggimi le email di oggi\". Il collegamento resta sul PC e puoi toglierlo quando vuoi."
+            connected -> "Collegato" + (status?.s("email")?.let { " come $it" } ?: "") + ". Chiedi ad Aurora \"cosa ho oggi?\", \"leggimi le email di oggi\", " +
+                "\"rispondi che confermo\", \"aggiungi una riunione venerdì alle 15\". Prima di inviare, eliminare o invitare qualcuno ti chiede conferma. " +
+                "Il collegamento resta sul PC e puoi toglierlo quando vuoi."
             login == "waiting" -> "Accedi a Google nella pagina che si è aperta nel browser del PC…"
             else -> "Collega il tuo account perché Aurora usi Gmail e Calendar quando glielo chiedi. Una volta sola, sulla Google Cloud Console:\n" +
                 "1. Crea un progetto e attiva Gmail API e Google Calendar API.\n" +
@@ -95,6 +98,12 @@ internal fun GoogleAccountCard() {
             Text("Permessi: posta " + access(status?.s("gmail")) + " · calendario " + access(status?.s("calendar")),
                 style = MaterialTheme.typography.bodySmall)
         }
+        Spacer(Modifier.height(6.dp))
+        Text("Cosa può fare Aurora (vale al prossimo collegamento)", style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(access == "read", { access = "read" }, { Text("Solo leggere") })
+            FilterChip(access == "full", { access = "full" }, { Text("Leggere e scrivere") })
+        }
         if (login == "error") Text("Ultimo tentativo: " + (status?.s("error") ?: "errore"), style = MaterialTheme.typography.bodySmall, color = Tokens.danger)
         if (!connected) {
             TextButton(onClick = { runCatching { uri.openUri("https://console.cloud.google.com/apis/credentials") } }) { Text("Apri Google Cloud Console") }
@@ -106,7 +115,7 @@ internal fun GoogleAccountCard() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (connected) {
                 OutlinedButton(onClick = {
-                    scope.launch { c.jarvis.googleConnect().onSuccess { status = it; watching = true; snackbar.showSnackbar("Consenso Google aperto sul PC") }
+                    scope.launch { c.jarvis.googleSetClient(clientId, null, access).mapCatching { c.jarvis.googleConnect().getOrThrow() }.onSuccess { status = it; watching = true; snackbar.showSnackbar("Consenso Google aperto sul PC") }
                         .onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Collegamento non riuscito")) } }
                 }) { Text("Ricollega") }
                 OutlinedButton(onClick = {
@@ -114,7 +123,7 @@ internal fun GoogleAccountCard() {
                 }) { Text("Scollega", color = Tokens.danger) }
             } else OutlinedButton(enabled = clientId.isNotBlank() && (secret.isNotBlank() || hasSecret) && login != "waiting", onClick = {
                 scope.launch {
-                    c.jarvis.googleSetClient(clientId, secret.ifBlank { null })
+                    c.jarvis.googleSetClient(clientId, secret.ifBlank { null }, access)
                         .mapCatching { c.jarvis.googleConnect().getOrThrow() }
                         .onSuccess { status = it; secret = ""; watching = true; snackbar.showSnackbar("Consenso Google aperto nel browser del PC") }
                         .onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Collegamento non riuscito")) }

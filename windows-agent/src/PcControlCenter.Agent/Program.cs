@@ -44,7 +44,9 @@ var spotify = new PcControlCenter.Plugins.Media.SpotifyAccount(new ProtectedSecr
 // Google (Gmail, Calendar) for Aurora: refresh token and client secret in their own DPAPI vault, never sent to the AI.
 var google = new PcControlCenter.Plugins.Google.GoogleAccount(new ProtectedSecretVault(Path.Combine(options.DataDirectory, "google", "secrets.bin")), platform.Shell);
 var googleContext = new PcControlCenter.Plugins.Google.GoogleContext();
-platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext };
+// Sensitive operations prepared by Aurora (send, delete, invite) wait here for the user's own "sì".
+var pendingActions = new PcControlCenter.Core.Jarvis.PendingActions();
+platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions };
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory);
 
 builder.Services.AddSingleton(options);
@@ -99,6 +101,7 @@ builder.Services.AddSingleton(sp =>
         Notes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.NotesFolder, localDir: jarvisSettings.MemoryCacheFolder),
         LearnFromChats = () => jarvisSettings.Options.LearnFromChats,
         Contexts = new PcControlCenter.Core.Jarvis.IAssistantContext[] { googleContext },
+        Pending = pendingActions,
         // The model by request: light and without hidden reasoning for small talk, more reasoning for hard ones.
         TierModel = tier => PcControlCenter.Agent.Services.JarvisSettingsStore.TierModel(jarvisSettings.Options, jarvisSettings.Llm().IsGemini, tier),
     };

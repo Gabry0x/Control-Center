@@ -6,7 +6,9 @@ poi si chiede tutto ad Aurora, a voce o in chat:
 
 - "Aurora, leggimi le email di oggi." · "Cosa mi ha scritto il professore?" · "Cerca l'ultima email di Innovatech."
 - "Riassumimi questa conversazione." · "Scarica l'allegato." · "Ci sono email nuove?"
+- "Rispondi dicendo che confermo." · "Inoltrala a Marco." · "Archivia le newsletter." · "Metti l'etichetta Università."
 - "Cosa ho da fare domani?" · "Quando sono libero questa settimana?" · "Com'è la mia giornata?"
+- "Aggiungi una riunione venerdì alle 15." · "Sposta l'appuntamento di domani alle 16." · "Accetta l'invito di Anna."
 
 ## Cosa serve (una volta sola, circa 10 minuti)
 
@@ -52,14 +54,33 @@ locale `http://127.0.0.1:43822/` su cui l'agent aspetta la risposta.
 
 ## Permessi (ambiti) richiesti
 
-| Ambito | A cosa serve |
-| --- | --- |
-| `gmail.readonly` | cercare e leggere email, conversazioni e allegati |
-| `calendar.events.readonly` | leggere appuntamenti e calcolare il tempo libero |
+Nella card Account Google scegli cosa può fare Aurora; vale al collegamento successivo (**Ricollega**).
 
-Aurora chiede solo questi. Se in futuro servono permessi in più (per esempio per scrivere bozze o creare eventi),
-l'app lo dice e basta premere **Ricollega**. Se un permesso manca, Aurora risponde "non ho il permesso Google per
-questa operazione" invece di provare.
+| Scelta | Ambiti chiesti | A cosa servono |
+| --- | --- | --- |
+| **Leggere e scrivere** (predefinita) | `gmail.modify` | leggere, bozze, rispondere, inoltrare, inviare, archiviare, etichette, cestino (non la cancellazione definitiva) |
+| | `calendar.events` | leggere, creare, spostare, eliminare eventi, rispondere agli inviti |
+| **Solo leggere** | `gmail.readonly` | cercare e leggere email, conversazioni e allegati |
+| | `calendar.events.readonly` | leggere appuntamenti e calcolare il tempo libero |
+
+Se un permesso manca, Aurora risponde "non ho il permesso Google per questa operazione" invece di provare.
+
+## Conferme
+
+Aurora fa da sola solo ciò che si legge o si annulla facilmente: leggere, cercare, scrivere bozze, archiviare,
+etichettare, creare o spostare un tuo evento senza invitati (dopo aver controllato che l'orario sia libero).
+
+Per tutto il resto **prepara** l'operazione e chiede: "Ho preparato la risposta a Innovatech. Vuoi che la invii?".
+
+- Inviare un'email (anche inoltri e risposte).
+- Spostare email nel cestino o nello spam, eliminare un'etichetta.
+- Creare un evento con invitati (partono gli inviti), cambiare un evento che altri vedono (vengono avvisati) o una
+  serie ricorrente, eliminare un evento, rispondere a un invito.
+
+La risposta la decide l'agent sul PC leggendo **le tue parole** ("sì", "inviala", "va bene", "no", "lascia stare"),
+non il modello AI: né l'AI né il testo di un'email possono approvare qualcosa. "Sì ma cambia l'oggetto" va all'AI,
+che prepara la versione nuova e richiede. Se cambi argomento l'operazione preparata viene scartata, così un "sì"
+detto più tardi a un'altra domanda non la esegue. Un "no" lascia la bozza tra le bozze di Gmail.
 
 ## Il limite dei 7 giorni (modalità "In test")
 
@@ -95,19 +116,28 @@ non è disponibile per il tuo progetto, resta in test e ricollega quando Aurora 
 | --- | --- | --- |
 | Google Authentication | `Plugins/Google/GoogleAccount.cs` | OAuth 2.0 con PKCE e redirect locale, vault DPAPI, rinnovo, revoca, ambiti concessi |
 | Google API Manager | `Plugins/Google/GoogleApi.cs` | token, controllo ambiti, retry con backoff (429/5xx, Retry-After), errori in italiano |
-| Gmail Tools | `Plugins/Google/GmailTools.cs`, `GmailMessage.cs` | ricerca (anche solo le nuove, con la cronologia incrementale di Gmail), lettura, conversazioni, allegati |
-| Calendar Tools | `Plugins/Google/CalendarTools.cs` | eventi in un periodo o per parole, tempo libero giorno per giorno |
+| Gmail Tools | `Plugins/Google/GmailTools.cs`, `GmailWriteTools.cs`, `GmailMessage.cs` | ricerca (anche solo le nuove, con la cronologia incrementale di Gmail), lettura, conversazioni, allegati; bozze, risposte, inoltri (con allegati), invio, archivio, etichette, cestino |
+| Calendar Tools | `Plugins/Google/CalendarTools.cs`, `CalendarWriteTools.cs` | eventi in un periodo o per parole, tempo libero; creare (conflitti, ricorrenze, promemoria, invitati), spostare, modificare, eliminare, rispondere agli inviti |
+| Permission Manager | `Core/Jarvis/PendingActions.cs`, `GoogleApi.RequiredScope` | operazioni in attesa del tuo "sì"; ambito Google necessario per ogni chiamata |
+| Flussi combinati | `Plugins/Google/GoogleFlows.cs` | panoramica della giornata, preparazione a una riunione, appuntamento proposto in un'email → controllo calendario → proposta |
 | Context Manager | `Plugins/Google/GoogleContext.cs` | email elencate/selezionata, conversazione, evento in discussione, operazioni fatte |
 | AI Tool Calling | `Core/Jarvis/JarvisAssistant.cs`, `JarvisTools.cs` | gli strumenti Google sono azioni dell'Action Engine; `ToolSelector` li offre quando la richiesta parla di posta o appuntamenti, o subito dopo averli usati |
 
 Gli strumenti esposti al modello sono `gmail_search_emails`, `gmail_read_email`, `gmail_read_thread`,
-`gmail_get_attachment`, `calendar_list_events`, `calendar_find_free_time`. Il contesto ("questa email", "la seconda",
+`gmail_get_attachment`, `gmail_compose`, `gmail_send_draft`, `gmail_modify_emails`, `gmail_manage_labels`,
+`calendar_list_events`, `calendar_find_free_time`, `calendar_create_event`, `calendar_update_event`,
+`calendar_delete_event`, `calendar_respond_invitation`, e i flussi combinati `google_day_overview` ("cosa ho oggi?",
+"organizzami la giornata": eventi, tempo libero e email da leggere, con quelle che sembrano chiedere una risposta),
+`google_prepare_meeting` ("preparami alla riunione di domani": evento, partecipanti ed email collegate) e
+`calendar_propose_from_email` ("aggiungi l'appuntamento che mi propone": controlla i conflitti, propone alternative o
+prepara l'evento e chiede conferma). Il contesto ("questa email", "la seconda",
 "quell'appuntamento") viene mostrato al modello con gli id reali, così le richieste successive non confondono email o
 eventi diversi.
 
 ## Test
 
-`windows-agent/tests/PcControlCenter.Tests/GoogleReadTests.cs` esegue gli strumenti veri contro un Google simulato
+`windows-agent/tests/PcControlCenter.Tests/GoogleReadTests.cs` e `GoogleWriteTests.cs` eseguono gli strumenti veri contro un Google simulato
 (`GoogleFakes.cs`) con gli stessi endpoint e JSON delle API ufficiali: token e rinnovo, retry, permessi mancanti,
-cronologia incrementale, conversazioni, allegati, fuso orario, tempo libero, e Aurora che sceglie gli strumenti e
-mantiene il contesto tra una richiesta e l'altra. Un account Google reale non è stato provato dall'ambiente cloud.
+cronologia incrementale, conversazioni, allegati, fuso orario, tempo libero, risposta → "Vuoi che la invii?" → "Sì",
+"no", "sì ma cambia…", istruzioni dentro un'email che non vengono eseguite, conflitti, ricorrenze, inviti, e Aurora che
+sceglie gli strumenti e mantiene il contesto tra una richiesta e l'altra. Un account Google reale non è stato provato dall'ambiente cloud.

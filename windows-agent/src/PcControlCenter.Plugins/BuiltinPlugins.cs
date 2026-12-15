@@ -39,6 +39,8 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public TimeProvider Time { get; init; } = TimeProvider.System;
     /// <summary>Folder for email attachments; null = Downloads\Aurora.</summary>
     public Func<string>? Downloads { get; init; }
+    /// <summary>Operations waiting for the user's "sì" (shared with Aurora); null = a private one (tests).</summary>
+    public PcControlCenter.Core.Jarvis.PendingActions? Pending { get; init; }
 }
 
 public static class BuiltinPlugins
@@ -59,6 +61,6 @@ public static class BuiltinPlugins
         new HardwarePlugin(p.Hardware, p.Apps, p.Audio, p.SystemInfo),
         new GitPlugin(p.Git),
         new SmartHomePlugin(p.SmartHome ?? SmartHomeService.CreateDefault(dataDirectory, new InMemorySecretVault())),
-        new Google.GooglePlugin(p.Google ?? new Google.GoogleAccount(new InMemorySecretVault(), p.Shell), p.GoogleContext ?? new Google.GoogleContext(p.Time), p.Shell, p.Time, p.Downloads),
+        new Google.GooglePlugin(p.Google ?? new Google.GoogleAccount(new InMemorySecretVault(), p.Shell), p.GoogleContext ?? new Google.GoogleContext(p.Time), p.Shell, p.Time, p.Downloads, p.Pending),
     };
 }

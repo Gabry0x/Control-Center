@@ -8,6 +8,9 @@ namespace PcControlCenter.Plugins.Google;
 /// <summary>An email Aurora has listed or read (what the context needs to point at it again).</summary>
 public sealed record MailRef(string Id, string ThreadId, string From, string Subject, DateTimeOffset? Date);
 
+/// <summary>The draft Aurora is writing (to change it or send it).</summary>
+public sealed record DraftRef(string Id, string Subject, string To);
+
 /// <summary>An event Aurora has listed or discussed.</summary>
 public sealed record EventRef(string Id, string Summary, DateTimeOffset? Start, string When, string? RecurringEventId = null, int Attendees = 0);
 
@@ -32,12 +35,18 @@ public sealed class GoogleContext(TimeProvider? time = null) : IAssistantContext
     private MailRef? _mail;
     private string? _thread;
     private EventRef? _event;
+    private DraftRef? _draft;
     private DateTimeOffset _mailTouched = DateTimeOffset.MinValue;
     private DateTimeOffset _eventTouched = DateTimeOffset.MinValue;
 
     public MailRef? CurrentMail { get { lock (_lock) return _mail; } }
     public string? CurrentThreadId { get { lock (_lock) return _thread ?? _mail?.ThreadId; } }
     public EventRef? CurrentEvent { get { lock (_lock) return _event; } }
+    public DraftRef? CurrentDraft { get { lock (_lock) return _draft; } }
+
+    public void SetDraft(string id, string subject, string to) { lock (_lock) { _draft = new DraftRef(id, subject, to); _mailTouched = _time.GetUtcNow(); } }
+    public void ClearDraft(string id) { lock (_lock) if (_draft?.Id == id) _draft = null; }
+
     public IReadOnlyList<MailRef> ListedMails { get { lock (_lock) return _mails.ToList(); } }
     public IReadOnlyList<EventRef> ListedEvents { get { lock (_lock) return _events.ToList(); } }
     public IReadOnlyList<string> Completed { get { lock (_lock) return _done.ToList(); } }
@@ -110,7 +119,7 @@ public sealed class GoogleContext(TimeProvider? time = null) : IAssistantContext
 
     public void Clear()
     {
-        lock (_lock) { _mails.Clear(); _events.Clear(); _done.Clear(); _mail = null; _thread = null; _event = null; }
+        lock (_lock) { _mails.Clear(); _events.Clear(); _done.Clear(); _mail = null; _thread = null; _event = null; _draft = null; }
     }
 
     /// <summary>The message id meant by the request: the id given, else position n of the last list, else the selected email.</summary>
@@ -166,6 +175,8 @@ public sealed class GoogleContext(TimeProvider? time = null) : IAssistantContext
                 sb.Append("\n- Email elencate: ").Append(string.Join("; ", _mails.Select((m, i) => $"{i + 1}) id={m.Id} da {Clean(m.From, 40)} «{Clean(m.Subject, 60)}»{Date(m.Date, it)}")));
             if (gmail && _mail is not null)
                 sb.Append($"\n- Email selezionata (\"questa email\"): id={_mail.Id} da {Clean(_mail.From, 40)} «{Clean(_mail.Subject, 70)}», conversazione {_thread ?? _mail.ThreadId}");
+            if (gmail && _draft is not null)
+                sb.Append($"\n- Bozza in preparazione: draft_id={_draft.Id} a {Clean(_draft.To, 50)} «{Clean(_draft.Subject, 60)}»");
             if (calendar && _events.Count > 0)
                 sb.Append("\n- Eventi elencati: ").Append(string.Join("; ", _events.Take(MaxListed).Select((e, i) => $"{i + 1}) id={e.Id} «{Clean(e.Summary, 50)}» {e.When}")));
             if (calendar && _event is not null)
