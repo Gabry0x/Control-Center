@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.util.Log
 import com.pcc.core.jarvis.AuroraSpeech
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +34,22 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
     private val _speakReplies = MutableStateFlow(prefs.getBoolean(KEY_SPEAK, true))
     /** Read Aurora's answers aloud. Stored on the phone. */
     val speakReplies: StateFlow<Boolean> = _speakReplies.asStateFlow()
+
+    private val _engineName = MutableStateFlow(prefs.getString(KEY_ENGINE, null))
+    /** The speech engine chosen in the settings (app package, e.g. Google's or SherpaTTS), null = the phone's default. */
+    val engineName: StateFlow<String?> = _engineName.asStateFlow()
+    private val _engines = MutableStateFlow<List<VoiceOption>>(emptyList())
+    /** The speech engines installed on this phone (name = package, label = app name). */
+    val engines: StateFlow<List<VoiceOption>> = _engines.asStateFlow()
+    private val _activeEngine = MutableStateFlow<String?>(null)
+    /** The engine actually in use (the chosen one, or the phone's default), known once it's ready. */
+    val activeEngine: StateFlow<String?> = _activeEngine.asStateFlow()
+    private val _voiceName = MutableStateFlow(prefs.getString(KEY_VOICE, null))
+    /** The voice chosen in the settings (Android voice name), null = the phone's default Italian voice. */
+    val voiceName: StateFlow<String?> = _voiceName.asStateFlow()
+    private val _voices = MutableStateFlow<List<VoiceOption>?>(null)
+    /** The Italian voices installed on this phone, once the engine is ready (null = not loaded yet). */
+    val voices: StateFlow<List<VoiceOption>?> = _voices.asStateFlow()
 
     private var tts: TextToSpeech? = null
     private var ready = false
@@ -63,6 +80,65 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         if (!on) stop()
     }
 
+    private fun newEngine(): TextToSpeech {
+        ready = false
+        return TextToSpeech(app, this, _engineName.value).also { tts = it }
+    }
+
+    /** Switches to speech engine [pkg] (null = phone default); the voice goes back to that engine's default. */
+    fun setEngine(pkg: String?) {
+        if (pkg == _engineName.value) return
+        stop()
+        _engineName.value = pkg
+        _voices.value = null
+        prefs.edit().apply { if (pkg == null) remove(KEY_ENGINE) else putString(KEY_ENGINE, pkg) }.remove(KEY_VOICE).apply()
+        _voiceName.value = null
+        tts?.shutdown(); tts = null; ready = false
+        newEngine()
+    }
+
+    /** Starts the engine (if needed) so that [voices] gets the list of the phone's voices. */
+    fun loadVoices() {
+        val engine = tts ?: newEngine()
+        if (ready) _voices.value = listVoices(engine)
+    }
+
+    /** Uses [name] for every answer from now on (null = default voice). Stored on the phone. */
+    fun setVoice(name: String?) {
+        _voiceName.value = name
+        prefs.edit().apply { if (name == null) remove(KEY_VOICE) else putString(KEY_VOICE, name) }.apply()
+        tts?.takeIf { ready }?.let { applyVoice(it) }
+    }
+
+    /** Reads a short sample with voice [name] (null = default) without changing the chosen one. */
+    fun preview(name: String?) {
+        stop()
+        val engine = tts ?: newEngine()
+        if (!ready) return
+        applyVoice(engine, name)
+        say(engine, PREVIEW_TEXT, "preview-${++next}")
+        applyVoice(engine) // the chosen voice is back for the next answer
+    }
+
+    private fun listVoices(engine: TextToSpeech): List<VoiceOption> {
+        val all = runCatching { engine.voices.orEmpty() }.getOrDefault(emptySet())
+            .filter { it.locale.language == "it" && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
+        val sorted = all.sortedWith(compareBy<Voice>({ it.isNetworkConnectionRequired }, { -it.quality }, { it.name }))
+        return sorted.mapIndexed { i, v ->
+            val where = if (v.isNetworkConnectionRequired) "online" else "sul telefono"
+            val quality = if (v.quality >= Voice.QUALITY_VERY_HIGH) ", alta qualità" else ""
+            val country = v.locale.country.takeIf { it.isNotEmpty() && it != "IT" }?.let { " ($it)" }.orEmpty()
+            VoiceOption(v.name, "Voce ${i + 1}$country · $where$quality")
+        }
+    }
+
+    /** Sets the chosen voice ([name] given = that one); falls back to Italian, then the phone's language. */
+    private fun applyVoice(engine: TextToSpeech, name: String? = _voiceName.value) {
+        val voice = name?.let { n -> runCatching { engine.voices?.firstOrNull { it.name == n } }.getOrNull() }
+        if (voice != null && runCatching { engine.setVoice(voice) }.getOrDefault(TextToSpeech.ERROR) == TextToSpeech.SUCCESS) return
+        if (engine.setLanguage(Locale.ITALY) < TextToSpeech.LANG_AVAILABLE) engine.setLanguage(Locale.getDefault())
+    }
+
     /** Reads [text] aloud when replies are spoken; [onDone] runs once it's finished (right away when nothing is read). */
     fun speak(text: String, onDone: () -> Unit = {}) {
         if (text.isBlank()) { onDone(); return }
@@ -74,7 +150,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         callbacks[id] = onDone
         _speech.value = AuroraSpeech(n, text)
         _speaking.value = true
-        val engine = tts ?: TextToSpeech(app, this).also { tts = it }
+        val engine = tts ?: newEngine()
         if (ready) say(engine, text, id) else pending = id to text
     }
 
@@ -121,7 +197,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         offsets[id] = offset
         callbacks[id] = {}
         _speaking.value = true
-        val engine = tts ?: TextToSpeech(app, this).also { tts = it }
+        val engine = tts ?: newEngine()
         if (ready) say(engine, sentence, id, TextToSpeech.QUEUE_ADD) else queued.add(id to sentence)
     }
 
@@ -147,8 +223,11 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         val engine = tts ?: return
         ready = status == TextToSpeech.SUCCESS
-        if (!ready) { pending = null; engine.shutdown(); tts = null; finished(null, run = true); return }
-        if (engine.setLanguage(Locale.ITALY) < TextToSpeech.LANG_AVAILABLE) engine.setLanguage(Locale.getDefault())
+        if (!ready) { _voices.value = emptyList(); pending = null; engine.shutdown(); tts = null; finished(null, run = true); return }
+        applyVoice(engine)
+        _voices.value = listVoices(engine)
+        _activeEngine.value = _engineName.value ?: runCatching { engine.defaultEngine }.getOrNull()
+        _engines.value = runCatching { engine.engines.map { VoiceOption(it.name, it.label ?: it.name) } }.getOrDefault(emptyList())
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) { main.post { started(utteranceId) } }
             override fun onDone(utteranceId: String?) { main.post { finished(utteranceId, run = true) } }
@@ -245,5 +324,13 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         main.postDelayed({ if (!measuredLevel) _level.value = 0.35f }, 120)
     }
 
-    private companion object { const val KEY_SPEAK = "speak_replies" }
+    private companion object {
+        const val KEY_SPEAK = "speak_replies"
+        const val KEY_VOICE = "voice_name"
+        const val KEY_ENGINE = "voice_engine"
+        const val PREVIEW_TEXT = "Ciao, sono Aurora. Ti parlerò con questa voce."
+    }
 }
+
+/** A voice to choose in the settings: [name] is Android's id, [label] what the user reads. */
+data class VoiceOption(val name: String, val label: String)

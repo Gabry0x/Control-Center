@@ -3,6 +3,11 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+### Added
+- Voce di Aurora a scelta (Impostazioni Aurora, sul telefono): motore di sintesi installato (Google, Samsung,
+  SherpaTTS…) e una delle sue voci italiane, con il pulsante "Ascolta" per l'anteprima. La voce scelta resta salvata e
+  Aurora la usa per ogni risposta, anche quando parla dalla prima frase. Tutte voci gratuite e senza limiti; quelle
+  "sul telefono" funzionano offline.
 
 ## [2.10.1] - 2026-12-15
 ### Fixed

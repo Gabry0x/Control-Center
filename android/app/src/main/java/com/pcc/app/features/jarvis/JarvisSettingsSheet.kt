@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -132,7 +133,8 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             if (loaded == null) { Text("Caricamento…", color = MaterialTheme.colorScheme.onSurfaceVariant); Spacer(Modifier.height(24.dp)); return@Column }
 
             Toggle("Aurora attiva", "Se spento, il PC non risponde alle richieste", enabled) { enabled = it }
-            Toggle("Leggi le risposte ad alta voce", "Con la sintesi vocale del telefono (impostazione di questo telefono)", speak) { c.jarvis.voice.setSpeakReplies(it) }
+            Toggle("Leggi le risposte ad alta voce", "Con la voce scelta qui sotto (impostazione di questo telefono)", speak) { c.jarvis.voice.setSpeakReplies(it) }
+            VoiceSection(c.jarvis.voice)
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             Text("Motore AI", style = MaterialTheme.typography.titleMedium)
@@ -358,6 +360,50 @@ private fun SpotifySection() {
                     .onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Collegamento non riuscito")) }
             }
         }) { Text("Collega") }
+    }
+}
+
+/**
+ * Aurora's voice, stored on this phone: the speech engine (Google, Samsung, SherpaTTS…) and one of its Italian voices,
+ * each with a sample. Answers always use the chosen one, also when they're read sentence by sentence.
+ */
+@Composable
+private fun VoiceSection(voice: PhoneVoice) {
+    val uri = LocalUriHandler.current
+    val engines by voice.engines.collectAsState()
+    val engine by voice.activeEngine.collectAsState()
+    val voices by voice.voices.collectAsState()
+    val chosen by voice.voiceName.collectAsState()
+    LaunchedEffect(Unit) { voice.loadVoices() }
+    Text("Voce di Aurora", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+    if (engines.size > 1) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            engines.forEach { e -> FilterChip(engine == e.name, { voice.setEngine(e.name) }, { Text(e.label) }) }
+        }
+    }
+    val list = voices
+    when {
+        list == null -> Text("Carico le voci del telefono…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        list.isEmpty() -> Text("Nessuna voce italiana in questo motore: Aurora usa la voce predefinita.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else -> {
+            VoiceRow("Predefinita del telefono", null, chosen == null, { voice.setVoice(null) }) { voice.preview(null) }
+            list.forEach { v -> VoiceRow(v.label, v.name, chosen == v.name, { voice.setVoice(v.name) }) { voice.preview(v.name) } }
+        }
+    }
+    Text("Voci gratuite senza limiti: quelle \"sul telefono\" funzionano anche offline. Per altre voci naturali gratuite puoi installare " +
+        "SherpaTTS (voci Piper, es. Paola) e sceglierlo qui sopra.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    TextButton(onClick = { uri.openUri("https://f-droid.org/packages/org.woheller69.ttsengine/") }) { Text("SherpaTTS su F-Droid") }
+}
+
+@Composable
+private fun VoiceRow(label: String, detail: String?, selected: Boolean, onSelect: () -> Unit, onPreview: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = onSelect)
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onClick = onPreview) { Text("Ascolta") }
     }
 }
 
