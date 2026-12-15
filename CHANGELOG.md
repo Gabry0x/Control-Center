@@ -4,6 +4,12 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.9.5] - 2026-12-15
+### Fixed
+- Aurora con Gemini: errore 400 "Function call is missing a thought signature in functionCall parts". Le chiamate agli
+  strumenti rimandate a Gemini senza la firma di ragionamento (chiamate lette dal testo, cronologia nata con un'altra
+  AI o con una versione precedente) ora ricevono la firma segnaposto prevista da Google; quelle vere restano invariate.
+
 ## [2.9.4] - 2026-12-14
 ### Fixed
 - Spotify: chiedendo una playlist o una canzone precisa ripartiva la traccia che c'era già. L'AI poteva scegliere i comandi

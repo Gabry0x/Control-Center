@@ -105,6 +105,28 @@ public class GeminiClientTests
     }
 
     [Fact]
+    public void Replayed_gemini_tool_calls_without_signature_get_the_placeholder_and_real_ones_are_kept()
+    {
+        JsonObject Call(string id, string? sig)
+        {
+            var c = new JsonObject { ["id"] = id, ["type"] = "function", ["function"] = new JsonObject { ["name"] = "x", ["arguments"] = "{}" } };
+            if (sig is not null) c["extra_content"] = new JsonObject { ["google"] = new JsonObject { ["thought_signature"] = sig } };
+            return c;
+        }
+        var history = new List<JsonObject>
+        {
+            new() { ["role"] = "assistant", ["content"] = null, ["tool_calls"] = new JsonArray(Call("a", "REAL"), Call("b", null), Call("c", "")) },
+        };
+
+        var sent = OpenAiCompatibleClient.PrepareMessages(Gemini(), "gemini-flash-latest", history).Single()["tool_calls"]!.AsArray();
+
+        Assert.Equal("REAL", sent[0]!["extra_content"]!["google"]!["thought_signature"]!.GetValue<string>());
+        Assert.Equal("skip_thought_signature_validator", sent[1]!["extra_content"]!["google"]!["thought_signature"]!.GetValue<string>());
+        Assert.Equal("skip_thought_signature_validator", sent[2]!["extra_content"]!["google"]!["thought_signature"]!.GetValue<string>());
+        Assert.Null(history[0]["tool_calls"]![1]!["extra_content"]); // stored history untouched
+    }
+
+    [Fact]
     public async Task Invalid_key_gets_an_italian_explanation()
     {
         var handler = new Handler((_, _) => Task.FromResult(Json(HttpStatusCode.BadRequest,
