@@ -8,7 +8,7 @@ namespace PcControlCenter.Plugins.Media;
 /// (spotify_play_music) uses the user's own account through the Web API (<see cref="SpotifyAccount"/>, Premium);
 /// without it the search is only opened in the Spotify app.
 /// </summary>
-public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INowPlayingService? media = null, SpotifyAccount? account = null, IShellOpener? shell = null) : BuiltinPlugin
+public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INowPlayingService? media = null, SpotifyAccount? account = null, IShellOpener? shell = null, IApplicationService? apps = null) : BuiltinPlugin
 {
     protected override string Id => "com.pcc.spotify";
     protected override string Name => "Spotify & Media";
@@ -26,6 +26,7 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
         yield return Explicit("spotify.play", "Play", "spotify_play", "play");
         foreach (var h in SmtcHandlers()) yield return h;
         yield return PlayMusic();
+        yield return TransferToPc();
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
         {
             Type = "spotify.set_volume", Title = "Spotify volume", Category = "media",
@@ -177,12 +178,17 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
         {
             var found = await FindAsync(account, query, type, ct);
             if (found is null) return ActionResult.Fail($"Spotify found no {type} for \"{query}\"");
-            var device = await DeviceAsync(account, ct);
-            if (device is null) return ActionResult.Fail("Spotify is not open on any device: open Spotify on the PC (or the phone) and retry");
+            var device = await ReadyPcDeviceAsync(account, play: false, ct);
             var body = type == "track" ? new JsonObject { ["uris"] = new JsonArray(found.Uri) } : new JsonObject { ["context_uri"] = found.Uri };
-            var playPath = "/me/player/play?device_id=" + Uri.EscapeDataString(device.Value.Id);
-            using (var res = await account.SendAsync(HttpMethod.Put, playPath, body.ToJsonString(), ct))
-                if (!res.IsSuccessStatusCode) return ActionResult.Fail(PlayError((int)res.StatusCode, await res.Content.ReadAsStringAsync(ct)));
+            var playPath = "/me/player/play?device_id=" + Uri.EscapeDataString(device.Id);
+            for (var attempt = 0; ; attempt++)
+            {
+                using var res = await account.SendAsync(HttpMethod.Put, playPath, body.ToJsonString(), ct);
+                if (res.IsSuccessStatusCode) break;
+                // 404 "Device not found": the app has just come online and Spotify does not route to it yet.
+                if (res.StatusCode == HttpStatusCode.NotFound && attempt < 2) { await Task.Delay(SpotifyDeviceWait, ct); continue; }
+                return ActionResult.Fail(PlayError((int)res.StatusCode, await res.Content.ReadAsStringAsync(ct)));
+            }
             // Spotify sometimes accepts the command and keeps playing the old song (device just woken up, or a stale
             // session): check what is playing and send the command once more if it is not what was asked.
             var playing = await IsPlayingAsync(account, found.Uri, ct);
@@ -192,10 +198,10 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
                 playing = await IsPlayingAsync(account, found.Uri, ct);
             }
             if (playing == false)
-                return ActionResult.Fail($"Spotify accepted the command for {found.Kind} \"{found.Name}\" but is still playing something else on {device.Value.Name}");
-            return ActionResult.Ok($"Playing {found.Kind} \"{found.Name}\"" + (found.By is null ? "" : $" by {found.By}") + $" on {device.Value.Name}", new JsonObject
+                return ActionResult.Fail($"Spotify accepted the command for {found.Kind} \"{found.Name}\" but is still playing something else on {device.Name}");
+            return ActionResult.Ok($"Playing {found.Kind} \"{found.Name}\"" + (found.By is null ? "" : $" by {found.By}") + $" on {device.Name}", new JsonObject
             {
-                ["played"] = true, ["type"] = found.Kind, ["name"] = found.Name, ["by"] = found.By, ["uri"] = found.Uri, ["device"] = device.Value.Name,
+                ["played"] = true, ["type"] = found.Kind, ["name"] = found.Name, ["by"] = found.By, ["uri"] = found.Uri, ["device"] = device.Name,
             });
         }
         catch (SpotifyNotConnectedException) { return ActionResult.Fail("Spotify is not connected to Aurora any more: connect it again in Aurora's settings"); }
@@ -251,30 +257,114 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
     /// <summary>Pause before checking what Spotify plays after a command (tests shorten it).</summary>
     public static TimeSpan SpotifyPlayCheckWait { get; set; } = TimeSpan.FromMilliseconds(700);
 
-    /// <summary>The active device, else this PC, else any; Spotify is started on the PC when no device is online.</summary>
-    private async Task<(string Id, string Name)?> DeviceAsync(SpotifyAccount account, CancellationToken ct)
+    public sealed record Device(string Id, string Name, bool IsActive);
+
+    /// <summary>
+    /// Moves Spotify Connect to this PC: what plays elsewhere (phone, other computer) continues here. The Web API cannot
+    /// switch a device on, so Spotify is started on the PC first and the transfer waits for it to come online.
+    /// </summary>
+    private IActionHandler TransferToPc() => new DelegateActionHandler(new ActionTypeDescriptor
     {
-        for (var attempt = 0; attempt < 12; attempt++)
+        Type = "spotify.transfer_to_pc", Title = "Play on this PC", Category = "media",
+        Description = "Moves the music that Spotify is playing (for example on the phone) to this PC and keeps it playing there; " +
+                      "Spotify is started on the PC when it is closed. Use it for 'sposta la musica sul PC', 'fai suonare Spotify sul computer'. " +
+                      "To start a specific song or playlist use spotify_play_music, which already plays on the PC.",
+        RequiredPermissions = new[] { P.MediaControl }, AiToolName = "spotify_transfer_to_pc",
+    }, async (_, ct) =>
+    {
+        if (account is not { IsConnected: true })
+            return ActionResult.Fail("Moving playback to the PC needs Spotify connected to Aurora (Premium, in Aurora's settings in the app)");
+        try
         {
-            using (var res = await account.SendAsync(HttpMethod.Get, "/me/player/devices", null, ct))
+            var device = await ReadyPcDeviceAsync(account, play: true, ct);
+            return ActionResult.Ok($"Spotify now plays on {device.Name}", new JsonObject { ["device"] = device.Name, ["transferred"] = true });
+        }
+        catch (SpotifyNotConnectedException) { return ActionResult.Fail("Spotify is not connected to Aurora any more: connect it again in Aurora's settings"); }
+        catch (InvalidOperationException e) { return ActionResult.Fail(e.Message); }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return ActionResult.Fail("Spotify did not answer: " + e.Message); }
+    });
+
+    /// <summary>
+    /// Spotify on this PC, online and active: started when it is not running, waited for in /me/player/devices, then made
+    /// the active device with "Transfer playback" (PUT /me/player). <paramref name="play"/> = keep the music going there
+    /// (a plain transfer); false when a play command follows. Throws <see cref="InvalidOperationException"/> with a message
+    /// for the user when the PC does not come online in time or the transfer is refused.
+    /// </summary>
+    private async Task<Device> ReadyPcDeviceAsync(SpotifyAccount account, bool play, CancellationToken ct)
+    {
+        var device = await WaitForPcDeviceAsync(account, ct)
+                     ?? throw new InvalidOperationException($"Spotify did not come online on this PC within {SpotifyDeviceTimeout.TotalSeconds:0} seconds: " +
+                                                            "check that the Spotify app is installed and logged in with the same account, then retry");
+        if (device.IsActive && !play) return device;
+        var body = new JsonObject { ["device_ids"] = new JsonArray(device.Id), ["play"] = play }.ToJsonString();
+        for (var attempt = 0; ; attempt++)
+        {
+            using var res = await account.SendAsync(HttpMethod.Put, "/me/player", body, ct);
+            if (res.IsSuccessStatusCode) return device;
+            // A device that has just appeared can still be unknown to the player service for a moment (404).
+            if (res.StatusCode == HttpStatusCode.NotFound && attempt < 3) { await Task.Delay(SpotifyDeviceWait, ct); continue; }
+            throw new InvalidOperationException(PlayError((int)res.StatusCode, await res.Content.ReadAsStringAsync(ct)));
+        }
+    }
+
+    /// <summary>
+    /// Spotify Connect device of this PC. When it is not listed, Spotify is started (if its process is not running) and the
+    /// list is read again every <see cref="SpotifyDeviceWait"/> until <see cref="SpotifyDeviceTimeout"/>; an app that runs
+    /// but stays unlisted is brought to the front once halfway, which makes it register again.
+    /// </summary>
+    private async Task<Device?> WaitForPcDeviceAsync(SpotifyAccount account, CancellationToken ct)
+    {
+        var attempts = Math.Max(2, (int)Math.Ceiling(SpotifyDeviceTimeout / (SpotifyDeviceWait > TimeSpan.Zero ? SpotifyDeviceWait : TimeSpan.FromSeconds(1))) + 1);
+        var woken = false;
+        for (var attempt = 0; attempt < attempts; attempt++)
+        {
+            var pc = PickPc(await DevicesAsync(account, ct));
+            if (pc is not null) return pc;
+            if (attempt == 0)
             {
-                var text = await res.Content.ReadAsStringAsync(ct);
-                if (!res.IsSuccessStatusCode) throw new InvalidOperationException(PlayError((int)res.StatusCode, text));
-                var devices = (JsonNode.Parse(text)?["devices"] as JsonArray)?.OfType<JsonObject>().Where(d => d["id"] is not null && d["is_restricted"]?.GetValue<bool>() != true).ToList() ?? new();
-                var pick = devices.FirstOrDefault(d => d["is_active"]?.GetValue<bool>() == true)
-                           ?? devices.FirstOrDefault(d => string.Equals(d["name"]?.ToString(), Environment.MachineName, StringComparison.OrdinalIgnoreCase))
-                           ?? devices.FirstOrDefault(d => d["type"]?.ToString() == "Computer")
-                           ?? devices.FirstOrDefault();
-                if (pick is not null) return (pick["id"]!.ToString(), pick["name"]?.ToString() ?? "Spotify");
+                if (!IsSpotifyRunning()) { shell?.Open("spotify:"); woken = true; }
             }
-            if (attempt == 0) shell?.Open("spotify:"); // start the desktop app, then wait for it to come online
-            await Task.Delay(SpotifyDeviceWait, ct);
+            else if (!woken && attempt >= attempts / 2) { shell?.Open("spotify:"); woken = true; }
+            if (attempt < attempts - 1) await Task.Delay(SpotifyDeviceWait, ct);
         }
         return null;
     }
 
+    private bool IsSpotifyRunning()
+    {
+        if (apps is null) return false; // unknown: starting it is harmless (an open Spotify just comes to the front)
+        try { return apps.GetProcesses().Any(p => p.Name.Equals("Spotify", StringComparison.OrdinalIgnoreCase)); }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
+    }
+
+    private static async Task<List<JsonObject>> DevicesAsync(SpotifyAccount account, CancellationToken ct)
+    {
+        using var res = await account.SendAsync(HttpMethod.Get, "/me/player/devices", null, ct);
+        var text = await res.Content.ReadAsStringAsync(ct);
+        if (!res.IsSuccessStatusCode) throw new InvalidOperationException(PlayError((int)res.StatusCode, text));
+        return (JsonNode.Parse(text)?["devices"] as JsonArray)?.OfType<JsonObject>()
+            .Where(d => d["id"] is not null && d["is_restricted"]?.GetValue<bool>() != true).ToList() ?? new();
+    }
+
+    /// <summary>
+    /// This PC among the Spotify devices: the desktop app names itself after the computer; otherwise a computer, the
+    /// active one first. Phones, speakers and TVs are never picked.
+    /// </summary>
+    public static Device? PickPc(IReadOnlyList<JsonObject> devices, string? machineName = null)
+    {
+        machineName ??= Environment.MachineName;
+        var computers = devices.Where(d => string.Equals(d["type"]?.ToString(), "Computer", StringComparison.OrdinalIgnoreCase)).ToList();
+        var pick = devices.FirstOrDefault(d => string.Equals(d["name"]?.ToString(), machineName, StringComparison.OrdinalIgnoreCase))
+                   ?? computers.FirstOrDefault(d => d["is_active"]?.GetValue<bool>() == true)
+                   ?? computers.FirstOrDefault();
+        return pick is null ? null : new Device(pick["id"]!.ToString(), pick["name"]?.ToString() ?? "PC", pick["is_active"]?.GetValue<bool>() == true);
+    }
+
     /// <summary>Pause between checks while the Spotify app starts (tests shorten it).</summary>
     public static TimeSpan SpotifyDeviceWait { get; set; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long to wait for Spotify on the PC to come online after starting it (a cold start can take ~15 s).</summary>
+    public static TimeSpan SpotifyDeviceTimeout { get; set; } = TimeSpan.FromSeconds(25);
 
     private static string ErrorMessage(string body)
     {

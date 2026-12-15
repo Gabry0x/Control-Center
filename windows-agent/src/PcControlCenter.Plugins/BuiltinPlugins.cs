@@ -46,7 +46,7 @@ public static class BuiltinPlugins
         new AudioPlugin(p.Audio, p.Mixer),
         new SonarPlugin(p.Mixer, p.Sonar),
         new EqualizerPlugin(p.Equalizer, new EqualizerPresetStore(Path.Combine(dataDirectory, "equalizer-presets.json"))),
-        new SpotifyPlugin(p.MediaKeys, p.Mixer, p.NowPlaying, p.Spotify, p.Shell),
+        new SpotifyPlugin(p.MediaKeys, p.Mixer, p.NowPlaying, p.Spotify, p.Shell, p.Apps),
         new SystemPlugin(p.Power),
         new HardwarePlugin(p.Hardware, p.Apps, p.Audio, p.SystemInfo),
         new GitPlugin(p.Git),
