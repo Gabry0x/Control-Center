@@ -1077,6 +1077,9 @@ public sealed class JarvisAssistant
         if (has("calendar_create_event"))
             g.Append("\n  Appuntamenti: prima di proporre o creare controlla i conflitti (calendar_find_free_time o calendar_list_events); " +
                      "spostare = calendar_update_event con il nuovo start.");
+        if (has("google_day_overview"))
+            g.Append("\n  \"Cosa ho oggi\", \"buongiorno\", \"organizzami la giornata\": google_day_overview. \"Preparami alla riunione\": google_prepare_meeting. " +
+                     "Un'email propone un appuntamento: estrai data, ora e luogo e usa calendar_propose_from_email (controlla i conflitti e chiede conferma).");
         if (has("calendar_list_events"))
             g.Append("\n  Date in ora locale (YYYY-MM-DDTHH:MM); \"oggi\", \"domani\", \"venerdì\" calcolali dalla data di oggi.");
         return g.ToString();

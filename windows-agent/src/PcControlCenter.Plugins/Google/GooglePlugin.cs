@@ -15,6 +15,7 @@ public sealed class GooglePlugin : BuiltinPlugin
     private readonly CalendarTools _calendar;
     private readonly GmailWriteTools _gmailWrite;
     private readonly CalendarWriteTools _calendarWrite;
+    private readonly GoogleFlows _flows;
 
     /// <param name="pending">Where sensitive operations wait for the user's "sì" (shared with Aurora).</param>
     public GooglePlugin(GoogleAccount account, GoogleContext context, IShellOpener shell, TimeProvider? time = null, Func<string>? downloads = null,
@@ -28,6 +29,7 @@ public sealed class GooglePlugin : BuiltinPlugin
         _calendar = new CalendarTools(api, context, t);
         _gmailWrite = new GmailWriteTools(api, context, _gmail, Pending);
         _calendarWrite = new CalendarWriteTools(api, context, _calendar, t, Pending);
+        _flows = new GoogleFlows(api, context, _gmail, _calendar, t, Pending);
     }
 
     public PcControlCenter.Core.Jarvis.PendingActions Pending { get; }
@@ -46,5 +48,5 @@ public sealed class GooglePlugin : BuiltinPlugin
     protected override string[] Platforms => new[] { "windows", "linux", "macos" };
 
     protected override IEnumerable<IActionHandler> Build() =>
-        _gmail.Handlers().Concat(_gmailWrite.Handlers()).Concat(_calendar.Handlers()).Concat(_calendarWrite.Handlers());
+        _gmail.Handlers().Concat(_gmailWrite.Handlers()).Concat(_calendar.Handlers()).Concat(_calendarWrite.Handlers()).Concat(_flows.Handlers());
 }

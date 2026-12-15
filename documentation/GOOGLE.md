@@ -119,13 +119,18 @@ non è disponibile per il tuo progetto, resta in test e ricollega quando Aurora 
 | Gmail Tools | `Plugins/Google/GmailTools.cs`, `GmailWriteTools.cs`, `GmailMessage.cs` | ricerca (anche solo le nuove, con la cronologia incrementale di Gmail), lettura, conversazioni, allegati; bozze, risposte, inoltri (con allegati), invio, archivio, etichette, cestino |
 | Calendar Tools | `Plugins/Google/CalendarTools.cs`, `CalendarWriteTools.cs` | eventi in un periodo o per parole, tempo libero; creare (conflitti, ricorrenze, promemoria, invitati), spostare, modificare, eliminare, rispondere agli inviti |
 | Permission Manager | `Core/Jarvis/PendingActions.cs`, `GoogleApi.RequiredScope` | operazioni in attesa del tuo "sì"; ambito Google necessario per ogni chiamata |
+| Flussi combinati | `Plugins/Google/GoogleFlows.cs` | panoramica della giornata, preparazione a una riunione, appuntamento proposto in un'email → controllo calendario → proposta |
 | Context Manager | `Plugins/Google/GoogleContext.cs` | email elencate/selezionata, conversazione, evento in discussione, operazioni fatte |
 | AI Tool Calling | `Core/Jarvis/JarvisAssistant.cs`, `JarvisTools.cs` | gli strumenti Google sono azioni dell'Action Engine; `ToolSelector` li offre quando la richiesta parla di posta o appuntamenti, o subito dopo averli usati |
 
 Gli strumenti esposti al modello sono `gmail_search_emails`, `gmail_read_email`, `gmail_read_thread`,
 `gmail_get_attachment`, `gmail_compose`, `gmail_send_draft`, `gmail_modify_emails`, `gmail_manage_labels`,
 `calendar_list_events`, `calendar_find_free_time`, `calendar_create_event`, `calendar_update_event`,
-`calendar_delete_event`, `calendar_respond_invitation`. Il contesto ("questa email", "la seconda",
+`calendar_delete_event`, `calendar_respond_invitation`, e i flussi combinati `google_day_overview` ("cosa ho oggi?",
+"organizzami la giornata": eventi, tempo libero e email da leggere, con quelle che sembrano chiedere una risposta),
+`google_prepare_meeting` ("preparami alla riunione di domani": evento, partecipanti ed email collegate) e
+`calendar_propose_from_email` ("aggiungi l'appuntamento che mi propone": controlla i conflitti, propone alternative o
+prepara l'evento e chiede conferma). Il contesto ("questa email", "la seconda",
 "quell'appuntamento") viene mostrato al modello con gli id reali, così le richieste successive non confondono email o
 eventi diversi.
 

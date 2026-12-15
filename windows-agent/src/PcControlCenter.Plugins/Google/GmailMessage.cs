@@ -11,6 +11,8 @@ public sealed record GmailAttachment(int Index, string Name, string MimeType, lo
 public sealed record GmailMessage(string Id, string ThreadId, string From, string To, string Cc, string Subject, DateTimeOffset? Date,
     string Snippet, IReadOnlyList<string> Labels, string Body, IReadOnlyList<GmailAttachment> Attachments, string? MessageIdHeader, string? References)
 {
+    /// <summary>Newsletter or mailing list (List-Unsubscribe / Precedence: bulk): never "waiting for a reply".</summary>
+    public bool Bulk { get; init; }
     public bool Unread => Labels.Contains("UNREAD");
     public bool Important => Labels.Contains("IMPORTANT");
     public bool Starred => Labels.Contains("STARRED");
@@ -50,7 +52,10 @@ public sealed record GmailMessage(string Id, string ThreadId, string From, strin
         var labels = (json["labelIds"] as JsonArray ?? new JsonArray()).Select(l => l?.ToString() ?? "").Where(l => l.Length > 0).ToList();
         return new GmailMessage(json["id"]?.ToString() ?? "", json["threadId"]?.ToString() ?? "", H("From"), H("To"), H("Cc"), H("Subject"), date,
             WebUtility.HtmlDecode(json["snippet"]?.ToString() ?? ""), labels, Normalize(body), attachments,
-            H("Message-ID") is { Length: > 0 } mid ? mid : H("Message-Id") is { Length: > 0 } mid2 ? mid2 : null, H("References") is { Length: > 0 } r ? r : null);
+            H("Message-ID") is { Length: > 0 } mid ? mid : H("Message-Id") is { Length: > 0 } mid2 ? mid2 : null, H("References") is { Length: > 0 } r ? r : null)
+        {
+            Bulk = H("List-Unsubscribe").Length > 0 || H("Precedence") is "bulk" or "list" or "junk",
+        };
     }
 
     private static void Walk(JsonNode part, StringBuilder plain, StringBuilder html, List<GmailAttachment> attachments)
