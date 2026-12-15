@@ -4,6 +4,18 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.10.1] - 2026-12-15
+### Fixed
+- Riserva FreeLLMAPI: Aurora non aspetta più 50 secondi un'unica risposta da "auto". Se il provider scelto dal router
+  resta muto (FreeLLMAPI lo aspetta fino a 60 s prima di cambiare), Aurora dà ad "auto" 20 secondi, poi prova uno alla
+  volta i modelli pronti del router (`/v1/models`, solo quelli con strumenti e chiave attiva) con 12 secondi ciascuno,
+  entro 55 secondi in tutto.
+- I modelli della riserva che falliscono vengono saltati per 5 minuti; se "auto" ha appena fallito, si parte dal
+  modello che ha risposto l'ultima volta.
+- Le richieste veloci ("ciao", "rispondi veloce") aspettano la riserva al massimo circa 20 secondi.
+- Se nessun modello risponde, il messaggio dice quali sono stati provati e cosa controllare nella dashboard di
+  FreeLLMAPI. In Diagnostica la riga "↪ riserva" indica anche il modello che ha risposto.
+
 ## [2.10.0] - 2026-12-15
 ### Added
 - Aurora legge **Gmail** e **Google Calendar** del tuo account, senza schermate o widget dedicati: si chiede tutto a

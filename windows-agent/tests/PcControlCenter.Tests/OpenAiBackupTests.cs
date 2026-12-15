@@ -216,10 +216,12 @@ public class OpenAiBackupTests
     }
 
     [Fact]
-    public void FreeLlmApi_gets_the_time_its_router_needs_to_fail_over()
+    public void FreeLlmApi_waits_briefly_per_model_within_one_budget()
     {
         var s = LlmSettings.FreeLlmApiBackup(null, "k", null, TimeSpan.FromSeconds(30));
-        Assert.True(s.FirstTokenTimeout > TimeSpan.FromSeconds(45)); // FreeLLMAPI's default failover budget
+        Assert.True(s.RouterAutoWait <= TimeSpan.FromSeconds(20)); // not 50 s on a router stuck on a silent provider
+        Assert.True(s.RouterModelWait <= TimeSpan.FromSeconds(15));
+        Assert.True(s.RouterQuickBudget < s.RouterBudget);
         Assert.True(s.Timeout >= TimeSpan.FromSeconds(90));
         Assert.True(s.RouterManagesLimits);
     }
