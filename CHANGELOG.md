@@ -4,8 +4,20 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
-## [2.9.8] - 2026-12-15
+## [2.9.6] - 2026-12-15
+### Added
+- Spotify sul PC: quando chiedi un brano o una playlist, se Spotify è chiuso l'agent lo avvia sul PC, aspetta (fino a 25 s)
+  che il PC compaia tra i dispositivi Spotify Connect, ci trasferisce la riproduzione ("Transfer playback") e poi fa
+  partire la richiesta lì. Prima la musica poteva finire sul telefono se era quello il dispositivo attivo.
+- Nuovo comando `spotify_transfer_to_pc` ("sposta la musica sul PC"): la musica che suona altrove continua sul PC,
+  avviando Spotify se serve.
+- Registro Diagnostica dell'app: per ogni richiesta andata male, l'errore reale di Gemini e della riserva; quando
+  risponde la riserva, il motivo per cui Gemini è stato lasciato.
+
 ### Fixed
+- Spotify già aperto non viene più riavviato o portato in primo piano a ogni richiesta; se il PC non risponde entro il
+  tempo massimo Aurora lo dice invece di suonare su un altro dispositivo. Un 404 subito dopo l'avvio (dispositivo
+  appena comparso) viene ritentato.
 - Aurora diceva spesso "il limite di Gemini è esaurito e anche la riserva non ha risposto" senza dire cosa era successo
   davvero. Ora il messaggio riporta codice e testo reali di entrambe le AI (per esempio "Gemini non ha risposto (errore
   429: You exceeded your current quota…) e anche la riserva FreeLLMAPI ha fallito (errore 502: All 3 attempted provider
@@ -16,22 +28,6 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   un provider dopo l'altro: Aurora lo abbandonava mentre stava ancora cercando un modello libero. Ora ha 50 secondi.
 - Un 429 di FreeLLMAPI non viene più descritto come "piano gratuito di Gemini" e non blocca più FreeLLMAPI per 30
   secondi sul PC: i limiti dei provider li gestisce il suo router.
-### Added
-- Registro Diagnostica dell'app: per ogni richiesta andata male, l'errore reale di Gemini e della riserva; quando
-  risponde la riserva, il motivo per cui Gemini è stato lasciato.
-
-## [2.9.6] - 2026-12-15
-### Added
-- Spotify sul PC: quando chiedi un brano o una playlist, se Spotify è chiuso l'agent lo avvia sul PC, aspetta (fino a 25 s)
-  che il PC compaia tra i dispositivi Spotify Connect, ci trasferisce la riproduzione ("Transfer playback") e poi fa
-  partire la richiesta lì. Prima la musica poteva finire sul telefono se era quello il dispositivo attivo.
-- Nuovo comando `spotify_transfer_to_pc` ("sposta la musica sul PC"): la musica che suona altrove continua sul PC,
-  avviando Spotify se serve.
-
-### Fixed
-- Spotify già aperto non viene più riavviato o portato in primo piano a ogni richiesta; se il PC non risponde entro il
-  tempo massimo Aurora lo dice invece di suonare su un altro dispositivo. Un 404 subito dopo l'avvio (dispositivo
-  appena comparso) viene ritentato.
 
 ## [2.9.5] - 2026-12-15
 ### Fixed
