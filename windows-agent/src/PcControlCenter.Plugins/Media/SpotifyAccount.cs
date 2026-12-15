@@ -125,34 +125,10 @@ public sealed class SpotifyAccount(ISecretVault vault, IShellOpener shell, HttpM
 
     private void Fail(string message) { LoginState = "error"; LoginError = message; }
 
-    private static async Task<string?> ReadRequestLineAsync(Stream stream, CancellationToken ct)
-    {
-        var buffer = new byte[8192];
-        var total = 0;
-        while (total < buffer.Length)
-        {
-            var n = await stream.ReadAsync(buffer.AsMemory(total), ct);
-            if (n == 0) break;
-            total += n;
-            var text = Encoding.ASCII.GetString(buffer, 0, total);
-            var end = text.IndexOf("\r\n", StringComparison.Ordinal);
-            if (end >= 0) return text[..end];
-        }
-        return null;
-    }
-
-    private static async Task RespondAsync(Stream stream, int code, string body, CancellationToken ct)
-    {
-        var bytes = Encoding.UTF8.GetBytes(body);
-        var head = $"HTTP/1.1 {code} {(code == 200 ? "OK" : "Error")}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {bytes.Length}\r\nConnection: close\r\n\r\n";
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(head), ct);
-        await stream.WriteAsync(bytes, ct);
-    }
-
-    private static string Page(string message) =>
-        $"<!doctype html><html lang=\"it\"><meta charset=\"utf-8\"><title>Aurora · Spotify</title><body style=\"background:#05060a;color:#e8e6ff;font-family:sans-serif;display:grid;place-items:center;height:100vh;margin:0\"><p style=\"font-size:20px\">{message}</p></body></html>";
-
-    private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    private static Task<string?> ReadRequestLineAsync(Stream stream, CancellationToken ct) => OAuthLoopback.ReadRequestLineAsync(stream, ct);
+    private static Task RespondAsync(Stream stream, int code, string body, CancellationToken ct) => OAuthLoopback.RespondAsync(stream, code, body, ct);
+    private static string Page(string message) => OAuthLoopback.Page("Spotify", message);
+    private static string Base64Url(byte[] bytes) => OAuthLoopback.Base64Url(bytes);
 
     // ------------------------------------------------------------------ tokens
 

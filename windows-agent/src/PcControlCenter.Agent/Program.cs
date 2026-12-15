@@ -41,7 +41,12 @@ if (OperatingSystem.IsWindows())
 var smartHome = PcControlCenter.Plugins.SmartHome.SmartHomeService.CreateDefault(options.DataDirectory,
     new ProtectedSecretVault(Path.Combine(options.DataDirectory, "smarthome", "secrets.bin")));
 var spotify = new PcControlCenter.Plugins.Media.SpotifyAccount(new ProtectedSecretVault(Path.Combine(options.DataDirectory, "spotify", "secrets.bin")), platform.Shell);
-platform = platform with { SmartHome = smartHome, Spotify = spotify };
+// Google (Gmail, Calendar) for Aurora: refresh token and client secret in their own DPAPI vault, never sent to the AI.
+var google = new PcControlCenter.Plugins.Google.GoogleAccount(new ProtectedSecretVault(Path.Combine(options.DataDirectory, "google", "secrets.bin")), platform.Shell);
+var googleContext = new PcControlCenter.Plugins.Google.GoogleContext();
+// Sensitive operations prepared by Aurora (send, delete, invite) wait here for the user's own "sì".
+var pendingActions = new PcControlCenter.Core.Jarvis.PendingActions();
+platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions };
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory);
 
 builder.Services.AddSingleton(options);
@@ -68,6 +73,8 @@ builder.Services.AddSingleton(platform.NowPlaying);
 builder.Services.AddSingleton(platform.Mixer);
 builder.Services.AddSingleton(smartHome);
 builder.Services.AddSingleton(spotify);
+builder.Services.AddSingleton(google);
+builder.Services.AddSingleton(googleContext);
 builder.Services.AddSingleton<PcControlCenter.Agent.Services.DesktopPrompts>();
 
 // JARVIS: text assistant. The LLM runs remotely (Gemini API by default, or any OpenAI-compatible endpoint) and the
@@ -93,6 +100,8 @@ builder.Services.AddSingleton(sp =>
         FastModel = () => string.IsNullOrWhiteSpace(jarvisSettings.Options.FastModel) ? null : jarvisSettings.Options.FastModel.Trim(),
         Notes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.NotesFolder, localDir: jarvisSettings.MemoryCacheFolder),
         LearnFromChats = () => jarvisSettings.Options.LearnFromChats,
+        Contexts = new PcControlCenter.Core.Jarvis.IAssistantContext[] { googleContext },
+        Pending = pendingActions,
         // The model by request: light and without hidden reasoning for small talk, more reasoning for hard ones.
         TierModel = tier => PcControlCenter.Agent.Services.JarvisSettingsStore.TierModel(jarvisSettings.Options, jarvisSettings.Llm().IsGemini, tier),
     };

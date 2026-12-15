@@ -169,6 +169,10 @@ gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
   telefono.
 - Le azioni rischiose chiedono conferma e ogni azione finisce nel registro con origine `ai`.
 - Widget *Aurora* nella Home e voce in *Impostazioni → Strumenti*.
+- **Gmail e Google Calendar** senza schermate dedicate: colleghi l'account in *Impostazioni → Account Google* e poi
+  chiedi ad Aurora "leggimi le email di oggi", "cosa mi ha scritto il professore?", "cosa ho domani?", "quando sono
+  libero questa settimana?". Il client OAuth è il tuo (Google Cloud Console): guida in
+  [documentation/GOOGLE.md](documentation/GOOGLE.md).
 
 > [!WARNING]
 > I proxy che trasformano l'abbonamento Google AI Pro in una API (login di Gemini CLI) non sono supportati: i termini
@@ -229,6 +233,7 @@ dispositivi Tuya).
 | [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) | equalizzatore a 10 bande |
 | SteelSeries GG con Sonar | mixer Sonar e VU meter |
 | Chiave [Google AI Studio](https://aistudio.google.com/apikey) | Aurora con Gemini (gratis) |
+| Client OAuth "App desktop" su [Google Cloud Console](https://console.cloud.google.com/) | Aurora con Gmail e Calendar ([guida](documentation/GOOGLE.md)) |
 
 ## Configurazione
 
@@ -237,6 +242,7 @@ dispositivi Tuya).
 | Home → **Personalizza** | aggiungi, sposta, ridimensiona e rimuovi widget |
 | Impostazioni → **Casa smart** | ricerca in rete, account Smart Life e TP-Link, *Sincronizza*, apprendimento tasti |
 | Impostazioni → **AI** | provider, modello, endpoint e API key (salvata nel Keystore di Android) |
+| Impostazioni → **Account Google** | collegamento di Gmail e Calendar per Aurora (Client ID e secret del tuo client OAuth) |
 | Aurora → **Impostazioni** | chiave Gemini, modello, modelli di riserva, riserva OpenAI o FreeLLMAPI, voce |
 | Impostazioni → **Aggiornamenti** | controllo e installazione della nuova versione |
 | Moduli → **WhatsApp** → contacts | rubrica, es. `{"Marco": "+39 333 1234567"}` |

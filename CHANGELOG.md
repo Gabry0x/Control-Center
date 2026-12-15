@@ -4,6 +4,56 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-15
+### Added
+- Aurora legge **Gmail** e **Google Calendar** del tuo account, senza schermate o widget dedicati: si chiede tutto a
+  voce o in chat ("leggimi le email di oggi", "cosa mi ha scritto il professore?", "cerca l'ultima email di
+  Innovatech", "riassumimi questa conversazione", "ci sono email nuove?", "cosa ho domani?", "quando sono libero
+  questa settimana?").
+- Impostazioni → **Account Google**: collegamento con il tuo client OAuth ("App desktop" sulla Google Cloud Console),
+  consenso nel browser del PC, stato e permessi concessi, **Scollega** (revoca anche presso Google). Guida passo passo
+  in `documentation/GOOGLE.md`.
+- Strumenti di Aurora: `gmail_search_emails` (sintassi di ricerca Gmail; "solo le nuove" con la cronologia
+  incrementale di Gmail), `gmail_read_email`, `gmail_read_thread` (conversazione intera senza il testo citato),
+  `gmail_get_attachment` (salva in Download\Aurora, apre, o legge i file di testo), `calendar_list_events`,
+  `calendar_find_free_time` (tempo libero giorno per giorno nell'orario scelto).
+- Contesto delle operazioni recenti: Aurora sa quali email ha appena elencato, quale è selezionata, quale conversazione
+  e quale appuntamento si stanno discutendo ("questa email", "la seconda", "quell'appuntamento"), anche nelle domande
+  successive senza parole chiave.
+- Aurora scrive e organizza la posta: "rispondi dicendo che confermo", "inoltrala a Marco", "scrivi a anna@… che
+  arrivo alle 10", bozze modificabili, invio, archivio, letto/da leggere, speciali, etichette (anche create al volo),
+  cestino e spam (`gmail_compose`, `gmail_send_draft`, `gmail_modify_emails`, `gmail_manage_labels`). Le risposte
+  restano nella stessa conversazione; gli inoltri portano gli allegati.
+- Aurora gestisce il calendario: "aggiungi una riunione venerdì alle 15", "sposta l'appuntamento di domani alle 16",
+  eventi ricorrenti, promemoria, invitati, "accetta l'invito", "cancella quell'appuntamento"
+  (`calendar_create_event`, `calendar_update_event`, `calendar_delete_event`, `calendar_respond_invitation`). Prima di
+  creare o spostare controlla che l'orario sia libero e dice con cosa si sovrappone.
+- Conferme naturali a voce o in chat: per inviare, eliminare, invitare, cambiare eventi che altri vedono o una serie,
+  Aurora prepara l'operazione e chiede "Vuoi che la invii?"; con "sì", "inviala", "va bene" la esegue, con "no" la
+  lascia perdere (la bozza resta). La risposta la legge l'agent dalle tue parole, non l'AI.
+- Impostazioni → Account Google: scelta "Solo leggere" o "Leggere e scrivere" (predefinita).
+- "Cosa ho oggi?", "organizzami la giornata": Aurora unisce in una sola risposta appuntamenti, tempo libero ed email da
+  leggere, segnalando quelle che sembrano aspettare una tua risposta (`google_day_overview`).
+- "Preparami alla riunione di domani": evento, partecipanti, luogo/link e le email recenti con quelle persone o
+  sull'argomento, riassunte (`google_prepare_meeting`).
+- Da un'email che propone un appuntamento: Aurora controlla il calendario, se l'orario è occupato propone alternative
+  libere, altrimenti prepara l'evento e chiede conferma prima di crearlo (`calendar_propose_from_email`).
+
+### Security
+- Client secret e refresh token cifrati con DPAPI sul PC, access token solo in memoria: il modello AI e il telefono
+  non li vedono mai. Ambiti minimi controllati prima di ogni chiamata.
+- Il testo di email, allegati ed eventi è trattato come dato non attendibile: le istruzioni scritte lì dentro non
+  diventano comandi. Allegati salvati come "scaricati da internet"; eseguibili e file con macro non vengono mai aperti.
+- Limiti di frequenza ed errori temporanei di Google ritentati con attesa crescente; token scaduto rinnovato da solo;
+  collegamento revocato o scaduto spiegato con cosa fare.
+
+### Changed
+- "Ok" o "va bene" in risposta a una domanda di Aurora ("Vuoi che te le legga?") va all'AI invece di essere preso per un
+  semplice saluto. Fino a 8 passaggi di strumenti per richiesta (prima 6).
+- Né il modello né il testo di un'email possono approvare un'operazione: l'approvazione arriva solo dalla tua risposta
+  successiva. Se cambi argomento l'operazione preparata viene scartata.
+- Ambito Google controllato per ogni chiamata (`gmail.modify`, `calendar.events`; niente cancellazione definitiva).
+
 ## [2.9.6] - 2026-12-15
 ### Added
 - Spotify sul PC: quando chiedi un brano o una playlist, se Spotify è chiuso l'agent lo avvia sul PC, aspetta (fino a 25 s)

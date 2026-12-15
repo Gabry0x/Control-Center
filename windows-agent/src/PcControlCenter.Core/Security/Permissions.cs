@@ -22,6 +22,10 @@ public static class Permissions
     public const string MessageSend = "message.send";
     public const string SmartHomeRead = "smarthome.read";
     public const string SmartHomeControl = "smarthome.control";
+    public const string GoogleMailRead = "google.mail.read";
+    public const string GoogleMailWrite = "google.mail.write";
+    public const string GoogleCalendarRead = "google.calendar.read";
+    public const string GoogleCalendarWrite = "google.calendar.write";
 
     public static readonly IReadOnlyDictionary<string, string> Descriptions = new Dictionary<string, string>
     {
@@ -44,5 +48,9 @@ public static class Permissions
         [MessageSend] = "Prepare and send messages (WhatsApp) — every send needs your explicit confirmation",
         [SmartHomeRead] = "Read the state of smart lights, plugs and remotes on the local network",
         [SmartHomeControl] = "Switch smart lights and plugs, change colour and brightness, send IR/RF remote buttons",
+        [GoogleMailRead] = "Search and read your Gmail emails and attachments (linked Google account)",
+        [GoogleMailWrite] = "Write drafts, reply, forward, archive, label and delete emails — sending and deleting need your confirmation",
+        [GoogleCalendarRead] = "Read your Google Calendar events and free time",
+        [GoogleCalendarWrite] = "Create, move and change events — deleting, invitations and changes others see need your confirmation",
     };
 }

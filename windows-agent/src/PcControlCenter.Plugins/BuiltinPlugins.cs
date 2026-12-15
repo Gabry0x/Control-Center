@@ -31,6 +31,16 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public SmartHomeService? SmartHome { get; init; }
     /// <summary>The user's Spotify account (Web API, Premium) for spotify_play_music; null = only open the search in the app.</summary>
     public SpotifyAccount? Spotify { get; init; }
+    /// <summary>The user's Google account (Gmail, Calendar); null = not linkable (tools answer "not connected").</summary>
+    public Google.GoogleAccount? Google { get; init; }
+    /// <summary>Recent Gmail/Calendar operations, shared with Aurora's prompt.</summary>
+    public Google.GoogleContext? GoogleContext { get; init; }
+    /// <summary>Clock and time zone for calendar dates (tests use a fixed one).</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+    /// <summary>Folder for email attachments; null = Downloads\Aurora.</summary>
+    public Func<string>? Downloads { get; init; }
+    /// <summary>Operations waiting for the user's "sì" (shared with Aurora); null = a private one (tests).</summary>
+    public PcControlCenter.Core.Jarvis.PendingActions? Pending { get; init; }
 }
 
 public static class BuiltinPlugins
@@ -51,5 +61,6 @@ public static class BuiltinPlugins
         new HardwarePlugin(p.Hardware, p.Apps, p.Audio, p.SystemInfo),
         new GitPlugin(p.Git),
         new SmartHomePlugin(p.SmartHome ?? SmartHomeService.CreateDefault(dataDirectory, new InMemorySecretVault())),
+        new Google.GooglePlugin(p.Google ?? new Google.GoogleAccount(new InMemorySecretVault(), p.Shell), p.GoogleContext ?? new Google.GoogleContext(p.Time), p.Shell, p.Time, p.Downloads, p.Pending),
     };
 }
