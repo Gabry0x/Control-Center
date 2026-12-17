@@ -38,7 +38,7 @@ public sealed class EdgeVoiceService : IDisposable
     private Task<Worker?>? _starting;
     private DateTimeOffset _workerBrokenUntil;
     private DateTimeOffset _lastUse = DateTimeOffset.MinValue;
-    private readonly Timer _idle;
+    private readonly System.Threading.Timer _idle;
 
     /// <summary>The voice engine closes after this long without sentences (it is started again by the next request).</summary>
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(3);
@@ -55,7 +55,7 @@ public sealed class EdgeVoiceService : IDisposable
     public EdgeVoiceService(string? cacheDirectory = null)
     {
         _cacheDir = cacheDirectory;
-        _idle = new Timer(_ => CloseIfIdle(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+        _idle = new System.Threading.Timer(_ => CloseIfIdle(), null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
     }
 
     /// <summary>Counters for the diagnostics: sentences answered from the cache, by the running engine, by one program each.</summary>
