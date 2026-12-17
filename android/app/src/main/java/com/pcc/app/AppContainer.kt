@@ -96,7 +96,14 @@ class AppContainer(context: Context) {
     val appIcons = com.pcc.app.ui.components.AppIconCache(engine, scope)
     /** JARVIS runs on the PC (Gemini); this mirrors it, sends requests and speaks the answers with the phone's voice. */
     val jarvis = com.pcc.app.features.jarvis.JarvisController({ client }, events, scope, com.pcc.app.features.jarvis.PhoneVoice(context), com.pcc.app.features.jarvis.VoiceInput(context),
-        log = { diagnostics.info("aurora", it) }).also { j ->
+        log = { diagnostics.info("aurora", it) },
+        place = {
+            val s = settings.current
+            val zone = java.util.TimeZone.getDefault().id
+            val zoneCountry = runCatching { android.icu.util.TimeZone.getRegion(zone) }.getOrNull()?.takeIf { it.length == 2 }
+            com.pcc.core.weather.Weather.query(com.pcc.core.geo.GeoPolicy.effective(s.location, s.manualCountry), zone, zoneCountry)
+                ?.let(com.pcc.core.weather.Weather::auroraPlace)
+        }).also { j ->
         j.onWakeWordChanged = { on -> com.pcc.app.features.jarvis.AuroraListenService.sync(context, on) }
     }
     val localHandlers = LocalHandlers(workspace, { engine })
