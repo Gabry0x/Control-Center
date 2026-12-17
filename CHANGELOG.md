@@ -23,6 +23,15 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   descrizione corta (nomi e parametri restano uguali). Equalizzatore, Sonar e dispositivi audio arrivano solo quando la
   richiesta li nomina, non per un semplice "alza il volume". Esempio: "alza il volume di Spotify e metti una playlist"
   passa da circa 11.500 a circa 7.000 caratteri di strumenti.
+- Aurora ha un aspetto nuovo, con la stessa aura che gira e reagisce alla voce: nucleo di plasma con correnti di
+  luce e un riflesso di vetro, tre veli d'aurora che si fondono e brillano con la voce (al posto delle due linee),
+  anelli inclinati come un giroscopio con una cometa ciascuno (quando pensa si inclinano e accelerano), le tacche
+  esterne che diventano un equalizzatore della voce. Ogni stato ha i suoi colori e sfumano tra loro: ascolto ciano,
+  ragionamento viola-magenta, voce a spettro pieno, errore rosa.
+- La schermata di Aurora si adatta: sul telefono tutto in colonna; su tablet e finestre larghe l'aura a sinistra e
+  testo e barra per scrivere a destra; nelle finestre grandi (desktop) anche la conversazione in una colonna a lato.
+  Lo stato è in una pillola, in attesa ci sono tre richieste rapide da toccare, la barra per scrivere è a capsula e il
+  pulsante del microfono cambia colore (ascolto, stop).
 
 ## [2.10.3] - 2026-12-17
 ### Added
