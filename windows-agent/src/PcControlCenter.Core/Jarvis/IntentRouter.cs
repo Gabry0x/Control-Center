@@ -11,6 +11,7 @@ public enum IntentKind
     SendMessage, OpenMessaging,
     SetVolume, ChangeVolume, Mute, Unmute, MediaPause, MediaToggle, MediaNext, MediaPrevious,
     Time, Date, Thanks, Greeting, Ack, HowAreYou, Presence,
+    SmartPower, SmartBrightness, NowPlaying,
 }
 
 /// <summary>One tool call of a plan. <see cref="Fallback"/> runs only when this step fails (e.g. app not installed → web site).</summary>
@@ -21,7 +22,14 @@ public sealed record PlannedStep(string Tool, JsonObject Args, PlannedStep? Fall
 /// could not be resolved locally ("apri Discord e controlla se ho messaggi"): it goes to the AI after the steps ran.
 /// <see cref="Missing"/> names the detail to ask for ("contact", "message").
 /// </summary>
-public sealed record IntentPlan(IntentKind Kind, IReadOnlyList<PlannedStep> Steps, Slots Slots, string? Remainder = null, string? Missing = null);
+public sealed record IntentPlan(IntentKind Kind, IReadOnlyList<PlannedStep> Steps, Slots Slots, string? Remainder = null, string? Missing = null)
+{
+    /// <summary>
+    /// When the tool can't find what was named ("nessun dispositivo…", more than one match), the request goes to the AI
+    /// instead of reporting the failure: nothing was done yet, and the AI can look the names up and ask.
+    /// </summary>
+    public bool AiIfNotFound { get; init; }
+}
 
 /// <summary>
 /// Fast, local understanding of the common Italian requests (no AI round trip: ~0 ms instead of seconds), tolerant to
@@ -73,7 +81,7 @@ public static partial class IntentRouter
         // Email and calendar requests ("cerca l'ultima email di…", "apri l'appuntamento di domani") go to the AI and its
         // Gmail/Calendar tools: the local search, open-app and WhatsApp patterns would misread them.
         if (ToolSelector.IsMailRequest(t) || ToolSelector.IsCalendarRequest(t)) return null;
-        var plan = Messaging(t) ?? Volume(t) ?? Media(t) ?? TimeAndDate(t);
+        var plan = Messaging(t) ?? Volume(t) ?? Media(t) ?? TimeAndDate(t) ?? SmartHome(t);
         if (plan is not null) return plan;
         // "metti Blinding Lights", "fammi sentire qualcosa di rilassante": the AI picks the music (spotify_play_music).
         if (IsPlayMusic(t)) return null;
@@ -211,6 +219,51 @@ public static partial class IntentRouter
         return null;
     }
 
+    // ------------------------------------------------------------------ lights, plugs, now playing
+
+    private const string LightWords = @"(?:luc[ei]|lampad\w*|plafonier\w*|abat jour|lampadar\w*|faretti|striscia(?: led)?|strisce led|led)";
+    private const string PlugWords = @"(?:presa|prese|ciabatta|ventilatore|stufett\w*|deumidificatore|umidificatore)";
+    private const string Of = @"(?:del|della|dello|dell|dei|degli|delle|di|in|nel|nella|nello|sul|sulla)";
+
+    /// <summary>
+    /// "accendi la luce del salotto", "spegni tutte le luci", "luce della cucina al 30%", "che canzone è?". Only with a
+    /// word of a light or a plug, so "accendi Spotify" still opens the app. A device the PC doesn't know goes to the AI
+    /// (it can list the devices and ask), see <see cref="IntentPlan.AiIfNotFound"/>.
+    /// </summary>
+    private static IntentPlan? SmartHome(string t)
+    {
+        var n = Norm(t);
+        if (Regex.IsMatch(n, @"^(?:che (?:canzone|brano|pezzo|musica) (?:e|e questa|e questo|sta (?:suonando|andando)|stai suonando)|cosa (?:sta suonando|stai suonando|sto ascoltando|sta andando su spotify)|chi canta(?: questa canzone)?|come si chiama questa canzone)$"))
+            return new(IntentKind.NowPlaying, [new("spotify_now_playing", new JsonObject())], S());
+
+        var m = Regex.Match(n, @"^(?<v>accendi|accendimi|spegni|spegnimi|riaccendi)\s+(?<all>tutte le\s+|tutti i\s+|tutte\s+)?(?:(?:la|le|il|lo|i|gli|l)\s+)?(?<w>" + LightWords + "|" + PlugWords + @")(?:\s+(?<x>.{1,40}))?$");
+        if (m.Success && (m.Groups["all"].Success && !m.Groups["x"].Success ? (Regex.IsMatch(m.Groups["w"].Value, "^luc") ? "luci" : null) : Device(m.Groups["w"].Value, m.Groups["x"].Value)) is { } device)
+        {
+            var on = !m.Groups["v"].Value.StartsWith("spegn", StringComparison.Ordinal);
+            return new(IntentKind.SmartPower, [new("set_smart_device_power", A(("device", device), ("on", on)))], S(("device", device), ("state", on ? "on" : "off"))) { AiIfNotFound = true };
+        }
+
+        m = Regex.Match(n, @"^(?:(?:metti|imposta|porta|regola|abbassa|alza|setta)\s+)?(?:(?:la|le|il|lo|i|gli|l)\s+)?(?<w>" + LightWords + @")(?:\s+(?<x>.{1,40}?))?\s+(?:a|al|allo)\s+(?<n>\d{1,3}|[a-z]+)(?:\s*(?:per cento|percento|%))?$");
+        if (m.Success && Number(m.Groups["n"].Value) is int level && level is >= 1 and <= 100 && Device(m.Groups["w"].Value, m.Groups["x"].Value) is { } dimmed)
+            return new(IntentKind.SmartBrightness, [new("set_light_brightness", A(("device", dimmed), ("level", level)))], S(("device", dimmed), ("level", level.ToString(CultureInfo.InvariantCulture)))) { AiIfNotFound = true };
+        return null;
+    }
+
+    /// <summary>
+    /// The device as the smart home finds it: "luci" (all lights), a room or name after "del/della" ("salotto"), or the
+    /// words as said ("lampada scrivania", "presa"). Null when the rest is not a place or a name (a question, an order).
+    /// </summary>
+    private static string? Device(string word, string rest)
+    {
+        rest = rest.Trim();
+        if (rest.Length == 0) return Regex.IsMatch(word, @"^luc[ei]$") ? (word == "luci" ? "luci" : "luce") : word;
+        if (Regex.IsMatch(rest, @"\b(?:e|poi|perche|quando|se|che|tra|fra|alle|per)\b")) return null; // "accendi la luce e apri…", "tra 10 minuti": the AI
+        var place = Regex.Match(rest, "^" + Of + @"\s+(?:(?:la|le|il|lo|i|gli|l|mia|mio)\s+)?(?<p>.+)$");
+        if (place.Success) return place.Groups["p"].Value.Trim();
+        return (word + " " + rest).Trim();
+    }
+
+    // ------------------------------------------------------------------ web
     // ------------------------------------------------------------------ web
 
     private const string SearchVerb = @"(?:cerca|cercami|ricerca|fai una ricerca|fammi una ricerca|trova|trovami|googla|guarda)";

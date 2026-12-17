@@ -98,6 +98,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
     var quickModel by remember { mutableStateOf("") }
     var deepModel by remember { mutableStateOf("") }
     var deepEffort by remember { mutableStateOf("medium") }
+    var parallelBackup by remember { mutableStateOf(true) }
     var notesInUse by remember { mutableStateOf("") }
 
     fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
@@ -118,6 +119,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             backupProvider = o.s("backupProvider") ?: "freellmapi"; freeUrl = o.s("freeLlmApiUrl").orEmpty(); freeModel = o.s("freeLlmApiModel").orEmpty()
             hasFreeKey = o.b("hasFreeLlmApiKey") == true
             notesFolder = o.s("notesFolder").orEmpty(); notesInUse = o.s("notesFolderInUse").orEmpty()
+            parallelBackup = o.b("parallelBackup") != false
             quickChat = o.b("quickChat") != false; deepEffort = o.s("deepEffort") ?: "medium"; deepModel = o.s("deepModel").orEmpty()
             // The Gemini default saved by 2.9.2 means "automatic".
             quickModel = o.s("quickModel").orEmpty().let { if (it == "gemini-flash-lite-latest") "" else it }
@@ -196,6 +198,9 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                 }
                 if (backupProvider == "freellmapi") {
                     FreeLlmApiHelp { uri.openUri(FREE_LLM_API_PAGE) }
+                    Toggle("Riserva in parallelo",
+                        "Se Gemini resta in silenzio qualche secondo (3,5 s per le chiacchiere, 6 s di solito, 14 s per \"pensa bene\"), Aurora chiede anche a FreeLLMAPI e usa la prima risposta. Gratis, e risposte più rapide quando Gemini è lento.",
+                        parallelBackup) { parallelBackup = it }
                     OutlinedTextField(freeUrl, { freeUrl = it.trim() }, label = { Text("Indirizzo (es. $FREE_LLM_API_URL)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     ModelField(freeModel, { freeModel = it }, "Modello (auto = sceglie FreeLLMAPI)", load = { c.jarvis.models(backup = true) },
                         extra = listOf("auto" to "auto (sceglie FreeLLMAPI)"))
@@ -250,7 +255,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
 
             Text("Comportamento", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(fastModel, { fastModel = it.trim() }, label = { Text("Modello veloce per richieste brevi (vuoto = no)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Toggle("Comandi comuni senza AI", "Apri app, ricerche, volume, messaggi: eseguiti subito, senza consumare richieste del piano gratuito", localIntents) { localIntents = it }
+            Toggle("Comandi comuni senza AI", "Apri app, ricerche, volume, messaggi, luci e prese, \"che canzone è\": eseguiti subito, senza consumare richieste del piano gratuito", localIntents) { localIntents = it }
             Toggle("Solo strumenti pertinenti", "Il modello riceve solo gli strumenti utili alla richiesta: meno token, risposte più rapide", smartTools) { smartTools = it }
             if (provider == "custom") Toggle("Niente ragionamento nascosto (Qwen3)", "Invia /no_think ai modelli locali Qwen3", noThink) { noThink = it }
             Spacer(Modifier.height(12.dp))
@@ -265,7 +270,7 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                         put("fastModel", fastModel); put("localIntents", localIntents); put("smartToolSelection", smartTools); put("disableThinking", noThink)
                         put("openAiBackup", openAiBackup); if (openAiModel.isNotBlank()) put("openAiModel", openAiModel)
                         if (openAiKey.isNotBlank()) put("openAiKey", openAiKey.trim())
-                        put("backupProvider", backupProvider)
+                        put("backupProvider", backupProvider); put("parallelBackup", parallelBackup)
                         if (freeUrl.isNotBlank()) put("freeLlmApiUrl", freeUrl); if (freeModel.isNotBlank()) put("freeLlmApiModel", freeModel)
                         if (freeKey.isNotBlank()) put("freeLlmApiKey", freeKey.trim())
                         put("notesFolder", notesFolder.trim())

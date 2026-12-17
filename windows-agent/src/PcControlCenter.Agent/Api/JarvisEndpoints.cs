@@ -15,7 +15,8 @@ public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, strin
     string? FastModel = null, bool? LocalIntents = null, bool? SmartToolSelection = null, bool? DisableThinking = null,
     bool? OpenAiBackup = null, string? OpenAiModel = null, string? OpenAiKey = null, bool ClearOpenAiKey = false,
     string? BackupProvider = null, string? FreeLlmApiUrl = null, string? FreeLlmApiModel = null, string? FreeLlmApiKey = null, bool ClearFreeLlmApiKey = false,
-    string? NotesFolder = null, bool? LearnFromChats = null, bool? QuickChat = null, string? QuickModel = null, string? DeepModel = null, string? DeepEffort = null);
+    string? NotesFolder = null, bool? LearnFromChats = null, bool? QuickChat = null, string? QuickModel = null, string? DeepModel = null, string? DeepEffort = null,
+    bool? ParallelBackup = null, int? ParallelBackupSeconds = null);
 
 /// <summary>
 /// /api/v1/jarvis — the phone talks to JARVIS (text; speech is recognized and spoken on the phone, so the agent loads
@@ -67,10 +68,12 @@ public static class JarvisEndpoints
             } : null,
         }));
 
-        j.MapPost("/ask", async (JarvisAskRequest req, JarvisAssistant jarvis, JarvisSettingsStore settings, OpenAiCompatibleClient llm, CancellationToken ct) =>
+        j.MapPost("/ask", async (JarvisAskRequest req, JarvisAssistant jarvis, JarvisSettingsStore settings, OpenAiCompatibleClient llm, EdgeVoiceService voice, CancellationToken ct) =>
         {
             if (!settings.Options.Enabled) return Results.Json(new { error = "Aurora is disabled on this PC" }, statusCode: 409);
             if (string.IsNullOrWhiteSpace(req.Text) || req.Text.Length > 2000) return Results.BadRequest(new { error = "text is required (max 2000 characters)" });
+            // The voice engine starts now, while the answer is being written (only if the phone uses the neural voice).
+            voice.Warm();
             var sw = System.Diagnostics.Stopwatch.StartNew();
             double? firstText = null;
             var text = new System.Text.StringBuilder();
@@ -97,6 +100,8 @@ public static class JarvisEndpoints
                     // The real errors: why the backup answered instead of the primary, or why nobody did.
                     endpoint = jarvis.LastTurnLocal ? null : llm.LastEndpoint,
                     fallback = jarvis.LastTurnLocal || jarvis.LastError is not null || llm.LastEndpoint != "backup" ? null : llm.LastFallback,
+                    // FreeLLMAPI was also asked because Gemini was slow to start (backup in parallel).
+                    parallel = !jarvis.LastTurnLocal && llm.LastHedged ? true : (bool?)null,
                     error = jarvis.LastError,
                 },
             });
@@ -152,6 +157,8 @@ public static class JarvisEndpoints
                 QuickModel = req.QuickModel is { } qm ? qm.Trim()[..Math.Min(qm.Trim().Length, 120)] : o.QuickModel,
                 DeepModel = req.DeepModel is { } dm ? dm.Trim()[..Math.Min(dm.Trim().Length, 120)] : o.DeepModel,
                 DeepEffort = req.DeepEffort?.Trim().ToLowerInvariant() is "low" or "medium" or "high" ? req.DeepEffort.Trim().ToLowerInvariant() : o.DeepEffort,
+                ParallelBackup = req.ParallelBackup ?? o.ParallelBackup,
+                ParallelBackupSeconds = req.ParallelBackupSeconds is { } pbs ? Math.Clamp(pbs, 2, 30) : o.ParallelBackupSeconds,
             };
             if (next.NotesFolder.Length > 0)
             {
@@ -201,15 +208,27 @@ public static class JarvisEndpoints
 
         // Aurora's Microsoft neural voice: the MP3 of one sentence (base64), read by edge-tts on the PC. The phone falls
         // back to its own voice when this fails.
-        j.MapPost("/tts", async (JarvisTtsRequest req, EdgeVoiceService voice, CancellationToken ct) =>
+        j.MapPost("/tts", async (JarvisTtsRequest req, EdgeVoiceService voice, JarvisDiagnostics diagnostics, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(req.Text) || req.Text.Length > 3000) return Results.Ok(new { ok = false, error = "Testo vuoto o troppo lungo" });
-            try { return Results.Ok(new { ok = true, audio = Convert.ToBase64String(await voice.SynthesizeAsync(req.Text, req.Voice, req.Rate, req.Pitch, ct)) }); }
-            catch (Exception e) when (e is EdgeVoiceService.Unavailable or ArgumentException or IOException) { return Results.Ok(new { ok = false, error = e.Message }); }
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var clip = await voice.SynthesizeAsync(req.Text, req.Voice, req.Rate, req.Pitch, ct);
+                var ms = Math.Round(sw.Elapsed.TotalMilliseconds);
+                diagnostics.Stage("voice_" + clip.Source, ms);
+                // source: "cache" (sentence already read before), "worker" (voice engine running), "cli" (one program per sentence).
+                return Results.Ok(new { ok = true, audio = Convert.ToBase64String(clip.Mp3), source = clip.Source, ms });
+            }
+            catch (Exception e) when (e is EdgeVoiceService.Unavailable or ArgumentException or IOException)
+            {
+                diagnostics.Stage("voice_failed", sw.Elapsed.TotalMilliseconds, success: false);
+                return Results.Ok(new { ok = false, error = e.Message });
+            }
         });
 
         // Diagnostics: real measurements of the pipeline and the agent process.
-        j.MapGet("/diagnostics", (JarvisDiagnostics diagnostics, ProcessMetrics process, JarvisSettingsStore settings, HardwareHub hub, OpenAiCompatibleClient llm) =>
+        j.MapGet("/diagnostics", (JarvisDiagnostics diagnostics, ProcessMetrics process, JarvisSettingsStore settings, HardwareHub hub, OpenAiCompatibleClient llm, EdgeVoiceService voice) =>
         {
             var snapshot = diagnostics.GetSnapshot();
             var proc = process.Snapshot();
@@ -231,6 +250,12 @@ public static class JarvisEndpoints
                 {
                     ["endpoint"] = o.BaseUrl, ["model"] = o.Model, ["fastModel"] = o.FastModel, ["lastServedModel"] = llm.LastModel, ["lastEndpoint"] = llm.LastEndpoint,
                     ["localIntents"] = o.LocalIntents, ["smartToolSelection"] = o.SmartToolSelection, ["invalidToolCalls"] = snapshot.InvalidToolCalls,
+                    ["parallelBackup"] = settings.Llm().HedgeAfter is not null, ["lastFirstChunkMs"] = llm.LastFirstChunkMs is double fc ? Math.Round(fc) : null,
+                },
+                ["voice"] = new JsonObject
+                {
+                    ["engineRunning"] = voice.WorkerRunning, ["engineProblem"] = voice.WorkerProblem,
+                    ["cacheHits"] = voice.CacheHits, ["engineClips"] = voice.WorkerClips, ["programClips"] = voice.CliClips,
                 },
                 ["connection"] = new JsonObject
                 {

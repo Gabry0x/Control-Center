@@ -139,10 +139,17 @@ public sealed class JarvisAssistant
         var n = IntentRouter.Norm(text);
         if (Regex.IsMatch(n, @"\b(?:pensa(?:ci)? bene|ragiona(?:ci)?|con calma|approfondisci|in dettaglio|nel dettaglio|ragionamento|step by step|passo passo)\b")) return AiTier.Deep;
         if (Regex.IsMatch(n, @"\b(?:rispondi (?:veloce|in fretta|subito)|in breve|al volo|velocemente|veloce veloce)\b")) return AiTier.Quick;
+        // One-line arithmetic and word translations: a light model gets them right in about a second.
+        if (Regex.IsMatch(n, @"^(?:quanto (?:fa|da|viene)|calcola(?:mi)?|dimmi quanto fa)?\s*\d+(?: \d+)?\s*(?:per|x|piu|meno|diviso|fratto)\s*\d+(?: \d+)?$")
+            || Regex.IsMatch(n, @"^(?!.*\b(?:email|mail|messaggio|documento|file|testo|pagina|questo|questa)\b)(?:come si dice|come si traduce|traduci(?:mi)?)\s+(?:\S+\s+){0,4}?(?:in|dall italiano in)\s+(?:inglese|francese|spagnolo|tedesco|italiano|portoghese|russo|cinese|giapponese|arabo|olandese)$"))
+            return AiTier.Quick;
         if (Regex.IsMatch(n, @"\b(?:codice|script|programma (?:in|che)|funzione|algoritm\w*|debug\w*|bug|errore (?:nel|di) (?:codice|compilazione)|compila\w*|" +
                              @"calcol\w*|equazion\w*|derivat\w*|integral\w*|dimostr\w*|matematic\w*|fisica|circuit\w*|analizz\w*|confront\w*|" +
-                             @"pro e contro|strategi\w*|pianific\w*|progett\w* (?:un|una)|ottimizz\w*|perche (?:non )?funziona|spiega\w* (?:bene|nel)|tesi|riassum\w*)\b")
-            || text.Length > 280) return AiTier.Deep;
+                             @"pro e contro|strategi\w*|pianific\w*|progett\w* (?:un|una)|ottimizz\w*|perche (?:non )?funziona|spiega\w* (?:bene|nel)|tesi)\b"))
+            return AiTier.Deep;
+        // A long request is hard only when it is not a dictated message or email: writing it out needs no extra reasoning.
+        if (text.Length > 280 && !Regex.IsMatch(n, @"^(?:\w+ )?(?:scriv\w*|mand\w*|invi\w*|rispond\w*|inoltr\w*|aggiung\w*|segna\w*|salva\w*|ricorda\w*|prendi nota|annota\w*)\b"))
+            return AiTier.Deep;
         if (!topicTools && IsSmallTalk(text)) return AiTier.Quick;
         return AiTier.Normal;
     }
@@ -272,11 +279,16 @@ public sealed class JarvisAssistant
                 var routeSw = Stopwatch.StartNew();
                 var (reply, ok) = await RunPlanAsync(plan, tone, cts.Token);
                 Diagnostics.Stage("local_intent", routeSw.Elapsed.TotalMilliseconds, ok);
+                // The named light or plug doesn't exist (nothing was done): the AI looks the devices up and asks.
+                if (ReferenceEquals(reply, HandToAi)) { local = false; success = await RunAiAsync(text, null, Write, cts.Token); }
+                else
+                {
                 success = ok;
                 Write(reply);
                 Remember(new JsonObject { ["role"] = "user", ["content"] = text });
                 Remember(new JsonObject { ["role"] = "assistant", ["content"] = reply });
-                if (plan.Remainder is { Length: > 0 } rest)
+                }
+                if (!ReferenceEquals(reply, HandToAi) && plan.Remainder is { Length: > 0 } rest)
                 {
                     local = false;
                     Write(" ");
@@ -419,6 +431,9 @@ public sealed class JarvisAssistant
             [new PlannedStep("whatsapp_send_message", new JsonObject { ["contact"] = contact, ["message"] = message })], Slots.Of(("contact", contact), ("message", message)));
     }
 
+    /// <summary>Returned by a local plan whose device was not found: the same request goes to the AI.</summary>
+    private static readonly string HandToAi = new('\u0001', 1);
+
     private bool PlanToolsAvailable(IntentPlan plan)
     {
         if (plan.Steps.Count == 0) return true;
@@ -475,6 +490,8 @@ public sealed class JarvisAssistant
 
         if (failed is not null)
         {
+            if (plan.AiIfNotFound && failed.Status is "failed" or "invalid" && Regex.IsMatch(failed.Message, @"Nessun dispositivo|corrisponde a più|not found|non trovat", RegexOptions.IgnoreCase))
+                return (HandToAi, false);
             if (failed.Status == "denied") return (plan.Kind == IntentKind.SendMessage ? Say(Situation.MessageCancelled) : Say(Situation.Denied), false);
             if (plan.Kind is IntentKind.OpenApp or IntentKind.FocusApp && IsNotFound(failed.Message)) return (Say(Situation.AppNotFound), false);
             slots["reason"] = Explain(failed.Message);
@@ -548,6 +565,21 @@ public sealed class JarvisAssistant
             case IntentKind.MediaToggle: return (Say(Situation.MediaToggled), true);
             case IntentKind.MediaNext: return (Say(Situation.MediaNext), true);
             case IntentKind.MediaPrevious: return (Say(Situation.MediaPrevious), true);
+            case IntentKind.SmartPower or IntentKind.SmartBrightness:
+            {
+                // The plugin's own summary: "Lampada salotto: acceso", "3 dispositivi: spento", "Luce cucina: luminosità 30%".
+                var said = outcomes.LastOrDefault()?.Message?.Trim().TrimEnd('.');
+                return (string.IsNullOrEmpty(said) ? Say(Situation.Done) : $"{Say(Situation.Done)}. {said}.", true);
+            }
+            case IntentKind.NowPlaying:
+            {
+                var np = Find("spotify_now_playing")?.Data;
+                var title = np?["title"]?.ToString();
+                var artist = np?["artist"]?.ToString();
+                if (string.IsNullOrWhiteSpace(title)) return ("Non riesco a leggere cosa sta suonando.", false);
+                var paused = np?["status"]?.ToString() is { } st && st.Contains("paus", StringComparison.OrdinalIgnoreCase);
+                return ($"{(paused ? "In pausa c'è" : "Sta suonando")} «{title}»{(string.IsNullOrWhiteSpace(artist) ? "" : " di " + artist)}.", true);
+            }
             default: return (Say(Situation.Done), true);
         }
     }

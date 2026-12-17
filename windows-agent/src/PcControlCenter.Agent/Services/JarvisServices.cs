@@ -65,6 +65,14 @@ public sealed class JarvisOptions
     public string DeepModel { get; set; } = "";
     /// <summary>Reasoning for hard requests (low, medium, high). "high" can take longer than the 15 s first-word limit.</summary>
     public string DeepEffort { get; set; } = "medium";
+    /// <summary>
+    /// FreeLLMAPI backup in parallel: when Gemini has said nothing after a few seconds (3.5 s small talk, 6 s normal, 14 s
+    /// "pensa bene"), FreeLLMAPI is asked too and the first answer is used. Only for the free FreeLLMAPI backup, never
+    /// for OpenAI (paid).
+    /// </summary>
+    public bool ParallelBackup { get; set; } = true;
+    /// <summary>Seconds of silence from Gemini before the backup is asked in parallel (normal requests).</summary>
+    public int ParallelBackupSeconds { get; set; } = 6;
 }
 
 /// <summary>jarvis.json + jarvis-key.bin (DPAPI, current user). The key never leaves the PC: the phone can only set it.</summary>
@@ -217,16 +225,19 @@ public sealed class JarvisSettingsStore(string dataDirectory)
         string? key, openAiKey, freeKey;
         lock (_lock) { key = ApiKey; openAiKey = _openAiKey.Value; freeKey = _freeLlmApiKey.Value; }
         var timeout = TimeSpan.FromSeconds(Math.Clamp(o.TimeoutSeconds, 10, 300));
+        // The backup is for the Gemini preset (a custom endpoint may already be OpenAI or a local server).
+        var backup = !o.OpenAiBackup || o.Provider != "gemini" ? null
+            : o.BackupProvider == "freellmapi" ? (freeKey is null ? null : LlmSettings.FreeLlmApiBackup(o.FreeLlmApiUrl, freeKey, o.FreeLlmApiModel, timeout))
+            : openAiKey is null ? null : LlmSettings.OpenAiBackup(openAiKey, o.OpenAiModel, timeout);
         return new LlmSettings(o.BaseUrl, key, o.Model, o.FallbackModels, timeout)
         {
             DisableThinking = o.DisableThinking,
             Name = o.Provider == "freellmapi" ? "FreeLLMAPI" : "AI",
             RouterManagesLimits = o.Provider == "freellmapi",
             ReasoningEffort = string.IsNullOrWhiteSpace(o.ReasoningEffort) ? null : o.ReasoningEffort,
-            // The backup is for the Gemini preset (a custom endpoint may already be OpenAI or a local server).
-            Backup = !o.OpenAiBackup || o.Provider != "gemini" ? null
-                : o.BackupProvider == "freellmapi" ? (freeKey is null ? null : LlmSettings.FreeLlmApiBackup(o.FreeLlmApiUrl, freeKey, o.FreeLlmApiModel, timeout))
-                : openAiKey is null ? null : LlmSettings.OpenAiBackup(openAiKey, o.OpenAiModel, timeout),
+            Backup = backup,
+            // In parallel only with the free router: an OpenAI backup costs money and stays a failover.
+            HedgeAfter = o.ParallelBackup && backup is { RouterManagesLimits: true } ? TimeSpan.FromSeconds(Math.Clamp(o.ParallelBackupSeconds, 2, 30)) : null,
         };
     }
 
@@ -242,6 +253,7 @@ public sealed class JarvisSettingsStore(string dataDirectory)
             ["openAiBackup"] = o.OpenAiBackup, ["openAiModel"] = o.OpenAiModel, ["hasOpenAiKey"] = HasOpenAiKey,
             ["backupProvider"] = o.BackupProvider, ["freeLlmApiUrl"] = o.FreeLlmApiUrl, ["freeLlmApiModel"] = o.FreeLlmApiModel, ["hasFreeLlmApiKey"] = HasFreeLlmApiKey,
             ["notesFolder"] = o.NotesFolder, ["notesFolderInUse"] = NotesFolder, ["learnFromChats"] = o.LearnFromChats, ["quickChat"] = o.QuickChat, ["quickModel"] = o.QuickModel, ["deepModel"] = o.DeepModel, ["deepEffort"] = o.DeepEffort,
+            ["parallelBackup"] = o.ParallelBackup, ["parallelBackupSeconds"] = o.ParallelBackupSeconds,
         };
     }
 }

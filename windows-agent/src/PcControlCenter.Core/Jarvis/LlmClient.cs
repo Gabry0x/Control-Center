@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -108,6 +109,17 @@ public sealed record LlmSettings(string BaseUrl, string? ApiKey, string Model, I
     public int RouterMaxModels { get; init; } = 4;
     /// <summary>Router only: how long a specific model that failed is skipped.</summary>
     public TimeSpan RouterFailureMemory { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Backup in parallel: when this endpoint has not started answering after this long, the backup is asked too and the
+    /// first one that answers is used (the other request is cancelled). Null = the backup only after a failure. Set only
+    /// for a free backup (FreeLLMAPI): a paid one (OpenAI) is never asked "just in case".
+    /// </summary>
+    public TimeSpan? HedgeAfter { get; init; }
+    /// <summary>Same, for quick requests ("ciao", "rispondi veloce"): the answer is expected within a second or two.</summary>
+    public TimeSpan HedgeQuickAfter { get; init; } = TimeSpan.FromSeconds(3.5);
+    /// <summary>Same, for requests that think first (Deep tier, reasoning effort medium/high): silence is normal longer.</summary>
+    public TimeSpan HedgeDeepAfter { get; init; } = TimeSpan.FromSeconds(14);
 
     /// <summary>Name of this endpoint in messages to the user ("Gemini", "OpenAI", "FreeLLMAPI").</summary>
     public string Name { get; init; } = "AI";
@@ -646,7 +658,14 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     public async IAsyncEnumerable<LlmStreamChunk> CompleteStreamAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         var s = settings();
+        LastHedged = false;
+        if (HedgeDelay(s, out var kind) is { } hedge)
+        {
+            await foreach (var chunk in HedgedStreamAsync(s, hedge, kind, messages, tools, ct)) yield return chunk;
+            yield break;
+        }
         LlmException? switchToBackup = null;
+        var clock = Stopwatch.StartNew();
         await using (var primary = CompleteStreamWithAsync(s, messages, tools, ct).GetAsyncEnumerator(ct))
         {
             var emitted = false;
@@ -655,19 +674,189 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                 bool hasNext;
                 try { hasNext = await primary.MoveNextAsync(); }
                 catch (LlmException e) when (!emitted && UseBackup(s, e)) { switchToBackup = e; break; }
+                if (!emitted) LastFirstChunkMs = clock.Elapsed.TotalMilliseconds;
                 if (!hasNext) { Served("primary", s, null); yield break; }
                 emitted = true;
                 yield return primary.Current;
             }
         }
         await using var backup = CompleteStreamWithAsync(s.Backup!, messages, tools, ct).GetAsyncEnumerator(ct);
+        var backupEmitted = false;
         while (true)
         {
             bool hasNext;
             try { hasNext = await backup.MoveNextAsync(); }
             catch (LlmException b) { throw BackupFailed(s, switchToBackup!, b); }
+            if (!backupEmitted) { LastFirstChunkMs = clock.Elapsed.TotalMilliseconds; backupEmitted = true; }
             if (!hasNext) { Served("backup", s, switchToBackup); yield break; }
             yield return backup.Current;
+        }
+    }
+
+    // ── Backup in parallel (hedging) ────────────────────────────────────────────────────────────────────────────
+    // Gemini sometimes stays silent for many seconds (overloaded, long hidden thinking) without failing: the backup was
+    // asked only after FirstTokenTimeout, so the user waited for both. Now, when the primary has said nothing after a few
+    // seconds, the free backup is asked too and whichever starts answering first is used; the other request is cancelled
+    // before anything of it is used, so a tool is never run twice. Fast answers (most of them) never reach the backup.
+
+    /// <summary>The last request was also sent to the backup because the primary was slow to start.</summary>
+    public bool LastHedged { get; private set; }
+
+    /// <summary>Milliseconds until the first piece of the last answer (from whichever endpoint answered).</summary>
+    public double? LastFirstChunkMs { get; private set; }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, LatencyWindow> _firstChunk = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// How long the primary may stay silent before the backup is asked too, null = no backup in parallel. It depends on
+    /// the kind of request (quick small talk, normal, thinking first) and grows when the primary is usually slower than
+    /// that (75th percentile of its recent first answers × 1.3, at most 2.5× the base), so the backup is not asked for
+    /// requests the primary would have answered in time.
+    /// </summary>
+    private TimeSpan? HedgeDelay(LlmSettings s, out string kind)
+    {
+        kind = Urgent.Value ? "quick" : EffortOverride.Value is "medium" or "high" ? "deep" : "normal";
+        if (s.Backup is null || s.HedgeAfter is not { } normal) return null;
+        var floor = kind switch { "quick" => s.HedgeQuickAfter, "deep" => s.HedgeDeepAfter, _ => normal };
+        if (_firstChunk.TryGetValue(kind, out var window) && window.Percentile(0.75) is { } p75)
+        {
+            var learned = p75 * 1.3;
+            var cap = floor * 2.5;
+            if (learned > floor) return learned < cap ? learned : cap;
+        }
+        return floor;
+    }
+
+    private static async Task<(bool Has, LlmException? Error)> Step(IAsyncEnumerator<LlmStreamChunk> e)
+    {
+        try { return (await e.MoveNextAsync(), null); }
+        catch (LlmException x) { return (false, x); }
+    }
+
+    /// <summary>Cancels the request that lost the race and releases it once it has stopped, without delaying the winner.</summary>
+    private static void Abandon(IAsyncEnumerator<LlmStreamChunk>? e, Task? pending, CancellationTokenSource cts)
+    {
+        cts.Cancel();
+        _ = Task.Run(async () =>
+        {
+            try { if (pending is not null) await pending; } catch (Exception) { /* cancelled or failed: it lost anyway */ }
+            try { if (e is not null) await e.DisposeAsync(); } catch (Exception) { }
+            cts.Dispose();
+        });
+    }
+
+    private async IAsyncEnumerable<LlmStreamChunk> HedgedStreamAsync(LlmSettings s, TimeSpan hedge, string kind, IReadOnlyList<JsonObject> messages, JsonArray tools,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var clock = Stopwatch.StartNew();
+        var primaryCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var backupCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var primary = CompleteStreamWithAsync(s, messages, tools, primaryCts.Token).GetAsyncEnumerator(primaryCts.Token);
+        IAsyncEnumerator<LlmStreamChunk>? backup = null;
+        Task<(bool Has, LlmException? Error)>? primaryStep = Step(primary), backupStep = null;
+        LlmException? primaryError = null, backupError = null;
+        using var timerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var timer = Task.Delay(hedge, timerCts.Token);
+
+        void StartBackup()
+        {
+            backup = CompleteStreamWithAsync(s.Backup!, messages, tools, backupCts.Token).GetAsyncEnumerator(backupCts.Token);
+            backupStep = Step(backup);
+        }
+
+        IAsyncEnumerator<LlmStreamChunk> winner;
+        CancellationTokenSource winnerCts;
+        bool first;
+        var fromBackup = false;
+        try
+        {
+            while (true)
+            {
+                var waits = new List<Task>(3);
+                if (primaryStep is not null) waits.Add(primaryStep);
+                if (backupStep is not null) waits.Add(backupStep);
+                if (backup is null && primaryStep is not null) waits.Add(timer);
+                var done = await Task.WhenAny(waits);
+                ct.ThrowIfCancellationRequested();
+                if (done == timer)
+                {
+                    if (backup is null) { LastHedged = true; StartBackup(); }
+                    continue;
+                }
+                if (done == primaryStep)
+                {
+                    var (has, error) = await primaryStep;
+                    primaryStep = null;
+                    if (error is null)
+                    {
+                        _firstChunk.GetOrAdd(kind, _ => new LatencyWindow()).Add(clock.Elapsed);
+                        winner = primary; winnerCts = primaryCts; first = has;
+                        Abandon(backup, backupStep, backupCts);
+                        break;
+                    }
+                    primaryError = error;
+                    if (!UseBackup(s, error)) { Abandon(backup, backupStep, backupCts); throw error; }
+                    if (backup is null) StartBackup();        // failed before the hedge: the usual switch
+                    else if (backupStep is null) throw BackupFailed(s, primaryError, backupError!);
+                    continue;
+                }
+                var (bHas, bError) = await backupStep!;
+                backupStep = null;
+                if (bError is null)
+                {
+                    winner = backup!; winnerCts = backupCts; first = bHas; fromBackup = true;
+                    Abandon(primary, primaryStep, primaryCts);
+                    break;
+                }
+                backupError = bError;
+                if (primaryStep is null) throw BackupFailed(s, primaryError!, backupError); // both failed
+                // The backup failed while the primary is still working on it: keep waiting for the primary.
+            }
+        }
+        catch
+        {
+            Abandon(primary, primaryStep, primaryCts);
+            if (backup is not null) Abandon(backup, backupStep, backupCts); else backupCts.Dispose();
+            throw;
+        }
+        finally { timerCts.Cancel(); }
+
+        LastFirstChunkMs = clock.Elapsed.TotalMilliseconds;
+        string? model = null;
+        try
+        {
+            var has = first;
+            while (has)
+            {
+                model = winner.Current.Model ?? model;
+                yield return winner.Current;
+                has = await winner.MoveNextAsync();
+            }
+        }
+        finally
+        {
+            await winner.DisposeAsync();
+            winnerCts.Dispose();
+        }
+        if (model is not null) LastModel = model;
+        // The backup answered while the primary was only slow: the log says so (its first word did not come in time).
+        var why = primaryError ?? Tag(new TimedOut($"no answer within {hedge.TotalSeconds:0.#} s, backup asked in parallel"), s, null,
+            $"lenta (nessuna risposta in {hedge.TotalSeconds:0.#} s), chiesto in parallelo");
+        Served(fromBackup ? "backup" : "primary", s, fromBackup ? why : null);
+    }
+
+    /// <summary>The last few durations of something, for a percentile.</summary>
+    private sealed class LatencyWindow
+    {
+        private readonly Queue<double> _ms = new();
+        public void Add(TimeSpan t) { lock (_ms) { _ms.Enqueue(t.TotalMilliseconds); while (_ms.Count > 20) _ms.Dequeue(); } }
+        public TimeSpan? Percentile(double p)
+        {
+            double[] v;
+            lock (_ms) v = _ms.ToArray();
+            if (v.Length < 3) return null;
+            Array.Sort(v);
+            return TimeSpan.FromMilliseconds(v[Math.Min(v.Length - 1, (int)Math.Ceiling(p * v.Length) - 1)]);
         }
     }
 

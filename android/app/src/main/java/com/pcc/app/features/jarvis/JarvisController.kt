@@ -92,11 +92,18 @@ class JarvisController(
     private var failures = 0
     private var retry: Job? = null
 
+    /** The neural voice's sentences asked to the PC: when, how long the PC took and how ("cache", "worker", "cli"). */
+    private class VoiceFetch(val at: Long, val ms: Long, val source: String?)
+    private val voiceFetches = ArrayDeque<VoiceFetch>()
+
     init {
         // Aurora's neural voice: each sentence is read on the PC (edge-tts) and played by the phone.
         voice.cloudFetch = { preset, text ->
             val client = agent() ?: throw java.io.IOException("PC non collegato")
+            val askedAt = System.currentTimeMillis()
             val r = client.jarvisTts(text, preset.voice, preset.rate, preset.pitch) as? JsonObject
+            voiceFetches.addLast(VoiceFetch(askedAt, System.currentTimeMillis() - askedAt, (r?.get("source") as? JsonPrimitive)?.contentOrNull))
+            while (voiceFetches.size > 12) voiceFetches.removeFirst()
             val audio = (r?.get("audio") as? JsonPrimitive)?.contentOrNull
             if ((r?.get("ok") as? JsonPrimitive)?.booleanOrNull != true || audio == null)
                 throw java.io.IOException((r?.get("error") as? JsonPrimitive)?.contentOrNull ?: "voce non disponibile")
@@ -190,6 +197,11 @@ class JarvisController(
     private fun logTiming(request: String, recognitionMs: Long?, heardAt: Long, answeredAt: Long, timing: JsonObject?) {
         fun n(key: String) = (timing?.get(key) as? JsonPrimitive)?.doubleOrNull?.roundToLong()
         val voiceMs = voice.lastStartedAt.takeIf { it >= heardAt }?.let { it - heardAt }
+        // First sentence of this answer read by the PC: "voce Elsa 420 ms (già pronta)".
+        val firstClip = voiceFetches.firstOrNull { it.at >= heardAt }?.let { f ->
+            " · voce Elsa ${f.ms} ms" + when (f.source) { "cache" -> " (frase in memoria)"; "worker" -> " (motore pronto)"; "cli" -> " (avvio a ogni frase)"; else -> "" }
+        }.orEmpty()
+        val parallel = if ((timing?.get("parallel") as? JsonPrimitive)?.booleanOrNull == true) " · riserva in parallelo" else ""
         val where = when {
             timing == null -> ""
             (timing["local"] as? JsonPrimitive)?.booleanOrNull == true -> " · risposta del PC senza AI"
@@ -201,7 +213,7 @@ class JarvisController(
                 (n("firstTextMs")?.let { " · prima frase dal PC $it ms" } ?: "") +
                 (n("totalMs")?.let { " · PC $it ms" } ?: "") +
                 " · risposta al telefono ${answeredAt - heardAt} ms" +
-                (voiceMs?.let { " · voce dopo $it ms" } ?: "") + where,
+                (voiceMs?.let { " · voce dopo $it ms" } ?: "") + firstClip + where + parallel,
         )
     }
 
