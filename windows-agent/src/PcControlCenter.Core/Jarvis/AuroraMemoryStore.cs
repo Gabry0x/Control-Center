@@ -377,7 +377,7 @@ public sealed class AuroraMemoryStore
         foreach (var sub in Directory.EnumerateDirectories(dir))
         {
             var name = Path.GetFileName(sub).ToLowerInvariant();
-            if (name.StartsWith('.') || name is AuroraNotes.ArchiveFolder or BackupFolder or SystemFolder) continue;
+            if (name.StartsWith('.') || name is AuroraNotes.ArchiveFolder or BackupFolder or SystemFolder or BackgroundTaskManager.ReportsFolder) continue;
             foreach (var f in Directory.EnumerateFiles(sub, "*.md")) yield return f;
         }
     }

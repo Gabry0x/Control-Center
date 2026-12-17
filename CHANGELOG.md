@@ -4,6 +4,26 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.10.4] - 2026-12-17
+### Added
+- Attività lunghe in background: "fammi una ricerca approfondita su…" / "preparami un report su…". Aurora risponde
+  subito che ci lavora e intanto continuate a parlare; prepara da 2 a 5 domande, legge il web per ognuna e scrive un
+  report in Markdown con le fonti numerate. Quando ha finito lo dice nella chat con un riassunto di due frasi; il report
+  è nella cartella della memoria, in `ricerche` (anche su Drive), oppure sul PC se la cartella non è raggiungibile.
+- "A che punto è la ricerca?", "fermala", "riprendi la ricerca": stato, stop e ripresa. Ogni passo viene salvato,
+  quindi una ricerca fermata, o interrotta da un riavvio del PC o dell'agent, riparte da dove era.
+- Una ricerca costa solo due chiamate all'AI (le domande e il report): la lettura delle pagine avviene sul PC senza AI,
+  e all'AI arrivano solo i passaggi utili (circa 900 caratteri per pagina). Lo strumento viene mandato all'AI solo
+  quando se ne parla, quindi le altre richieste non costano un token in più.
+
+### Changed
+- Meno token per ogni richiesta. L'inizio del prompt di Aurora ora è sempre uguale: ora, note, profilo e frasi recenti
+  sono in fondo, così Gemini può riusare la sua cache automatica (risposta più rapida).
+- Gli strumenti hanno un limite anche di dimensione: oltre circa 6.000 caratteri i più grossi vengono mandati con la
+  descrizione corta (nomi e parametri restano uguali). Equalizzatore, Sonar e dispositivi audio arrivano solo quando la
+  richiesta li nomina, non per un semplice "alza il volume". Esempio: "alza il volume di Spotify e metti una playlist"
+  passa da circa 11.500 a circa 7.000 caratteri di strumenti.
+
 ## [2.10.3] - 2026-12-17
 ### Added
 - Briefing della giornata: "Aurora buongiorno", "Aurora, che abbiamo oggi?", "com'è la mia giornata?" e, rientrando,

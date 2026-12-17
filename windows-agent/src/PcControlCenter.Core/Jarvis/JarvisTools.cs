@@ -53,6 +53,15 @@ public static class ToolSelector
         (Rx(@"luc[ei]|lampad|led|stris|presa|prese|smart|tapo|condizionator|clima|telecomando|tv\b|televis|accend|spegn|colore|luminosit"), new[] { "smarthome" }, Array.Empty<string>()),
     };
 
+    /// <summary>Specialist tools of a broad category and the words that ask for them.</summary>
+    private static readonly (Regex Tool, Regex Words)[] Specialist =
+    {
+        (Rx(@"equalizer"), Rx(@"equalizz|equaliz|bassi|alti|medi|eq\b|preset|bass boost|treble")),
+        (Rx(@"sonar"), Rx(@"sonar|chat ?mix|steelseries|gaming|canal|bilanc|preset")),
+        (Rx(@"^(?:set_default_audio_device|set_audio_output_device|list_audio_devices|mute_device|set_device_volume|set_audio_profile)$"),
+            Rx(@"cuffi|casse|altoparlant|dispositiv|uscita|output|headset|microfon|profilo|bluetooth|monitor|hdmi|speaker|auricolar")),
+    };
+
     /// <summary>A request about emails (Gmail tools).</summary>
     public static bool IsMailRequest(string request) => MailWords.IsMatch(IntentRouter.Norm(request));
     /// <summary>A request about appointments and free time (Calendar tools).</summary>
@@ -86,6 +95,9 @@ public static class ToolSelector
         var used = usedRecently.ToHashSet(StringComparer.Ordinal);
 
         var chosen = all.Where(t => Core.Contains(t.Name) || extra.Contains(t.Name) || used.Contains(t.Name) || categories.Contains(t.Category)).ToList();
+        // A whole category comes with a generic word ("volume" → audio), but its specialist tools (equalizer, Sonar,
+        // output devices: ~7,000 characters of schema) only when the request names them or they were just used.
+        chosen.RemoveAll(t => !used.Contains(t.Name) && Specialist.FirstOrDefault(sp => sp.Tool.IsMatch(t.Name)) is { Words: { } words } && !words.IsMatch(text));
         // "metti la playlist X": the resume buttons would restart the old song instead of the one asked for.
         if (WantsSpecificMusic(request)) chosen.RemoveAll(t => ResumeTools.Contains(t.Name));
         if (chosen.Count > max)
