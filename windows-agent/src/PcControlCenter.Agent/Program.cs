@@ -92,7 +92,7 @@ builder.Services.AddSingleton(sp =>
 {
     sp.GetRequiredService<PluginManager>(); // make sure every module's actions are registered before the tools are listed
     var o = jarvisSettings.Options;
-    return new PcControlCenter.Core.Jarvis.JarvisAssistant(sp.GetRequiredService<ActionEngine>(), sp.GetRequiredService<PcControlCenter.Core.Jarvis.ILlmClient>(),
+    var assistant = new PcControlCenter.Core.Jarvis.JarvisAssistant(sp.GetRequiredService<ActionEngine>(), sp.GetRequiredService<PcControlCenter.Core.Jarvis.ILlmClient>(),
         sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisMemory>(), sp.GetRequiredService<JarvisConfirmations>(),
         () => options.AgentName, diagnostics: sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisDiagnostics>())
     {
@@ -108,6 +108,13 @@ builder.Services.AddSingleton(sp =>
         // Today's weather for the briefing ("Aurora buongiorno"), from Open-Meteo: free, no key.
         Weather = (place, ct) => PcControlCenter.Core.Jarvis.BriefingWeather.LookupAsync(place, ct),
     };
+    // Long jobs (deep research with a report) run in the background and resume after a restart. Reports go to the
+    // memory folder (Drive) in "ricerche", or to the PC when that folder is not set or not reachable.
+    assistant.Tasks = new PcControlCenter.Core.Jarvis.BackgroundTaskManager(jarvisSettings.MemoryCacheFolder, sp.GetRequiredService<PcControlCenter.Core.Jarvis.ILlmClient>(),
+        (query, ct) => assistant.ExecuteInBackgroundAsync("research_web", new System.Text.Json.Nodes.JsonObject { ["query"] = query, ["pages"] = 3 }, ct),
+        () => jarvisSettings.NotesFolder);
+    assistant.Tasks.Start();
+    return assistant;
 });
 builder.Services.AddSingleton<HardwareHub>();
 builder.Services.AddSingleton<ProcessMetrics>();
