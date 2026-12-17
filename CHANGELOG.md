@@ -15,6 +15,12 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   strumenti. Il meteo arriva da Open-Meteo (gratis, senza chiave) per il luogo del widget meteo del telefono; il
   telefono manda solo quel luogo (coordinate arrotondate a circa 1 km, o la città). Senza account Google il briefing
   dice solo ora e meteo. Se l'AI non risponde, Aurora dice comunque il briefing con frasi semplici.
+- Nuovi comandi risolti sul PC senza AI: "accendi/spegni la luce del salotto", "spegni tutte le luci", "accendi la
+  presa del PC", "metti la luce della cucina al 30%", "che canzone è?". Se il dispositivo nominato non esiste, la
+  richiesta passa all'AI, che controlla i nomi e chiede (prima non veniva fatto nulla).
+- Diagnostica: sul telefono ogni richiesta dice quanto ha impiegato il PC per la prima frase della voce Elsa e come
+  ("frase in memoria", "motore pronto", "avvio a ogni frase") e se è stata usata la riserva in parallelo; sul PC
+  `/jarvis/diagnostics` mostra il motore vocale e il tempo della prima parola dell'AI.
 
 ### Changed
 - Pronuncia più pulita, con la voce Microsoft e con quella del telefono: orari ("18:30" → "18 e 30", "10:00-11:30" →
@@ -23,6 +29,18 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   frecce e indirizzi web non vengono più letti (di un link si dice solo il sito). Sullo schermo il testo resta com'è
   scritto e la parola evidenziata segue comunque la voce.
 - "Buongiorno" da solo ora è il briefing (prima era solo un saluto).
+- Aurora più veloce quando Gemini è lento: se Gemini resta in silenzio per qualche secondo (3,5 s per le chiacchiere,
+  6 s di solito, 14 s per "pensa bene"), Aurora chiede anche alla riserva FreeLLMAPI e usa la prima risposta che
+  arriva; l'altra richiesta viene annullata prima di usarne qualcosa, quindi nessuna azione viene eseguita due volte.
+  L'attesa cresce da sola se Gemini di solito ha bisogno di più tempo. Solo con FreeLLMAPI (gratis): la riserva OpenAI,
+  a pagamento, resta solo per quando Gemini fallisce. Si spegne in Impostazioni Aurora → "Riserva in parallelo".
+- Voce Elsa più pronta: il PC tiene acceso un piccolo motore vocale (Python con edge-tts già caricato) mentre usi
+  Aurora, invece di avviare un programma a ogni frase; parte appena arriva la richiesta, mentre l'AI scrive, e si
+  chiude da solo dopo 3 minuti di silenzio (la RAM a riposo non cambia). Le frasi brevi che tornano spesso ("Fatto",
+  "Musica in pausa"…) restano salvate sul PC e arrivano subito.
+- Una prima frase lunga viene detta già dalla sua ultima virgola, senza aspettare il punto.
+- Livelli quick/normal/deep più precisi: conti semplici ("quanto fa 12 per 7") e traduzioni di parole sul modello
+  rapido; i riassunti e i messaggi o le email lunghe dettate non passano più al ragionamento lungo.
 
 ## [2.10.2] - 2026-12-15
 ### Added
