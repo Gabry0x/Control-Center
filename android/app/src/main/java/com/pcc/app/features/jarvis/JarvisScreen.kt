@@ -11,6 +11,17 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.font.FontWeight
+import com.pcc.app.ui.components.AuroraHeardText
+import com.pcc.app.ui.components.AuroraMicButton
+import com.pcc.app.ui.components.AuroraShimmerText
+import com.pcc.app.ui.components.AuroraStatePill
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -192,78 +203,103 @@ fun JarvisScreen(onBack: () -> Unit) {
     val speech by c.jarvis.voice.speech.collectAsStateWithLifecycle()
     var historyOpen by rememberSaveable { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF05030B), Color(0xFF0A0614), Color(0xFF020205))))) {
+    // Night sky: a faint aurora glow from the top, deep dark below.
+    Box(Modifier.fillMaxSize().background(Color(0xFF06050B)).drawBehind {
+        drawRect(Brush.radialGradient(listOf(Color(0x474C3AD6), Color(0x0F22D3EE), Color.Transparent), Offset(size.width / 2f, 0f), size.maxDimension * 0.6f))
+        drawRect(Brush.radialGradient(listOf(Color(0x1A7C5CFF), Color.Transparent), Offset(size.width / 2f, size.height), size.maxDimension * 0.45f))
+    }) {
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Indietro") }
+            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Indietro", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             Column(Modifier.weight(1f)) {
-                Text("AURORA", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 4.sp), color = Tokens.violetLight)
-                Text(if (!connected) "PC non connesso" else ui.model?.let { "Sul tuo PC · $it" } ?: "Sul tuo PC",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("AURORA", style = MaterialTheme.typography.titleLarge.copy(letterSpacing = 5.sp, fontWeight = FontWeight.SemiBold), color = Color(0xFFECE8FF))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(if (connected) Color(0xFF2DD4BF) else Tokens.muted))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (!connected) "PC non connesso" else ui.model?.let { "Sul tuo PC · $it" } ?: "Sul tuo PC",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
-            IconButton(onClick = { toggleWake() }) {
+            IconButton(onClick = { toggleWake() }, colors = IconButtonDefaults.iconButtonColors(containerColor = if (wakeWord) Color(0x297C5CFF) else Color.Transparent)) {
                 Icon(if (wakeWord) Icons.Rounded.Hearing else Icons.Rounded.HearingDisabled,
-                    if (wakeWord) "Non ascoltare \"Aurora, svegliati\"" else "Ascolta \"Aurora, svegliati\"", tint = if (wakeWord) Tokens.violet else LocalContentColor.current)
+                    if (wakeWord) "Non ascoltare \"Aurora, svegliati\"" else "Ascolta \"Aurora, svegliati\"", tint = if (wakeWord) Color(0xFFC4B5FD) else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = { c.jarvis.voice.setSpeakReplies(!speak) }) {
-                Icon(if (speak) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, if (speak) "Non leggere le risposte" else "Leggi le risposte ad alta voce")
+                Icon(if (speak) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, if (speak) "Non leggere le risposte" else "Leggi le risposte ad alta voce",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = { historyOpen = true }) { Icon(Icons.Rounded.History, "Conversazione") }
+            IconButton(onClick = { historyOpen = true }) { Icon(Icons.Rounded.History, "Conversazione", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             IconButton(onClick = { settingsOpen = true }, enabled = connected) { Icon(Icons.Rounded.Settings, "Impostazioni Aurora") }
         }
 
-        // Center stage: the hologram, its state, and what Aurora says (or what she hears) right under it.
+        // Center stage. Phone: hologram, state and words in a column, controls at the bottom. Tablet or a wide window:
+        // hologram on the left, words and controls on the right. A big window also shows the conversation on the side.
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             val wide = maxWidth > maxHeight * 1.15f
-            val holoSize = if (wide) minOf(maxHeight * 0.92f, maxWidth * 0.48f) else minOf(maxWidth * 0.92f, maxHeight * 0.56f)
+            val big = wide && maxWidth >= 1000.dp
+            val stageWidth = if (big) maxWidth - 300.dp else maxWidth
+            val holoSize = if (wide) minOf(maxHeight * 0.9f, stageWidth * 0.5f) else minOf(maxWidth * 0.92f, maxHeight * 0.52f)
+            val textSize = if (wide) 24.sp else 20.sp
             val hologram = @Composable {
                 AuroraHologram(mode, level, Modifier.size(holoSize).clickable(
                     interactionSource = remember { MutableInteractionSource() }, indication = null,
                 ) { if (speaking || mode == AuroraMode.STANDBY) mic() })
             }
             val panel = @Composable { m: Modifier ->
-                Column(m, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(mode.label().uppercase(), style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 3.sp), color = mode.tint())
+                Column(m, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = if (wide) Arrangement.Center else Arrangement.Top) {
+                    AuroraStatePill(mode, mode.label())
                     AnimatedVisibility(ui.action != null && ui.phase == JarvisPhase.EXECUTING, enter = fadeIn(), exit = fadeOut()) {
-                        Text(ui.action?.let { JarvisReducer.describe(it.tool) } ?: "", style = MaterialTheme.typography.labelLarge, color = Tokens.cyan, modifier = Modifier.padding(top = 4.dp))
+                        Box(Modifier.padding(top = 12.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xB3141419))
+                            .border(1.dp, Color(0xFF2E2E38), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            AuroraShimmerText(ui.action?.let { JarvisReducer.describe(it.tool) } ?: "")
+                        }
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(14.dp))
                     when {
                         !connected -> Notice("Collegati al PC per parlare con Aurora.")
                         ui.error != null && !listening && !speaking -> Notice(ui.error!!, action = "Impostazioni") { settingsOpen = true }
                         ui.loaded && !ui.configured -> Notice("Inserisci la chiave API gratuita di Google AI Studio (aistudio.google.com/apikey) per usare Gemini.", action = "Imposta") { settingsOpen = true }
                     }
                     when {
-                        listening -> Text(heard ?: "Parla pure…", style = MaterialTheme.typography.titleMedium, color = Tokens.cyanLight.copy(alpha = if (heard == null) 0.6f else 1f),
-                            textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp))
-                        speech != null -> AuroraSpokenText(speech, Modifier.fillMaxWidth().weight(1f, fill = false).padding(horizontal = 12.dp))
-                        connected -> Text((if (wakeWord) "Di' \"Aurora, svegliati\", tocca Aurora o scrivi qui sotto." else "Tocca Aurora o scrivi qui sotto. Accendi l'orecchio in alto per svegliarla con \"Aurora, svegliati\".") +
-                            "\nEsempio: \"Apri Chrome e cerca i migliori oscilloscopi USB\".",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(16.dp))
+                        listening -> AuroraHeardText(heard, Modifier.padding(horizontal = 16.dp), fontSize = textSize)
+                        speech != null -> AuroraSpokenText(speech, Modifier.fillMaxWidth().weight(1f, fill = false).padding(horizontal = 12.dp), fontSize = textSize)
+                        connected -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(if (wakeWord) "Di' «Aurora, svegliati», tocca Aurora o scrivi qui sotto." else "Tocca Aurora o scrivi qui sotto. Accendi l'orecchio in alto per svegliarla con «Aurora, svegliati».",
+                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp))
+                            if (!ui.loaded || ui.configured) {
+                                Spacer(Modifier.height(14.dp))
+                                Suggestions(enabled = !sending) { send(it) }
+                            }
+                        }
                     }
-                    if (speaking) Text("Tocca Aurora per interromperla", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.padding(top = 6.dp))
+                    if (speaking) Text("Tocca Aurora per interromperla", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.padding(top = 8.dp))
+                }
+            }
+            // Controls: a capsule text field for typed requests and the mic (or stop) button.
+            val controls = @Composable {
+                Row(Modifier.fillMaxWidth().padding(start = Tokens.pad, end = Tokens.pad, top = 8.dp, bottom = Tokens.pad), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text("Scrivi ad Aurora…") }, singleLine = true, enabled = connected,
+                        shape = RoundedCornerShape(50),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color(0xBF141419), unfocusedContainerColor = Color(0xBF141419), disabledContainerColor = Color(0x80141419),
+                            unfocusedBorderColor = Color(0xFF34323F), focusedBorderColor = Color(0xFF8B5CF6)),
+                        trailingIcon = { IconButton(onClick = { send() }, enabled = input.isNotBlank() && !sending) { Icon(Icons.AutoMirrored.Rounded.Send, "Invia") } })
+                    val busy = (ui.phase != JarvisPhase.STANDBY && ui.phase != JarvisPhase.ERROR) || speaking
+                    AuroraMicButton(listening = listening, busy = busy && !listening, enabled = if (busy && !listening) true else connected && !sending,
+                        onClick = { if (busy && !listening) act { c.jarvis.stop() } else mic() })
                 }
             }
             if (wide) Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { hologram() }
-                panel(Modifier.weight(1f).fillMaxHeight().padding(vertical = 24.dp, horizontal = 8.dp))
+                Box(Modifier.weight(1.1f).fillMaxHeight(), contentAlignment = Alignment.Center) { hologram() }
+                Column(Modifier.weight(1f).fillMaxHeight().padding(top = 24.dp)) {
+                    panel(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp))
+                    controls()
+                }
+                if (big) Conversation(ui.lines, Modifier.width(300.dp).fillMaxHeight())
             } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 hologram()
                 panel(Modifier.fillMaxWidth().weight(1f).padding(horizontal = Tokens.pad))
-            }
-        }
-
-        // Controls: mic (listening on the phone) or stop, and a text field for typed requests.
-        Row(Modifier.fillMaxWidth().padding(Tokens.pad), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text("Scrivi ad Aurora…") }, singleLine = true, enabled = connected,
-                shape = RoundedCornerShape(Tokens.radiusM),
-                trailingIcon = { IconButton(onClick = { send() }, enabled = input.isNotBlank() && !sending) { Icon(Icons.AutoMirrored.Rounded.Send, "Invia") } })
-            val busy = (ui.phase != JarvisPhase.STANDBY && ui.phase != JarvisPhase.ERROR) || speaking
-            if (busy && !listening) FilledIconButton(onClick = { act { c.jarvis.stop() } }, modifier = Modifier.size(56.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Tokens.danger, contentColor = Color.White)) { Icon(Icons.Rounded.Stop, "Ferma Aurora") }
-            else FilledIconButton(onClick = { mic() }, enabled = connected && !sending, modifier = Modifier.size(56.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (listening) Tokens.cyan else Tokens.violet, contentColor = Color.White)) {
-                Icon(if (connected && !listening) Icons.Rounded.Mic else Icons.Rounded.MicOff, if (listening) "Smetti di ascoltare" else "Parla con Aurora")
+                controls()
             }
         }
     }
@@ -321,8 +357,31 @@ private fun AuroraMode.label(): String = when (this) {
     AuroraMode.ERROR -> "Si è verificato un problema"
 }
 
-private fun AuroraMode.tint(): Color = when (this) {
-    AuroraMode.LISTENING, AuroraMode.AWAKENING -> Tokens.cyanLight
-    AuroraMode.ERROR -> Tokens.danger
-    else -> Tokens.violetLight
+/** Quick requests under the hologram while Aurora waits: one tap sends them. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Suggestions(enabled: Boolean, onPick: (String) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Che abbiamo oggi?", "Che tempo fa?", "Metti musica rilassante").forEach { text ->
+            Box(Modifier.clip(RoundedCornerShape(50)).background(Color(0x147C5CFF)).border(1.dp, Color(0x47A78BFA), RoundedCornerShape(50))
+                .clickable(enabled = enabled) { onPick(text) }.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text(text, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFD6CCFF))
+            }
+        }
+    }
+}
+
+/** The conversation beside Aurora in a big window, newest at the bottom. */
+@Composable
+private fun Conversation(lines: List<JarvisLine>, modifier: Modifier = Modifier) {
+    val list = rememberLazyListState()
+    LaunchedEffect(lines.size) { if (lines.isNotEmpty()) list.scrollToItem(lines.size - 1) }
+    Column(modifier.background(Color(0x990C0B12)).drawBehind { drawLine(Color(0xFF23222C), Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx()) }.padding(horizontal = 14.dp, vertical = 16.dp)) {
+        Text("CONVERSAZIONE", style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.4.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(10.dp))
+        if (lines.isEmpty()) Text("Ancora nessun messaggio.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list) {
+            items(lines.withIndex().toList(), key = { "side-${it.index}" }) { (_, line) -> Bubble(line) }
+        }
+    }
 }
