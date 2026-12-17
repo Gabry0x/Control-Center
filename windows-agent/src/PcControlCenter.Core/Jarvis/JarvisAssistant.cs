@@ -101,6 +101,10 @@ public sealed class JarvisAssistant
     public IReadOnlyList<IAssistantContext> Contexts { get; init; } = Array.Empty<IAssistantContext>();
     /// <summary>Sensitive operations prepared by tools and waiting for the user's "sì" (see <see cref="PendingActions"/>).</summary>
     public PendingActions? Pending { get; init; }
+    /// <summary>Where the user is (the place of the phone's weather), updated by each request from the phone: for the briefing's weather.</summary>
+    public BriefingPlace? Place { get; set; }
+    /// <summary>Today's weather for a place (Open-Meteo); null = no weather in the briefing.</summary>
+    public Func<BriefingPlace, CancellationToken, Task<WeatherReport?>>? Weather { get; init; }
     private int _turnNumber;
     /// <summary>Notes added to the prompt for a request: the few that match it, short.</summary>
     public const int AutoNotes = 3;
@@ -273,7 +277,28 @@ public sealed class JarvisAssistant
             // "ok" / "va bene" answering a question of Aurora ("Vuoi che lo aggiunga al calendario?") is an answer for the AI,
             // not small talk to acknowledge.
             if (plan?.Kind == IntentKind.Ack && LastAnswerAsked()) plan = null;
-            if (plan is not null && PlanToolsAvailable(plan))
+            if (plan?.Kind == IntentKind.Briefing)
+            {
+                var routeSw = Stopwatch.StartNew();
+                var mode = Briefing.ParseMode(plan.Slots.GetValueOrDefault("mode"));
+                var (weather, day, problem) = await GatherBriefingAsync(cts.Token);
+                Diagnostics.Stage("briefing_data", routeSw.Elapsed.TotalMilliseconds, weather is not null || day is not null);
+                var now = _time.GetLocalNow();
+                try
+                {
+                    success = await RunAiAsync(text, Briefing.Note(mode, now, weather, day, problem), Write, cts.Token);
+                }
+                catch (LlmException e) when (answer.Length == 0)
+                {
+                    // No AI right now: the same briefing in plain sentences, from the data already gathered.
+                    LastError = DescribeFailure(e);
+                    local = true;
+                    var said = Briefing.Fallback(mode, now, weather, day);
+                    Write(said);
+                    Remember(new JsonObject { ["role"] = "assistant", ["content"] = said });
+                }
+            }
+            else if (plan is not null && PlanToolsAvailable(plan))
             {
                 local = true;
                 var routeSw = Stopwatch.StartNew();
@@ -433,6 +458,40 @@ public sealed class JarvisAssistant
 
     /// <summary>Returned by a local plan whose device was not found: the same request goes to the AI.</summary>
     private static readonly string HandToAi = new('\u0001', 1);
+
+    /// <summary>
+    /// Everything the briefing says, gathered at once: the weather of the phone's place and the day of the Google account
+    /// (google_day_overview, read-only), each with its own time limit so a slow service does not hold the briefing.
+    /// </summary>
+    private async Task<(WeatherReport? Weather, Briefing.Day? Day, string? GoogleProblem)> GatherBriefingAsync(CancellationToken ct)
+    {
+        async Task<WeatherReport?> WeatherAsync()
+        {
+            if (Weather is null || Place is not { IsUsable: true } place) return null;
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(6));
+            try { return await Weather(place, limit.Token); }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { Diagnostics.Stage("briefing_weather_failed", 0, false); return null; }
+        }
+        async Task<(Briefing.Day?, string?)> DayAsync()
+        {
+            const string tool = "google_day_overview";
+            if (!ToolCatalog.Build(_engine.GetDescriptors()).Any(t => t.Name == tool)) return (null, "account Google non collegato");
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(12));
+            try
+            {
+                var o = await ExecuteNamedAsync(tool, new JsonObject(), "briefing", limit.Token);
+                return o.Ok ? (Briefing.ReadDay(o.Data), null) : (null, "Google non disponibile: " + Explain(o.Message));
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return (null, "Google non ha risposto in tempo"); }
+        }
+        var weather = WeatherAsync();
+        var day = DayAsync();
+        await Task.WhenAll(weather, day);
+        var (d, problem) = day.Result;
+        return (weather.Result, d, problem);
+    }
 
     private bool PlanToolsAvailable(IntentPlan plan)
     {

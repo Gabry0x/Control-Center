@@ -105,6 +105,8 @@ builder.Services.AddSingleton(sp =>
         Pending = pendingActions,
         // The model by request: light and without hidden reasoning for small talk, more reasoning for hard ones.
         TierModel = tier => PcControlCenter.Agent.Services.JarvisSettingsStore.TierModel(jarvisSettings.Options, jarvisSettings.Llm().IsGemini, tier),
+        // Today's weather for the briefing ("Aurora buongiorno"), from Open-Meteo: free, no key.
+        Weather = (place, ct) => PcControlCenter.Core.Jarvis.BriefingWeather.LookupAsync(place, ct),
     };
 });
 builder.Services.AddSingleton<HardwareHub>();

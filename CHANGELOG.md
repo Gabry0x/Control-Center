@@ -5,7 +5,30 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 ## [Unreleased]
 
 ## [2.10.3] - 2026-12-17
+### Added
+- Briefing della giornata: "Aurora buongiorno", "Aurora, che abbiamo oggi?", "com'è la mia giornata?" e, rientrando,
+  "Aurora, sono a casa". Aurora dice in poche frasi il meteo di oggi (minima, massima, pioggia, con un consiglio
+  pratico), gli appuntamenti con l'orario e le email non lette che sembrano aspettare una risposta. "Sono a casa" dà il
+  bentornato e dice solo cosa resta della giornata.
+- Queste frasi svegliano Aurora anche senza "svegliati": basta il nome ("Aurora buongiorno", "buongiorno Aurora").
+- Il PC raccoglie meteo, calendario ed email tutti insieme e l'AI risponde con una sola chiamata, senza altri
+  strumenti. Il meteo arriva da Open-Meteo (gratis, senza chiave) per il luogo del widget meteo del telefono; il
+  telefono manda solo quel luogo (coordinate arrotondate a circa 1 km, o la città). Senza account Google il briefing
+  dice solo ora e meteo. Se l'AI non risponde, Aurora dice comunque il briefing con frasi semplici.
+- Nuovi comandi risolti sul PC senza AI: "accendi/spegni la luce del salotto", "spegni tutte le luci", "accendi la
+  presa del PC", "metti la luce della cucina al 30%", "che canzone è?". Se il dispositivo nominato non esiste, la
+  richiesta passa all'AI, che controlla i nomi e chiede (prima non veniva fatto nulla).
+- Diagnostica: sul telefono ogni richiesta dice quanto ha impiegato il PC per la prima frase della voce Elsa e come
+  ("frase in memoria", "motore pronto", "avvio a ogni frase") e se è stata usata la riserva in parallelo; sul PC
+  `/jarvis/diagnostics` mostra il motore vocale e il tempo della prima parola dell'AI.
+
 ### Changed
+- Pronuncia più pulita, con la voce Microsoft e con quella del telefono: orari ("18:30" → "18 e 30", "10:00-11:30" →
+  "dalle 10 alle 11 e 30"), date ("17/12" → "17 dicembre"), euro, gradi, percentuali, unità ("km/h", "GB", "2h"),
+  abbreviazioni ("ecc.", "es.", "n.") e sigle ("PC", "CPU", "PDF", "Wi-Fi") sono dette a parole. Markdown, emoji,
+  frecce e indirizzi web non vengono più letti (di un link si dice solo il sito). Sullo schermo il testo resta com'è
+  scritto e la parola evidenziata segue comunque la voce.
+- "Buongiorno" da solo ora è il briefing (prima era solo un saluto).
 - Aurora più veloce quando Gemini è lento: se Gemini resta in silenzio per qualche secondo (3,5 s per le chiacchiere,
   6 s di solito, 14 s per "pensa bene"), Aurora chiede anche alla riserva FreeLLMAPI e usa la prima risposta che
   arriva; l'altra richiesta viene annullata prima di usarne qualcosa, quindi nessuna azione viene eseguita due volte.
@@ -18,13 +41,6 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 - Una prima frase lunga viene detta già dalla sua ultima virgola, senza aspettare il punto.
 - Livelli quick/normal/deep più precisi: conti semplici ("quanto fa 12 per 7") e traduzioni di parole sul modello
   rapido; i riassunti e i messaggi o le email lunghe dettate non passano più al ragionamento lungo.
-### Added
-- Nuovi comandi risolti sul PC senza AI: "accendi/spegni la luce del salotto", "spegni tutte le luci", "accendi la
-  presa del PC", "metti la luce della cucina al 30%", "che canzone è?". Se il dispositivo nominato non esiste, la
-  richiesta passa all'AI, che controlla i nomi e chiede (prima non veniva fatto nulla).
-- Diagnostica: sul telefono ogni richiesta dice quanto ha impiegato il PC per la prima frase della voce Elsa e come
-  ("frase in memoria", "motore pronto", "avvio a ogni frase") e se è stata usata la riserva in parallelo; sul PC
-  `/jarvis/diagnostics` mostra il motore vocale e il tempo della prima parola dell'AI.
 
 ## [2.10.2] - 2026-12-15
 ### Added

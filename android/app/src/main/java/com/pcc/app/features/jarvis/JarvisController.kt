@@ -53,6 +53,8 @@ class JarvisController(
     private val input: VoiceInput,
     /** Timings of each request (where the seconds go), written to the app's diagnostics log. */
     private val log: (String) -> Unit = {},
+    /** Where the phone is (the weather widget's place), sent with each request for the briefing's weather; null = unknown. */
+    private val place: () -> JsonObject? = { null },
 ) {
     enum class Ears { OFF, WAKE, REQUEST }
 
@@ -143,7 +145,7 @@ class JarvisController(
             val rid = UUID.randomUUID().toString().take(12)
             streamRid = rid
             streamed = 0
-            val response = runCatching { client().jarvisAsk(request, rid) as? JsonObject }
+            val response = runCatching { client().jarvisAsk(request, rid, runCatching { place() }.getOrNull()) as? JsonObject }
             val answeredAt = System.currentTimeMillis()
             _asking.value = false
             response.onSuccess { o ->
