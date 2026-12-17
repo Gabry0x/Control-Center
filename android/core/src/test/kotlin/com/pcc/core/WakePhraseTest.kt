@@ -18,6 +18,17 @@ class WakePhraseTest {
         assertEquals("che ore sono?", WakePhrase.match("aurora sveglia che ore sono?")!!.request)
     }
 
+    @Test fun `the briefing phrases wake Aurora with the name alone`() {
+        assertEquals("buongiorno", WakePhrase.match("Aurora buongiorno")?.request)
+        assertEquals("che abbiamo oggi?", WakePhrase.match("Aurora, che abbiamo oggi?")?.request)
+        assertEquals("cosa ho oggi", WakePhrase.match("ehi aurora cosa ho oggi")?.request)
+        assertEquals("buongiorno", WakePhrase.match("buongiorno Aurora")?.request)
+        assertEquals("sono a casa", WakePhrase.match("sono a casa, Aurora")?.request)
+        assertEquals("com'è la mia giornata", WakePhrase.match("Aurora com'è la mia giornata")?.request)
+        assertNull(WakePhrase.match("buongiorno a tutti"))
+        assertNull(WakePhrase.match("Aurora mi ha detto buongiorno stamattina"))
+    }
+
     @Test fun `other speech does not wake Aurora`() {
         assertNull(WakePhrase.match("domani mi sveglio presto"))
         assertNull(WakePhrase.match("che bella aurora stamattina"))

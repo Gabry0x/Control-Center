@@ -6,7 +6,8 @@ import java.text.Normalizer
  * Aurora's wake phrase, "Aurora, svegliati", matched on what the phone's speech recognizer heard. The recognizer is
  * not exact, so the match is lenient: the name (also "l'aurora") and any form of "svegliare" ("svegliati", "sveglia",
  * "svegliarti") close to each other, in either order. Whatever follows is the request itself, so
- * "Aurora svegliati, accendi la luce" wakes Aurora and sends "accendi la luce" straight away.
+ * "Aurora svegliati, accendi la luce" wakes Aurora and sends "accendi la luce" straight away. The day's briefing
+ * phrases also wake her with the name alone: "Aurora buongiorno", "Aurora, che abbiamo oggi?", "sono a casa Aurora".
  */
 object WakePhrase {
     /** The phrase was heard; [request] is what was said after it (empty when only the phrase was said). */
@@ -19,9 +20,17 @@ object WakePhrase {
         val norm = words.map(::normalize)
         for (i in norm.indices) {
             if (!isName(norm[i])) continue
-            val wake = (maxOf(0, i - MAX_GAP)..minOf(norm.lastIndex, i + MAX_GAP)).firstOrNull { it != i && norm[it].startsWith("svegl") } ?: continue
-            val rest = words.drop(maxOf(i, wake) + 1).joinToString(" ").trim().trimStart(',', '.', '!', ':', ';', ' ')
-            return Match(rest)
+            val wake = (maxOf(0, i - MAX_GAP)..minOf(norm.lastIndex, i + MAX_GAP)).firstOrNull { it != i && norm[it].startsWith("svegl") }
+            if (wake != null) {
+                val rest = words.drop(maxOf(i, wake) + 1).joinToString(" ").trim().trimStart(',', '.', '!', ':', ';', ' ')
+                return Match(rest)
+            }
+            // "Aurora, buongiorno", "Aurora che abbiamo oggi?", "buongiorno Aurora", "sono a casa Aurora": the greeting is
+            // the request itself (the day's briefing), so it wakes her with no "svegliati".
+            val after = words.drop(i + 1)
+            if (isBriefing(norm.drop(i + 1))) return Match(after.joinToString(" ").trim().trimStart(',', '.', '!', ':', ';', ' '))
+            val before = norm.subList(0, i)
+            if (i in 1..6 && isBriefing(before) && norm.size - i - 1 <= 1) return Match(words.take(i).joinToString(" ").trim().trimEnd(',', ' '))
         }
         return null
     }
@@ -31,6 +40,15 @@ object WakePhrase {
 
     /** True when Aurora's answer ends with a question, so the phone listens for the reply without another wake phrase. */
     fun asksQuestion(answer: String): Boolean = answer.trimEnd { it.isWhitespace() || it in "\"'»”)*_." && it != '?' }.endsWith("?")
+
+    private val BRIEFING = Regex(
+        "^(?:ciao )?(?:buongiorno|buon giorno|buondi)(?: a te)?$|" +
+        "^(?:allora )?(?:che|cosa|che cosa) (?:abbiamo|ho|c e|ce|mi aspetta|si fa) (?:di bello )?oggi$|" +
+        "^(?:come|come e|come sara) (?:la )?(?:mia )?giornata(?: di oggi)?$|^(?:fammi )?il (?:punto|riepilogo) (?:della giornata|di oggi)$|" +
+        "^(?:sono|eccomi) (?:a casa|tornat[oa](?: a casa)?|rientrat[oa](?: a casa)?)$")
+
+    /** The words (already normalized) are one of the phrases that ask for the day's briefing. */
+    fun isBriefing(norm: List<String>): Boolean = norm.isNotEmpty() && BRIEFING.matches(norm.filter { it.isNotEmpty() }.joinToString(" "))
 
     private fun isName(w: String) = w == "aurora" || w == "laurora" || w == "aurore"
 

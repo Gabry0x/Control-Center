@@ -4,6 +4,26 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.10.3] - 2026-12-17
+### Added
+- Briefing della giornata: "Aurora buongiorno", "Aurora, che abbiamo oggi?", "com'è la mia giornata?" e, rientrando,
+  "Aurora, sono a casa". Aurora dice in poche frasi il meteo di oggi (minima, massima, pioggia, con un consiglio
+  pratico), gli appuntamenti con l'orario e le email non lette che sembrano aspettare una risposta. "Sono a casa" dà il
+  bentornato e dice solo cosa resta della giornata.
+- Queste frasi svegliano Aurora anche senza "svegliati": basta il nome ("Aurora buongiorno", "buongiorno Aurora").
+- Il PC raccoglie meteo, calendario ed email tutti insieme e l'AI risponde con una sola chiamata, senza altri
+  strumenti. Il meteo arriva da Open-Meteo (gratis, senza chiave) per il luogo del widget meteo del telefono; il
+  telefono manda solo quel luogo (coordinate arrotondate a circa 1 km, o la città). Senza account Google il briefing
+  dice solo ora e meteo. Se l'AI non risponde, Aurora dice comunque il briefing con frasi semplici.
+
+### Changed
+- Pronuncia più pulita, con la voce Microsoft e con quella del telefono: orari ("18:30" → "18 e 30", "10:00-11:30" →
+  "dalle 10 alle 11 e 30"), date ("17/12" → "17 dicembre"), euro, gradi, percentuali, unità ("km/h", "GB", "2h"),
+  abbreviazioni ("ecc.", "es.", "n.") e sigle ("PC", "CPU", "PDF", "Wi-Fi") sono dette a parole. Markdown, emoji,
+  frecce e indirizzi web non vengono più letti (di un link si dice solo il sito). Sullo schermo il testo resta com'è
+  scritto e la parola evidenziata segue comunque la voce.
+- "Buongiorno" da solo ora è il briefing (prima era solo un saluto).
+
 ## [2.10.2] - 2026-12-15
 ### Added
 - Voce di Aurora a scelta (Impostazioni Aurora, sul telefono), con il pulsante "Ascolta" per l'anteprima. La voce

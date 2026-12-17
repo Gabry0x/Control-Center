@@ -6,7 +6,8 @@ using PcControlCenter.Core.Jarvis;
 namespace PcControlCenter.Agent.Api;
 
 /// <param name="Rid">Phone's id for this request: the answer's sentences arrive as "speak" events with it while it is written.</param>
-public sealed record JarvisAskRequest(string Text, string? Rid = null);
+/// <param name="Place">Where the phone is (the place of its weather widget), for the weather of the day's briefing.</param>
+public sealed record JarvisAskRequest(string Text, string? Rid = null, BriefingPlace? Place = null);
 public sealed record JarvisConfirmRequest(bool Approve);
 public sealed record JarvisTtsRequest(string Text, string Voice, string Rate = "+0%", string Pitch = "+0Hz");
 public sealed record JarvisEvalRequest(List<string>? Models);
@@ -76,6 +77,7 @@ public static class JarvisEndpoints
             var text = new System.Text.StringBuilder();
             var chunker = new SpeechChunker();
             var rid = req.Rid is { Length: > 0 and <= 64 } r ? r : null;
+            if (req.Place is { IsUsable: true } place && (place.Name?.Length ?? 0) <= 100 && (place.Label?.Length ?? 0) <= 100) jarvis.Place = place;
             var spoken = 0;
             await foreach (var chunk in jarvis.AskStreamAsync(req.Text, ct))
             {

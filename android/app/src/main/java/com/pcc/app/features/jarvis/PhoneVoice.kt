@@ -13,6 +13,8 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
 import com.pcc.core.jarvis.AuroraSpeech
+import com.pcc.core.jarvis.SpeechText
+import com.pcc.core.jarvis.SpokenText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -271,13 +273,18 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         val n = ++next
         if (!_speakReplies.value) { _speech.value = AuroraSpeech(n, text).complete(); onDone(); return }
         val id = "aurora-$n"
+        // What the voice says: times, euro, degrees… in words, no markdown or emoji. The screen keeps the written text.
+        val spoken = SpeechText.prepare(text)
+        if (spoken.text.isEmpty()) { _speech.value = AuroraSpeech(n, text).complete(); onDone(); return }
         callbacks.clear()
         callbacks[id] = onDone
+        spokenMaps.clear()
+        spokenMaps[id] = spoken
         _speech.value = AuroraSpeech(n, text)
         _speaking.value = true
-        if (cloudActive()) { cloudSay(text, id, flush = true); return }
+        if (cloudActive()) { cloudSay(spoken.text, id, flush = true); return }
         val engine = tts ?: newEngine()
-        if (ready) say(engine, text, id) else pending = id to text
+        if (ready) say(engine, spoken.text, id) else pending = id to spoken.text
     }
 
     private fun say(engine: TextToSpeech, text: String, id: String, mode: Int = TextToSpeech.QUEUE_FLUSH) {
@@ -295,6 +302,8 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
     private var streamDone: (() -> Unit)? = null
     /** Where each sentence starts in the whole answer, for the word highlight. */
     private val offsets = mutableMapOf<String, Int>()
+    /** For each sentence being read, where its spoken words are in the written text (word highlight). */
+    private val spokenMaps = mutableMapOf<String, SpokenText>()
     /** Sentences that arrived before the engine was ready. */
     private val queued = mutableListOf<Pair<String, String>>()
     /** When the voice last started (for the timings in the diagnostics log). */
@@ -319,11 +328,14 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         val offset = if (s.text.isEmpty()) 0 else s.text.length + 1
         _speech.value = s.copy(text = if (s.text.isEmpty()) sentence else s.text + " " + sentence, finished = false)
         if (!_speakReplies.value) { _speech.value = _speech.value?.revealAll(); return }
+        val spoken = SpeechText.prepare(sentence)
+        if (spoken.text.isEmpty()) return // only emoji or symbols: shown, not read
         val id = "aurora-$stream-${streamParts++}"
         offsets[id] = offset
+        spokenMaps[id] = spoken
         callbacks[id] = {}
         _speaking.value = true
-        if (cloudActive() || playing != null) cloudSay(sentence, id, flush = false) else phoneSay(sentence, id, TextToSpeech.QUEUE_ADD)
+        if (cloudActive() || playing != null) cloudSay(spoken.text, id, flush = false) else phoneSay(spoken.text, id, TextToSpeech.QUEUE_ADD)
     }
 
     /** No more sentences: [onDone] runs when the last one has been read (at once if all were read already). */
@@ -342,7 +354,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
     }
 
     private fun endStreamState() {
-        stream = -1; streamParts = 0; streamEnded = false; streamDone = null; offsets.clear(); queued.clear()
+        stream = -1; streamParts = 0; streamEnded = false; streamDone = null; offsets.clear(); spokenMaps.clear(); queued.clear()
     }
 
     override fun onInit(status: Int) {
@@ -380,7 +392,8 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
     private fun word(id: String?, start: Int, end: Int) {
         val s = current(id) ?: return
         val offset = offsets[id] ?: 0
-        _speech.value = s.at(start + offset, end + offset)
+        val (a, b) = spokenMaps[id]?.source(start, end) ?: (start to end)
+        _speech.value = s.at(a + offset, b + offset)
         if (!measuredLevel) pulse() // no real level available: each word gives a beat
     }
 

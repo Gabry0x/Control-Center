@@ -11,6 +11,8 @@ public enum IntentKind
     SendMessage, OpenMessaging,
     SetVolume, ChangeVolume, Mute, Unmute, MediaPause, MediaToggle, MediaNext, MediaPrevious,
     Time, Date, Thanks, Greeting, Ack, HowAreYou, Presence,
+    /// <summary>The day's briefing: "buongiorno", "che abbiamo oggi?", "sono a casa" (slot mode = morning | today | home).</summary>
+    Briefing,
 }
 
 /// <summary>One tool call of a plan. <see cref="Fallback"/> runs only when this step fails (e.g. app not installed → web site).</summary>
@@ -131,11 +133,30 @@ public static partial class IntentRouter
     private static IntentPlan? SmallTalk(string t)
     {
         var n = Norm(t);
+        if (BriefingMode(n) is { } mode) return new(IntentKind.Briefing, [], S(("mode", mode)));
         if (Regex.IsMatch(n, @"^(?:ok |va bene |perfetto |ottimo )?(?:grazie(?: mille| tante| davvero)?|ti ringrazio|thanks|thank you)$")) return new(IntentKind.Thanks, [], S());
         if (Regex.IsMatch(n, @"^(?:ciao|buongiorno|buonasera|buon pomeriggio|salve|hey|ehi)$")) return new(IntentKind.Greeting, [], S());
         if (Regex.IsMatch(n, @"^(?:ok|okay|va bene|perfetto|ottimo|d accordo|bene|capito|benissimo)$")) return new(IntentKind.Ack, [], S());
         if (Regex.IsMatch(n, @"^(?:(?:ciao|ehi|hey|buongiorno|buonasera|salve) )?(?:come (?:stai|va|te la passi|butta)|tutto (?:bene|ok|a posto)|stai bene)$")) return new(IntentKind.HowAreYou, [], S());
         if (Regex.IsMatch(n, @"^(?:(?:ciao|ehi|hey) )?(?:ci sei|sei li|sei qui|sei sveglia|mi senti|svegliati|sveglia|sei accesa|mi ascolti)$")) return new(IntentKind.Presence, [], S());
+        return null;
+    }
+
+    /// <summary>
+    /// "buongiorno" → morning, "che abbiamo oggi?" / "com'è la mia giornata" → today, "sono a casa" → home; null when the
+    /// words are not a briefing request ("cosa ho oggi in calendario" stays a calendar question for the AI).
+    /// </summary>
+    public static string? BriefingMode(string norm)
+    {
+        var n = Regex.Replace(norm, @"\b(?:aurora|jarvis)\b", " ").Trim();
+        n = Regex.Replace(n, @"\s+", " ");
+        if (Regex.IsMatch(n, @"^(?:ciao |ehi )?(?:buongiorno|buon giorno|buondi)(?: a te| anche a te)?$")) return "morning";
+        if (Regex.IsMatch(n, @"^(?:(?:ciao|eccomi|ehi) )?(?:sono|eccomi|siamo) (?:a casa|tornat[oai](?: a casa)?|rientrat[oai](?: a casa)?)$")) return "home";
+        if (Regex.IsMatch(n, @"^(?:allora |dimmi |ok )?(?:che|cosa|che cosa) (?:abbiamo|ho|c e|mi aspetta|si fa|ci aspetta) (?:di bello )?oggi$")
+            || Regex.IsMatch(n, @"^(?:com e|come sara|come si presenta) (?:la )?(?:mia )?giornata(?: di oggi)?$")
+            || Regex.IsMatch(n, @"^(?:fammi |dammi )?(?:il )?(?:punto|riepilogo|briefing|resoconto) (?:della giornata|di oggi|del giorno|mattutino)$")
+            || n is "briefing" or "fammi il briefing" or "il briefing")
+            return "today";
         return null;
     }
 

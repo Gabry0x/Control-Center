@@ -5,11 +5,13 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.net.URLEncoder
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -68,6 +70,21 @@ object Weather {
             country != null -> WeatherQuery.Named(Locale("", country).getDisplayCountry(Locale.ENGLISH).ifBlank { country }, country, place.city ?: countryLabel)
             else -> null
         }
+    }
+
+    /**
+     * The place sent to Aurora with each request, for the weather of the day's briefing: the same place as the widget's
+     * (coordinates rounded to about 1 km, or a city name with its country). Nothing else about the position.
+     */
+    fun auroraPlace(query: WeatherQuery): JsonObject = buildJsonObject {
+        when (query) {
+            is WeatherQuery.At -> {
+                put("latitude", Math.round(query.latitude * 100) / 100.0)
+                put("longitude", Math.round(query.longitude * 100) / 100.0)
+            }
+            is WeatherQuery.Named -> { put("name", query.name); query.countryCode?.let { put("country", it) } }
+        }
+        query.label?.let { put("label", it) }
     }
 
     fun shouldRefresh(saved: WeatherNow?, query: WeatherQuery, now: Long): Boolean =
