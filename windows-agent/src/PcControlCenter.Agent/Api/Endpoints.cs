@@ -9,6 +9,7 @@ namespace PcControlCenter.Agent.Api;
 
 public sealed record PairRequest(string Code, string DeviceName);
 public sealed record ExecuteRequest(ActionDefinition Action, ActionSource Source = ActionSource.User, string? ConfirmationToken = null);
+public sealed record RemoteAccessChange(bool Enabled);
 public sealed record PermissionChange(List<string>? Grant, List<string>? Revoke);
 
 public static class Endpoints
@@ -86,6 +87,14 @@ public static class Endpoints
             return Results.Ok(current);
         });
         secured.MapGet("/audit", (IAuditLog audit, int? limit, ActionSource? source) => Results.Ok(audit.Recent(Math.Clamp(limit ?? 100, 1, 1000), source)));
+        // ---- Access from outside home (Tailscale) ---------------------------------------------
+        secured.MapGet("/remote-access", (RemoteAccess remote) => Results.Ok(remote.Status()));
+        secured.MapPut("/remote-access", (RemoteAccessChange change, RemoteAccess remote) =>
+        {
+            remote.SetEnabled(change.Enabled);
+            return Results.Ok(remote.Status());
+        });
+
         secured.MapGet("/devices", (DeviceRegistry d) => Results.Ok(d.List().Select(x => new { x.Id, x.Name, x.PairedAt, x.LastSeen })));
         secured.MapDelete("/devices/{id}", (string id, DeviceRegistry d) => d.Revoke(id) ? Results.Ok(new { revoked = id }) : Results.NotFound());
 

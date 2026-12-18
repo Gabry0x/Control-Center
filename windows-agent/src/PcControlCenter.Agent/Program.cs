@@ -66,6 +66,8 @@ builder.Services.AddSingleton(sp =>
 });
 builder.Services.AddSingleton(new AutoCommitter(builtins.OfType<GitPlugin>().Single()));
 builder.Services.AddSingleton(new DeviceRegistry(options.DataDirectory));
+var remoteAccess = new RemoteAccess(options.DataDirectory);
+builder.Services.AddSingleton(remoteAccess);
 builder.Services.AddSingleton(sp => new AgentRuntime(options, AgentRuntime.LoadOrCreateAgentId(options.DataDirectory), fingerprint));
 builder.Services.AddSingleton(platform.Hardware);
 builder.Services.AddSingleton(platform.SystemInfo);
@@ -142,14 +144,17 @@ builder.Services.AddRateLimiter(o =>
 var app = builder.Build();
 app.Services.GetRequiredService<PluginManager>(); // load plugins at startup
 
-// LAN only by default: requests from public addresses are refused unless explicitly allowed.
+// LAN only by default: requests from public addresses are refused unless explicitly allowed. With "access from outside
+// home" on, Tailscale addresses (the user's own private VPN) are accepted too; the rest of the Internet still is not.
 app.Use(async (ctx, next) =>
 {
     var remote = ctx.Connection.RemoteIpAddress;
-    if (!options.AllowRemoteNetworks && remote is not null && !DiscoveryResponder.IsPrivate(remote))
+    if (!options.AllowRemoteNetworks && remote is not null && !remoteAccess.Allows(remote))
     {
         ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-        await ctx.Response.WriteAsJsonAsync(new { error = "Only local network clients are allowed (Agent:AllowRemoteNetworks=false)" });
+        await ctx.Response.WriteAsJsonAsync(new { error = RemoteAccess.IsTailscale(remote)
+            ? "Access from outside home is off on the PC (tray icon → Access from outside home)"
+            : "Only local network clients are allowed (Agent:AllowRemoteNetworks=false)" });
         return;
     }
     await next();
@@ -163,7 +168,7 @@ LevelStream.Map(app);
 var devices = app.Services.GetRequiredService<DeviceRegistry>();
 void ShowCode(string code) => app.Logger.LogWarning(
     "PAIRING CODE: {Code}  (port {Port}, certificate {Fp})  QR/URI: {Uri}", code, options.Port, fingerprint?[..16] ?? "http",
-    PairingUri.Build(PairingUri.LocalAddress(), options.Port, code, fingerprint));
+    PairingUri.Build(PairingUri.LocalAddress(), options.Port, code, fingerprint, remoteAccess.Enabled ? remoteAccess.TailscaleAddress() : null));
 devices.PairingCodeChanged += ShowCode;
 ShowCode(devices.CurrentPairingCode());
 

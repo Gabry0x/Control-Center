@@ -2,6 +2,11 @@
 
 - **Rete**: solo LAN (richieste da IP pubblici rifiutate), TLS con certificato self-signed pinnato, firewall
   Windows solo profilo *Privato*. Modalità remota: `Agent:AllowRemoteNetworks=true`, da usare solo dietro VPN.
+- **Fuori casa (Tailscale)**: interruttore nella tray o nell'app, spento di default, salvato in `remote-access.json`.
+  Acceso, l'agent accetta in più solo 100.64.0.0/10 e fd7a:115c:a1e0::/48 (rete Tailscale dell'utente); regola
+  firewall dedicata sulla porta 5287 limitata a 100.64.0.0/10. Nessuna porta sul router, nessun servizio di terzi
+  nel percorso dei dati (WireGuard punto a punto; i relay DERP vedono solo traffico cifrato). Pairing, token e
+  certificato pinnato invariati: l'app verifica lo stesso certificato su entrambe le strade.
 - **Autenticazione**: codice di pairing monouso a 6 cifre (10 minuti, blocco dopo 5 errori, rate limit 10/min),
   token casuale 256 bit per dispositivo, salvato sul PC solo come hash SHA-256; revoca per dispositivo.
 - **Replay**: tutto il traffico è TLS; i token di conferma sono monouso, scadono in 2 minuti e sono legati a

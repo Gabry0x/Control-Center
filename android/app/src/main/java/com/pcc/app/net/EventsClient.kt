@@ -59,15 +59,22 @@ class EventsClient(private val scope: CoroutineScope) {
     private var socket: WebSocket? = null
     private var loop: Job? = null
 
-    fun connect(pc: PairedPc, token: String, hardwareMs: Int) {
+    /**
+     * [resolve] picks the address before every attempt (home network or Tailscale, see AppContainer), so leaving or
+     * coming home switches route at the next reconnection.
+     */
+    fun connect(pc: PairedPc, token: String, hardwareMs: Int, resolve: (suspend () -> PairedPc)? = null) {
         disconnect()
         loop = scope.launch {
             var backoff = 1000L
             while (true) {
                 _state.value = ConnectionState.CONNECTING
+                val target = resolve?.let { runCatching { it() }.getOrNull() } ?: pc
                 val closed = kotlinx.coroutines.CompletableDeferred<Unit>()
+                retry = closed
+                val gen = ++generation
                 val request = Request.Builder()
-                    .url("wss://${pc.host}:${pc.port}/api/v1/events?hardwareMs=$hardwareMs")
+                    .url("wss://${target.host}:${target.port}/api/v1/events?hardwareMs=$hardwareMs")
                     .header("Authorization", "Bearer $token").build()
                 socket = AgentHttp.client(pc.certificateSha256).newWebSocket(request, object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) { _state.value = ConnectionState.CONNECTED; backoff = 1000L }
@@ -97,18 +104,33 @@ class EventsClient(private val scope: CoroutineScope) {
                         }
                     }
                     override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                        if (gen != generation) { closed.complete(Unit); return } // an old socket dropped by reconnectNow()
                         lastError = t.message
                         _state.value = if (response?.code == 401) ConnectionState.UNAUTHORIZED else ConnectionState.ERROR
                         closed.complete(Unit)
                     }
-                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { _state.value = ConnectionState.DISCONNECTED; closed.complete(Unit) }
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { if (gen == generation) _state.value = ConnectionState.DISCONNECTED; closed.complete(Unit) }
                 })
                 closed.await()
                 if (_state.value == ConnectionState.UNAUTHORIZED) return@launch
+                if (kicked) { kicked = false; backoff = 1000L; continue }
                 delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(30_000)
             }
         }
+    }
+
+    @Volatile private var retry: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    @Volatile private var kicked = false
+    @Volatile private var generation = 0
+
+    /** The phone changed network (Wi-Fi ↔ mobile data): drop the socket and reconnect at once on the best route. */
+    fun reconnectNow() {
+        if (loop == null) return
+        kicked = true
+        generation++
+        socket?.cancel()
+        retry?.complete(Unit)
     }
 
     fun disconnect() {

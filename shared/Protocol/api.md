@@ -3,6 +3,9 @@
 Base URL: `https://<pc-ip>:5287/api/v1`. TLS with the agent's self-signed certificate, pinned by
 SHA-256 fingerprint. JSON, camelCase, enums in camelCase (`safe`, `confirmationRequired`, …).
 LAN only by default: requests from public IP addresses get `403` unless `Agent:AllowRemoteNetworks=true`.
+With "access from outside home" on (`GET/PUT /remote-access`, body `{"enabled": true}`, answer
+`{"enabled", "tailscaleAddress", "tailscaleConnected"}`), Tailscale addresses (100.64.0.0/10, fd7a:115c:a1e0::/48) are
+accepted too. The pairing link may carry `&remote=<tailscale address>`.
 Rate limits per client IP: 300 requests / 10 s; `/pair` 10 / minute (`429` when exceeded).
 
 ## Authentication

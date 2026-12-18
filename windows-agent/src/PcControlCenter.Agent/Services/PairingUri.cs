@@ -4,11 +4,15 @@ using System.Net.Sockets;
 
 namespace PcControlCenter.Agent.Services;
 
-/// <summary>pcc://pair?host=…&amp;port=…&amp;code=…&amp;fp=… — encoded in the tray QR code and accepted by the app.</summary>
+/// <summary>
+/// pcc://pair?host=…&amp;port=…&amp;code=…&amp;fp=…[&amp;remote=…] — encoded in the tray QR code and accepted by the app.
+/// <c>remote</c> is the PC's Tailscale address, used by the phone when the home address cannot be reached.
+/// </summary>
 public static class PairingUri
 {
-    public static string Build(string host, int port, string code, string? fingerprint) =>
-        $"pcc://pair?host={Uri.EscapeDataString(host)}&port={port}&code={code}" + (fingerprint is null ? "" : $"&fp={fingerprint}");
+    public static string Build(string host, int port, string code, string? fingerprint, string? remoteHost = null) =>
+        $"pcc://pair?host={Uri.EscapeDataString(host)}&port={port}&code={code}" + (fingerprint is null ? "" : $"&fp={fingerprint}")
+        + (string.IsNullOrEmpty(remoteHost) ? "" : $"&remote={Uri.EscapeDataString(remoteHost)}");
 
     public static string LocalAddress() =>
         NetworkInterface.GetAllNetworkInterfaces()

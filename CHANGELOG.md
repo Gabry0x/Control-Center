@@ -4,6 +4,34 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-18
+### Added
+- **Accesso da fuori casa**: dal telefono parli con Aurora e vedi lo stato del PC anche quando sei in giro, con il PC
+  acceso a casa che fa da server. Il collegamento passa da Tailscale (rete privata gratuita tra i tuoi dispositivi):
+  nessuna porta aperta sul router, PC invisibile su internet, funziona con 4G/5G e CGNAT, nessuna RAM in più
+  nell'agent. Pairing, token, certificato pinnato e conferme restano gli stessi di casa.
+- Agent: voce **Access from outside home (Tailscale)** nella tray (spenta di default). Quando è accesa l'agent accetta
+  anche gli indirizzi Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48) e nient'altro da internet; mostra l'indirizzo
+  Tailscale del PC e lo aggiunge al QR di pairing. API `GET/PUT /api/v1/remote-access`.
+- Installer: regola firewall *PC Control Center Agent (Tailscale)*, porta 5287 solo da indirizzi Tailscale.
+- App: Impostazioni → **Accesso da fuori casa** con interruttore, stato e link a Tailscale nel Play Store. L'app prova
+  prima la rete di casa e poi Tailscale, si ricollega subito quando cambi rete (Wi‑Fi ↔ dati) e in Home mostra
+  **"Connesso da remoto"**.
+
+### Come configurare Tailscale (una volta sola, circa 5 minuti)
+1. **PC**: installa Tailscale da <https://tailscale.com/download/windows>, accedi (Google, Microsoft, GitHub o Apple)
+   e controlla che sia *Connected*. Consigliato: nel pannello <https://login.tailscale.com/admin/machines>, menu `…`
+   del PC → *Disable key expiry*.
+2. **Agent**: clic destro sull'icona nella tray → *Access from outside home (Tailscale)* (oppure dall'app,
+   Impostazioni → Accesso da fuori casa).
+3. **Telefono/tablet**: installa Tailscale dal Play Store e accedi con lo **stesso account** del PC; accetta la VPN.
+4. Apri PC Control Center **una volta a casa**: salva da solo l'indirizzo Tailscale del PC. In Impostazioni → Accesso
+   da fuori casa deve comparire "Pronto".
+5. Lascia Tailscale attivo sul telefono (facoltativo: *VPN sempre attiva* nelle impostazioni di Android) e imposta la
+   sospensione del PC su *Mai* quando è collegato alla corrente.
+
+Guida completa e problemi comuni: [documentation/FUORI-CASA.md](documentation/FUORI-CASA.md).
+
 ## [2.10.4] - 2026-12-17
 ### Added
 - Attività lunghe in background: "fammi una ricerca approfondita su…" / "preparami un report su…". Aurora risponde
