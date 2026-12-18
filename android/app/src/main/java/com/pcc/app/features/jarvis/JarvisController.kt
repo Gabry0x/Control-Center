@@ -102,7 +102,17 @@ class JarvisController(
     private class VoiceFetch(val at: Long, val ms: Long, val source: String?)
     private val voiceFetches = ArrayDeque<VoiceFetch>()
 
+    /** Called once for every new confirmation the PC asks for (a system notification when the app is in background). */
+    var onConfirmationRequested: (com.pcc.core.jarvis.JarvisConfirmation) -> Unit = {}
+    private val notifiedConfirmations = mutableSetOf<String>()
+
     init {
+        scope.launch {
+            ui.collect { u ->
+                u.confirmations.filter { notifiedConfirmations.add(it.id) }.forEach { runCatching { onConfirmationRequested(it) } }
+                notifiedConfirmations.retainAll(u.confirmations.map { it.id }.toSet())
+            }
+        }
         // Aurora's neural voice: each sentence is read on the PC (edge-tts) and played by the phone.
         voice.cloudFetch = { preset, text ->
             val client = agent() ?: throw java.io.IOException("PC non collegato")
@@ -393,6 +403,15 @@ class JarvisController(
         val names = (o?.get("models") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
         names to (if (names.isEmpty()) (o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "Nessun modello" else null)
     }, { emptyList<String>() to (it.message ?: "PC non raggiungibile") })
+
+    /** The models of the user's ChatGPT account: (names, error). */
+    suspend fun chatGptModels(): Pair<List<String>, String?> = runCatching { client().chatGptModels() as? JsonObject }.fold({ o ->
+        val names = (o?.get("models") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        names to (if (names.isEmpty()) (o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "Nessun modello" else null)
+    }, { emptyList<String>() to (it.message ?: "PC non raggiungibile") })
+    suspend fun chatGptStatus(): Result<JsonObject> = runCatching { client().chatGptStatus() as JsonObject }
+    suspend fun chatGptLogin(): Result<JsonObject> = runCatching { client().chatGptLogin() as JsonObject }
+    suspend fun chatGptLogout(): Result<JsonObject> = runCatching { client().chatGptLogout() as JsonObject }
 
     suspend fun spotifyStatus(): Result<JsonObject> = runCatching { client().spotifyStatus() as JsonObject }
     suspend fun spotifySetClientId(id: String): Result<JsonObject> = runCatching { client().spotifySetClientId(id) as JsonObject }
