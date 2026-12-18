@@ -15,7 +15,7 @@ L'elenco aggiornato è sempre disponibile a runtime da `GET /api/v1/actions/type
 | `com.pcc.system` | `system.shutdown`, `system.restart`, `system.sleep`, `system.logoff` (critiche), `system.lock`, `system.cancel_shutdown` |
 | `com.pcc.hardware` | `hardware.status`, `system.info`, `pc.get_context` |
 | `com.pcc.git` | `git.status`, `git.log`, `git.branches`, `git.diff_stat`, `git.commit`, `git.create_branch`, `git.checkout`, `git.tag_release`, `git.pull`, `git.push` |
-| `com.pcc.smarthome` | `smarthome.devices`, `smarthome.status`, `smarthome.power`, `smarthome.brightness`, `smarthome.color`, `smarthome.color_temp`, `smarthome.remote_send`, `smarthome.remote_learn`, `smarthome.remote_add_code`, `smarthome.remote_delete` |
+| `com.pcc.smarthome` | `smarthome.devices`, `smarthome.status`, `smarthome.power`, `smarthome.brightness`, `smarthome.color`, `smarthome.color_temp`, `smarthome.remote_send`, `smarthome.remote_learn`, `smarthome.remote_add_code`, `smarthome.remote_delete`, `smarthome.smartlife_status`, `smarthome.smartlife_set`, `smarthome.smartlife_scenes`, `smarthome.smartlife_scene` |
 | core (agent) | `action.sequence`, `module.command` |
 | app (client) | `action.sequence`, `action.delay`, `macro.run`, `macro.create`, `dashboard.list`, `dashboard.create_section`, `dashboard.create_button`, `dashboard.create_dashboard`, `dashboard.update_section`, `dashboard.delete_section`, `dashboard.delete_button`, `plugins.list`, `plugins.set_enabled`, `ai.prompt` |
 

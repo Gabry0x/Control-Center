@@ -642,6 +642,11 @@ public sealed class JarvisAssistant
                 var said = outcomes.LastOrDefault()?.Message?.Trim().TrimEnd('.');
                 return (string.IsNullOrEmpty(said) ? Say(Situation.Done) : $"{Say(Situation.Done)}. {said}.", true);
             }
+            case IntentKind.HomeTemperature:
+            {
+                var said = HomeTemperatures(Find("read_smart_life")?.Data);
+                return (said ?? "Non trovo sensori di temperatura nell'account Smart Life.", said is not null);
+            }
             case IntentKind.NowPlaying:
             {
                 var np = Find("spotify_now_playing")?.Data;
@@ -653,6 +658,23 @@ public sealed class JarvisAssistant
             }
             default: return (Say(Situation.Done), true);
         }
+    }
+
+    /// <summary>"Termostato 21,5 °C (impostato 22 °C), Sensore camera 20 °C e umidità 55 %" from read_smart_life.</summary>
+    public static string? HomeTemperatures(JsonNode? data)
+    {
+        var parts = new List<string>();
+        foreach (var d in data as JsonArray ?? new JsonArray())
+        {
+            if (d?["values"] is not JsonObject v) continue;
+            string? Pick(params string[] codes) => codes.Select(c => v[c]?.ToString()).FirstOrDefault(x => !string.IsNullOrEmpty(x));
+            var now = Pick("temp_current", "va_temperature", "TempCurrent", "temp_indoor", "temperature");
+            if (now is null) continue;
+            var set = Pick("temp_set", "TempSet");
+            var hum = Pick("humidity_value", "va_humidity", "humidity_indoor", "humidity");
+            parts.Add($"{d["name"]} {now}" + (set is null ? "" : $" (impostato {set})") + (hum is null ? "" : $" e umidità {hum}"));
+        }
+        return parts.Count == 0 ? null : "In casa: " + string.Join(", ", parts) + ".";
     }
 
     private static string? FirstResult(JsonArray results) => results.Count > 0 ? Describe(results[0]) : null;
@@ -1244,6 +1266,9 @@ public sealed class JarvisAssistant
             guide.AppendLine("- Lavori lunghi: \"ricerca approfondita / fammi un report su…\" = background_task start con l'obiettivo, poi di' che ci lavori e che " +
                              "avviserai; \"a che punto è\" = status; \"fermala\" = stop; \"riprendi\" = resume. Non per domande semplici o cose che sai già.");
         if (Has("list_smart_devices")) guide.AppendLine("- Casa smart: list_smart_devices per i nomi, poi gli strumenti set_* / press_remote_button.");
+        if (Has("read_smart_life"))
+            guide.AppendLine("- Smart Life: read_smart_life per temperature, sensori, termostati, stati di tutto l'account; set_smart_life_value per il resto " +
+                             "(codici dal campo settable, es. temp_set 21); run_smart_life_scene per gli scenari.");
         if (Has(SaveNoteTool))
             guide.AppendLine("- Memoria: save_note per conservare in breve fatti utili e duraturi (persone, date, progetti, decisioni, ciò che ti chiede di ricordare), " +
                              "senza dirlo ogni volta, con l'area giusta; stato provvisoria con giorni per le cose temporanee, definitiva per fatti e decisioni " +
