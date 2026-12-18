@@ -83,7 +83,7 @@ internal fun SetupHeader(title: String, onBack: () -> Unit, step: String? = null
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
         Column {
             step?.let { Text(it.uppercase(), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -109,8 +109,9 @@ internal fun SmartHomeOverview(
             val acc = accounts
             StatusPill("Smart Life" + if (acc?.smartLife?.configured == true) "" else ": no", if (acc?.smartLife?.configured == true) Tokens.ok else Tokens.muted)
             StatusPill("Tapo" + if (acc?.tapo?.configured == true) "" else ": no", if (acc?.tapo?.configured == true) Tokens.ok else Tokens.muted)
-            StatusPill("Broadlink, Magic Home e Surplife: senza account", Tokens.muted)
         }
+        Spacer(Modifier.height(6.dp))
+        Hint("Broadlink, Magic Home e Surplife non hanno bisogno di account.")
         Spacer(Modifier.height(8.dp))
         val count = devices?.size
         Hint(when {
@@ -171,9 +172,12 @@ internal fun DeviceRow(d: SmartDevice, onEdit: () -> Unit, onRemove: () -> Unit,
             Column(Modifier.weight(1f)) {
                 Text(d.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val detail = if (d.kind == SmartHome.REMOTE) "${d.buttons.size} tasti" else SmartHome.kindLabel(d.kind)
-                Text("$detail · ${SmartHome.providerLabel(d.provider)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("$detail · ${SmartHome.providerLabel(d.provider)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                state?.let { (label, bad) ->
+                    StatusPill(label, if (bad) Tokens.warn else if (label == "Spenta") Tokens.muted else Tokens.ok, Modifier.padding(top = 4.dp))
+                }
             }
-            state?.let { (label, bad) -> StatusPill(label, if (bad) Tokens.warn else if (label == "Spenta") Tokens.muted else Tokens.ok) }
             IconButton(onClick = onEdit) { Icon(Icons.Rounded.Edit, "Modifica ${d.name}") }
             IconButton(onClick = onRemove) { Icon(Icons.Rounded.Delete, "Rimuovi ${d.name}") }
         }
@@ -223,7 +227,7 @@ internal fun ChooseSourceStep(accounts: SmartAccounts?, onBack: () -> Unit, onPi
             SmartSetup.Source.TAPO -> accounts?.tapo?.configured == true
             else -> false
         }
-        PccCard(Modifier.clip(RoundedCornerShape(Tokens.radiusL)).clickable { onPick(s) }) {
+        PccCard(Modifier.clickable { onPick(s) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                     Icon(sourceIcon(s), null, tint = MaterialTheme.colorScheme.primary)
