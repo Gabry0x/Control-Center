@@ -33,6 +33,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.launch
 import java.io.File
@@ -120,6 +121,26 @@ class AppContainer(context: Context) {
         j.onConfirmationRequested = { r -> com.pcc.app.features.jarvis.AuroraNotices.confirmation(context, r) }
     }
     val localHandlers = LocalHandlers(workspace, { engine })
+    /** Settings copy on the PC for a new phone or tablet, and its import on a fresh install. */
+    val profiles = com.pcc.app.data.ProfileSync(context.applicationContext, settings, workspace, secrets, { jarvis.voice }, log = { diagnostics.info("profile", it) })
+    private val _profileImported = MutableStateFlow<String?>(null)
+    /** Name of the device whose settings were just copied here (shown once by the root composable), else null. */
+    val profileImported: StateFlow<String?> = _profileImported.asStateFlow()
+    fun profileNoticeShown() { _profileImported.value = null }
+
+    private fun syncProfile() = scope.launch {
+        val agent = client ?: return@launch
+        val pcId = settings.current.activePc?.agentId ?: return@launch
+        runCatching { profiles.onConnected(agent, pcId) }
+            .onSuccess { from -> if (from != null) { engine.policy = settings.current.aiPolicy; _profileImported.value = from } }
+            .onFailure { diagnostics.info("profile", "Settings from another device not read yet: ${it.message}") }
+    }
+
+    /** Pairing link for another phone or tablet, shown as a QR code (Settings → Aggiungi un altro dispositivo). */
+    suspend fun pairInvite(): Result<com.pcc.core.transfer.PairInvite> {
+        val agent = client ?: return Result.failure(IllegalStateException("Nessun PC collegato"))
+        return runCatching { agent.pairInvite() }
+    }
 
     val assistant = AiAssistant(engine, {
         val s = settings.current.ai
@@ -138,8 +159,24 @@ class AppContainer(context: Context) {
                     engine.refreshRemote().onFailure { diagnostics.info("connection", "Cannot load the PC actions: ${it.message}") }
                     client?.let { updater.refresh(it) }
                     learnRemoteAccess()
+                    syncProfile()
                 }
             }
+        }
+        watchProfileChanges()
+    }
+
+    /** A changed Home, button, theme or voice is copied to the PC a few seconds later (only when it really changed). */
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun watchProfileChanges() {
+        scope.launch {
+            kotlinx.coroutines.flow.combine(settings.state, workspace.state, jarvis.voice.cloudPreset, jarvis.voice.speakReplies) { _, _, _, _ -> Unit }
+                .debounce(5_000)
+                .collect {
+                    val agent = client ?: return@collect
+                    val pcId = settings.current.activePc?.agentId ?: return@collect
+                    if (events.state.value == ConnectionState.CONNECTED) profiles.uploadIfChanged(agent, pcId)
+                }
         }
     }
 

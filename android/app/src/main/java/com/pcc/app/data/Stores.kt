@@ -69,6 +69,11 @@ data class AppSettings(
     val weather: com.pcc.core.weather.WeatherNow? = null,
     /** Settings layout version, for one-time migrations in [SettingsStore.load]. Files written before it existed read as 0. */
     val uiVersion: Int = 0,
+    /**
+     * This device is set up and leaves a copy of its settings on the PC for a new device (2.11.1). False only on a
+     * fresh install until its first connection, when it takes the settings left by another device instead.
+     */
+    val profileShared: Boolean = false,
 ) {
     val activePc: PairedPc? get() = pcs.firstOrNull { it.agentId == activePcId } ?: pcs.firstOrNull()
 
@@ -93,7 +98,7 @@ data class AppSettings(
 
     companion object {
         const val DEFAULT_ACCENT = "#8555F2"
-        const val CURRENT_UI_VERSION = 4
+        const val CURRENT_UI_VERSION = 5
         /** Default accents of earlier versions, replaced by the current one. */
         private val OLD_DEFAULT_ACCENTS = setOf("#5B8DEF", "#7C5CFF")
         /** Default layouts of earlier versions: an untouched one is replaced by the current default. */
@@ -116,7 +121,10 @@ data class AppSettings(
         /** One-time upgrade of settings written by older versions: dashboard layout, palette, retired AI models. */
         fun migrate(s: AppSettings): AppSettings {
             if (s.uiVersion >= CURRENT_UI_VERSION) return s
-            if (s.uiVersion == 3) return addMapAndClock(s).copy(uiVersion = CURRENT_UI_VERSION)
+            // 2.11.1: a device already paired before this version is set up: it shares its settings, never replaces them.
+            val shared = s.profileShared || s.pcs.isNotEmpty()
+            if (s.uiVersion == 4) return s.copy(uiVersion = CURRENT_UI_VERSION, profileShared = shared)
+            if (s.uiVersion == 3) return addMapAndClock(s).copy(uiVersion = CURRENT_UI_VERSION, profileShared = shared)
             val widgets = when (s.homeWidgets) {
                 V1_DEFAULT_WIDGETS, V2_DEFAULT_WIDGETS -> DEFAULT_WIDGETS
                 // A customized layout is kept: Sonar replaces the Equalizer APO card, new widgets are appended.
@@ -128,6 +136,7 @@ data class AppSettings(
                 homeWidgets = widgets,
                 ai = ai,
                 uiVersion = CURRENT_UI_VERSION,
+                profileShared = shared,
             )
         }
 

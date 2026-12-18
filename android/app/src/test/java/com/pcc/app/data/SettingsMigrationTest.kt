@@ -78,4 +78,14 @@ class SettingsMigrationTest {
         assertEquals(WidgetSize.LARGE, s.sizeOf("cpu"))
         assertEquals(WidgetSize.SMALL, s.sizeOf("ram"))
     }
+
+    @Test fun `a device already paired before 2_11_1 shares its settings and a fresh install waits to receive them`() {
+        val paired = AppSettings.migrate(decode("""{"uiVersion":4,"theme":"LIGHT","pcs":[{"agentId":"pc1","name":"PC","host":"192.168.1.20"}]}"""))
+        assertTrue(paired.profileShared)
+        assertEquals(ThemeMode.LIGHT, paired.theme)
+        assertEquals(AppSettings.CURRENT_UI_VERSION, paired.uiVersion)
+        val unpaired = AppSettings.migrate(decode("""{"uiVersion":4}"""))
+        assertEquals(false, unpaired.profileShared)
+        assertEquals(false, AppSettings(uiVersion = AppSettings.CURRENT_UI_VERSION).profileShared)
+    }
 }
