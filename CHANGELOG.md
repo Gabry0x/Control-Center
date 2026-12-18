@@ -32,6 +32,27 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 Guida completa e problemi comuni: [documentation/FUORI-CASA.md](documentation/FUORI-CASA.md).
 
+### Changed
+- **Privacy di "Aurora, svegliati"**: mentre aspetta la frase, il telefono usa **solo il riconoscimento vocale sul
+  dispositivo**. Quello che dici prima di "svegliati" resta sul telefono: non va a Google né ad altri server, e come
+  prima non viene salvato (né in Diagnostica, né nella memoria di Aurora, né sul PC). Prima, senza l'italiano offline,
+  l'app passava al riconoscimento online di Google: ora non lo fa più.
+- Se manca l'italiano offline, l'attesa va **in pausa** invece di ascoltare online: la notifica "Aurora ti ascolta"
+  sparisce, la schermata di Aurora lo dice con il tasto **Scarica** (Android 13+, avvia il download di sistema) o le
+  istruzioni, e la Diagnostica scrive "attesa di «svegliati» in pausa". Il microfono e la tastiera funzionano sempre.
+  La richiesta detta **dopo** "svegliati" usa il riconoscimento normale del telefono, come prima.
+
+### Come scaricare l'italiano offline (una volta sola)
+1. Apri Aurora: se vedi "«Aurora, svegliati» è in pausa", tocca **Scarica** e conferma il download proposto da Android.
+2. Se il tasto non basta (o Android è più vecchio del 13): Impostazioni di Android → **Sistema → Lingue →
+   Riconoscimento vocale sul dispositivo** (su alcuni telefoni *Riconoscimento vocale offline*) → aggiungi **Italiano**.
+3. Se non trovi la voce: app **Google** → foto del profilo → **Impostazioni → Voce → Riconoscimento vocale offline →
+   Tutte → Italiano**.
+4. Finito il download, riapri PC Control Center: l'attesa di "Aurora, svegliati" riparte da sola.
+
+Serve Android 12 o successivo con il riconoscimento vocale sul dispositivo; sui telefoni che non lo hanno l'attesa resta
+spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scrivendo.
+
 ## [2.10.4] - 2026-12-17
 ### Added
 - Attività lunghe in background: "fammi una ricerca approfondita su…" / "preparami un report su…". Aurora risponde
