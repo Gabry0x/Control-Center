@@ -116,6 +116,8 @@ class AppContainer(context: Context) {
                 ?.let(com.pcc.core.weather.Weather::auroraPlace)
         }).also { j ->
         j.onWakeWordChanged = { on -> com.pcc.app.features.jarvis.AuroraListenService.sync(context, on) }
+        // "Dati sensibili": ChatGPT is not available and Aurora waits for a yes before using another service.
+        j.onConfirmationRequested = { r -> com.pcc.app.features.jarvis.AuroraNotices.confirmation(context, r) }
     }
     val localHandlers = LocalHandlers(workspace, { engine })
 

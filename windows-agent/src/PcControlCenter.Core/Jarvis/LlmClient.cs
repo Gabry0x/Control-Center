@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -375,8 +376,86 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     private void Served(string endpoint, LlmSettings s, LlmException? primaryFailure)
     {
         LastEndpoint = endpoint;
-        LastFallback = primaryFailure is null ? null
+        var fallback = primaryFailure is null ? null
             : $"{s.Label} {primaryFailure.Brief()} → risposto da {s.Backup!.Label}{(s.Backup.RouterManagesLimits && LastModel is { Length: > 0 } m ? $" ({m})" : "")}";
+        // ChatGPT was skipped or failed first: the log says why, then where the answer came from.
+        LastFallback = SkippedChatGpt.Value is not { } skipped ? fallback
+            : fallback is null ? $"{skipped} → risposto da {s.Label}" : $"{skipped} → {fallback}";
+    }
+
+    // ── ChatGPT first (the user's ChatGPT plan) ─────────────────────────────────────────────────────────────────
+    // When the user has signed in to ChatGPT, every request goes there first. If ChatGPT cannot answer now (plan limit
+    // reached, login expired, too slow, offline) the request continues exactly as before: Gemini, then the FreeLLMAPI
+    // backup (also in parallel when Gemini is slow). ChatGPT pauses itself until its limit resets, so the following
+    // requests do not wait for it.
+
+    /// <summary>ChatGPT through the user's plan, asked before everything else when signed in. Null = not used.</summary>
+    public ChatGptClient? ChatGpt { get; set; }
+
+    /// <summary>
+    /// Why ChatGPT did not answer the current request ("ChatGPT errore 429: …"), for the diagnostics log. A plain field,
+    /// not an AsyncLocal: a value set inside a streaming answer would not survive to its later steps.
+    /// </summary>
+    private readonly StrongBox<string?> SkippedChatGpt = new();
+
+    /// <summary>The kind of the current request, from the scope set by Aurora (quick small talk, deep reasoning).</summary>
+    private static AiTier CurrentTier => Urgent.Value ? AiTier.Quick : EffortOverride.Value is "medium" or "high" ? AiTier.Deep : AiTier.Normal;
+
+    /// <summary>ChatGPT is signed in and switched on but paused (limit, slow): the log says so.</summary>
+    private void NoteChatGptPause()
+    {
+        SkippedChatGpt.Value = ChatGpt is { Enabled: true, Paused: true } gpt ? "ChatGPT in pausa (" + gpt.PauseReason + ")" : null;
+    }
+
+    private void ServedByChatGpt(string? model)
+    {
+        LastEndpoint = "chatgpt";
+        LastFallback = null;
+        LastHedged = false;
+        if (model is not null) LastModel = model;
+    }
+
+    private static string ChatGptBrief(LlmException e) => "ChatGPT " + e.Brief();
+
+    /// <summary>
+    /// Asks the user (on the phone) whether a request with sensitive data may go to Gemini/FreeLLMAPI because ChatGPT
+    /// cannot answer: the text explains why. True = go on. Null = no check (ChatGPT not in use).
+    /// </summary>
+    public Func<string, CancellationToken, Task<bool>>? ApproveSensitiveFallback { get; set; }
+
+    /// <summary>How strict the check is (<see cref="SensitiveData.Strict"/>, Broad, Off) and whether a yes counts for the whole conversation.</summary>
+    public Func<(string Level, bool RememberForConversation)> SensitiveOptions { get; set; } = () => (SensitiveData.Strict, true);
+
+    /// <summary>Requests the user already let through (same sensitive message): not asked again at every tool step.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _sensitiveApproved = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// ChatGPT (training switched off by the user) could not answer and the request contains sensitive data: before it
+    /// goes to Gemini's free tier or FreeLLMAPI's providers, which may use it for training, the user decides.
+    /// </summary>
+    private async Task GuardSensitiveAsync(IReadOnlyList<JsonObject> messages, CancellationToken ct)
+    {
+        if (ApproveSensitiveFallback is not { } approve || ChatGpt is not { Enabled: true }) return;
+        var (level, rememberConversation) = SensitiveOptions();
+        if (SensitiveData.InUserMessages(messages, level) is not { } found) return;
+        // A yes counts for this conversation (identified by its first user message) or, if not, for this message only
+        // (the tool steps of the same request are not asked again).
+        var scope = rememberConversation
+            ? "conv:" + (messages.FirstOrDefault(m => m["role"]?.ToString() == "user")?["content"]?.ToString() ?? found.Text)
+            : "msg:" + found.Text;
+        var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(scope)));
+        var now = DateTimeOffset.UtcNow;
+        if (_sensitiveApproved.TryGetValue(key, out var until) && until > now) return;
+        foreach (var old in _sensitiveApproved.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList()) _sensitiveApproved.TryRemove(old, out _);
+        var s = settings();
+        var targets = s.Backup is { } b ? $"{s.Label} o {b.Label}" : s.Label;
+        var why = SkippedChatGpt.Value is { } skipped ? skipped.Replace("ChatGPT ", "", StringComparison.Ordinal) : "non disponibile";
+        var question = $"ChatGPT non può rispondere ora ({why}). La richiesta contiene {found.What}: la mando a {targets}? " +
+                       "Questi servizi gratuiti potrebbero usare i dati per addestrare l'AI.";
+        if (!await approve(question, ct))
+            throw new LlmException("Sensitive request not sent: ChatGPT unavailable and the user did not approve the fallback",
+                userMessage: $"mi sono fermata: la richiesta contiene {found.What} e ChatGPT non è disponibile, quindi non l'ho mandata ad altri servizi. Riprova quando ChatGPT torna disponibile");
+        _sensitiveApproved[key] = now + (rememberConversation ? TimeSpan.FromHours(6) : TimeSpan.FromMinutes(15));
     }
 
     /// <summary>The primary endpoint failed and a backup is configured: switch to it.</summary>
@@ -390,6 +469,29 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
 
     public async Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
     {
+        NoteChatGptPause();
+        if (ChatGpt is { Ready: true } gpt)
+        {
+            try
+            {
+                var content = new StringBuilder();
+                IReadOnlyList<LlmToolCall> calls = Array.Empty<LlmToolCall>();
+                string? model = null;
+                await foreach (var chunk in gpt.StreamAsync(messages, tools, CurrentTier, ct))
+                {
+                    content.Append(chunk.ContentDelta);
+                    if (chunk.ToolCalls is { Count: > 0 } tc) calls = tc;
+                    model = chunk.Model;
+                }
+                var text = content.Length > 0 ? content.ToString() : null;
+                var message = new JsonObject { ["role"] = "assistant", ["content"] = text };
+                if (calls.Count > 0) message["tool_calls"] = SerializeCalls(calls);
+                ServedByChatGpt(model);
+                return new LlmReply(text, calls, message, model ?? "chatgpt", "chatgpt");
+            }
+            catch (LlmException e) { SkippedChatGpt.Value = ChatGptBrief(e); }
+        }
+        await GuardSensitiveAsync(messages, ct);
         var s = settings();
         try
         {
@@ -657,8 +759,31 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     /// </summary>
     public async IAsyncEnumerable<LlmStreamChunk> CompleteStreamAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
-        var s = settings();
         LastHedged = false;
+        NoteChatGptPause();
+        if (ChatGpt is { Ready: true } gpt)
+        {
+            var gptClock = Stopwatch.StartNew();
+            var gptEmitted = false;
+            string? gptModel = null;
+            await using (var answer = gpt.StreamAsync(messages, tools, CurrentTier, ct).GetAsyncEnumerator(ct))
+            {
+                while (true)
+                {
+                    bool hasNext;
+                    // Before the first word Gemini can still take over; after it, the answer is ChatGPT's.
+                    try { hasNext = await answer.MoveNextAsync(); }
+                    catch (LlmException e) when (!gptEmitted) { SkippedChatGpt.Value = ChatGptBrief(e); break; }
+                    if (!gptEmitted) LastFirstChunkMs = gptClock.Elapsed.TotalMilliseconds;
+                    if (!hasNext) { ServedByChatGpt(gptModel); yield break; }
+                    gptEmitted = true;
+                    gptModel = answer.Current.Model ?? gptModel;
+                    yield return answer.Current;
+                }
+            }
+        }
+        await GuardSensitiveAsync(messages, ct);
+        var s = settings();
         if (HedgeDelay(s, out var kind) is { } hedge)
         {
             await foreach (var chunk in HedgedStreamAsync(s, hedge, kind, messages, tools, ct)) yield return chunk;
