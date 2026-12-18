@@ -28,18 +28,20 @@ fun JarvisConfirmDialog() {
     val scope = rememberCoroutineScope()
     val request = ui.confirmations.firstOrNull() ?: return
     val critical = request.risk == "critical"
+    // Asked by the PC when ChatGPT is not available and the request contains sensitive data.
+    val sensitive = request.title == "Dati sensibili"
     fun answer(approve: Boolean) = scope.launch {
         c.jarvis.confirm(request.id, approve).onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Risposta non inviata")) }
     }
     AlertDialog(
         onDismissRequest = {},
         icon = { Icon(Icons.Rounded.Warning, null, tint = if (critical) Tokens.danger else Tokens.warn) },
-        title = { Text("Aurora chiede conferma") },
+        title = { Text(if (sensitive) "Dati sensibili" else "Aurora chiede conferma") },
         text = {
-            Text("Vuole eseguire: ${request.title.replace('_', ' ')}\n\n${request.message}",
+            Text(if (sensitive) request.message else "Vuole eseguire: ${request.title.replace('_', ' ')}\n\n${request.message}",
                 style = MaterialTheme.typography.bodyMedium)
         },
-        confirmButton = { TextButton(onClick = { answer(true) }) { Text("Approva", color = if (critical) Tokens.danger else MaterialTheme.colorScheme.primary) } },
-        dismissButton = { TextButton(onClick = { answer(false) }) { Text("Rifiuta") } },
+        confirmButton = { TextButton(onClick = { answer(true) }) { Text(if (sensitive) "Manda comunque" else "Approva", color = if (critical) Tokens.danger else MaterialTheme.colorScheme.primary) } },
+        dismissButton = { TextButton(onClick = { answer(false) }) { Text(if (sensitive) "Fermati" else "Rifiuta") } },
     )
 }

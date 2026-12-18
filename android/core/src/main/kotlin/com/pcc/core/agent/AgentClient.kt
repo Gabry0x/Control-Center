@@ -225,6 +225,15 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun jarvisTts(text: String, voice: String, rate: String, pitch: String): JsonElement =
         jarvis("POST", "/tts", buildJsonObject { put("text", text); put("voice", voice); put("rate", rate); put("pitch", pitch) }, timeoutMs = 25_000)
     suspend fun jarvisModels(backup: Boolean = false): JsonElement = jarvis("GET", if (backup) "/models?endpoint=backup" else "/models", timeoutMs = 20_000)
+    /** Models of the user's ChatGPT account (they follow the plan: Go, Free…). */
+    suspend fun chatGptModels(): JsonElement = jarvis("GET", "/models?endpoint=chatgpt", timeoutMs = 20_000)
+
+    // ---- ChatGPT (the user's plan) as Aurora's first model ----------------------------------
+    /** Signed in, e-mail, plan, pause (limit reached) — never a token. */
+    suspend fun chatGptStatus(): JsonElement = jarvis("GET", "/chatgpt")
+    /** Opens OpenAI's login page in the PC's browser: the password is typed only there. */
+    suspend fun chatGptLogin(): JsonElement = jarvis("POST", "/chatgpt/login")
+    suspend fun chatGptLogout(): JsonElement = jarvis("POST", "/chatgpt/logout")
 
     // ---- Spotify account for Aurora (Web API, the user's own developer app) ----------------
     suspend fun spotifyStatus(): JsonElement = call("GET", "/spotify/status", JsonElement.serializer())
