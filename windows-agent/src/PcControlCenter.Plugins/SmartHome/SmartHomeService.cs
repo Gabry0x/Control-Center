@@ -451,6 +451,9 @@ public sealed class SmartHomeService
         var tuyaLan = lan.Where(d => d.Provider == Providers.Tuya && d.TuyaId is not null).GroupBy(d => d.TuyaId!).ToDictionary(g => g.Key, g => g.First());
         foreach (var c in tuyaCloud ?? Array.Empty<TuyaCloud.CloudDevice>())
         {
+            // Thermostats are read and set through the account (smarthome.smartlife_*): as local "plugs" they would
+            // be switched off by "spegni tutto".
+            if (SmartLifeThings.IsThermostat(c.Category)) continue;
             _vault.Set(SecretKeys.TuyaLocalKey(c.Id), c.LocalKey);
             tuyaLan.TryGetValue(c.Id, out var seen);
             if (_store.All.FirstOrDefault(d => d.TuyaId == c.Id) is { } existing)
@@ -520,4 +523,102 @@ public sealed class SmartHomeService
             ["devices"] = _store.All.Count,
         };
     }
+
+    // ---- Smart Life account: live values, any setting and scenes of every device (also those not on the LAN)
+
+    public bool SmartLifeLinked => SmartLifeCloud.DeserializeTokens(_vault.Get(SecretKeys.SmartLifeTokens)) is not null;
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, JsonObject> _specs = new();
+
+    private async Task<T> WithSmartLifeAsync<T>(Func<SmartLifeCloud, Task<T>> f, CancellationToken ct)
+    {
+        var tokens = SmartLifeCloud.DeserializeTokens(_vault.Get(SecretKeys.SmartLifeTokens))
+                     ?? throw new SmartHomeException("Account Smart Life non collegato: collegalo in Casa smart (QR dall'app Smart Life)");
+        using var http = _cloudHttp();
+        var cloud = new SmartLifeCloud(http).WithTokens(tokens);
+        try
+        {
+            if (await cloud.RefreshIfNeededAsync(ct).ConfigureAwait(false)) _vault.Set(SecretKeys.SmartLifeTokens, SmartLifeCloud.SerializeTokens(cloud.Current!));
+            return await f(cloud).ConfigureAwait(false);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested) { throw new SmartHomeException("Il cloud Smart Life non risponde"); }
+        catch (HttpRequestException ex) { throw new SmartHomeException($"Smart Life non raggiungibile: {ex.Message}"); }
+    }
+
+    /// <summary>Spec of a device, kept for the agent's lifetime (it never changes); empty when the cloud doesn't give one.</summary>
+    private async Task<JsonObject> SpecAsync(SmartLifeCloud cloud, string id, CancellationToken ct)
+    {
+        if (_specs.TryGetValue(id, out var cached)) return cached;
+        try { return _specs[id] = await cloud.SpecAsync(id, ct).ConfigureAwait(false); }
+        catch (SmartHomeException) { return new JsonObject(); }
+    }
+
+    private static SmartLifeCloud.Thing PickThing(IReadOnlyList<SmartLifeCloud.Thing> things, string query)
+    {
+        var q = query.Trim();
+        var exact = things.Where(t => t.Name.Equals(q, StringComparison.OrdinalIgnoreCase) || t.Id == q).ToList();
+        var list = exact.Count > 0 ? exact : things.Where(t => t.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        return list.Count switch
+        {
+            1 => list[0],
+            0 => throw new SmartHomeException($"Nessun dispositivo Smart Life '{query}'. Dispositivi: {string.Join(", ", things.Select(t => t.Name))}"),
+            _ => throw new SmartHomeException($"'{query}' corrisponde a più dispositivi Smart Life: {string.Join(", ", list.Select(t => t.Name))}"),
+        };
+    }
+
+    /// <summary>
+    /// Every Smart Life device (or the ones whose name contains <paramref name="filter"/>) with its values made readable:
+    /// temperatures in °C, on/off, modes. With one device, also what can be set on it.
+    /// </summary>
+    public Task<JsonArray> SmartLifeOverviewAsync(string? filter, CancellationToken ct) => WithSmartLifeAsync(async cloud =>
+    {
+        var things = await cloud.ThingsAsync(ct).ConfigureAwait(false);
+        IReadOnlyList<SmartLifeCloud.Thing> chosen = string.IsNullOrWhiteSpace(filter) || SmartLifeThings.AllWords.Contains(filter.Trim(), StringComparer.OrdinalIgnoreCase)
+            ? things
+            : things.Where(t => t.Name.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase)).ToList() is { Count: > 0 } f ? f : new[] { PickThing(things, filter) };
+        var specs = await Task.WhenAll(chosen.Select(t => SpecAsync(cloud, t.Id, ct))).ConfigureAwait(false);
+        var arr = new JsonArray();
+        for (var i = 0; i < chosen.Count; i++)
+            arr.Add(SmartLifeThings.Describe(chosen[i], specs[i], withControls: chosen.Count == 1));
+        return arr;
+    }, ct);
+
+    /// <summary>Sets one value of a Smart Life device by code, in readable units (21.5 for 21.5 °C, "manual", true).</summary>
+    public Task<string> SmartLifeSetAsync(string device, string code, JsonNode? value, CancellationToken ct) => WithSmartLifeAsync(async cloud =>
+    {
+        var thing = PickThing(await cloud.ThingsAsync(ct).ConfigureAwait(false), device);
+        if (!thing.Online) throw new SmartHomeException($"{thing.Name} è offline in Smart Life");
+        var spec = await SpecAsync(cloud, thing.Id, ct).ConfigureAwait(false);
+        var (realCode, raw, said) = SmartLifeThings.Command(thing, spec, code, value);
+        await cloud.SendCommandsAsync(thing.Id, new JsonArray(new JsonObject { ["code"] = realCode, ["value"] = raw }), ct).ConfigureAwait(false);
+        return $"{thing.Name}: {said}";
+    }, ct);
+
+    /// <summary>On/off through the account: for devices not on the LAN, or when the local connection fails.</summary>
+    public Task<string> SmartLifePowerAsync(string? tuyaId, string name, bool on, CancellationToken ct) => WithSmartLifeAsync(async cloud =>
+    {
+        var things = await cloud.ThingsAsync(ct).ConfigureAwait(false);
+        var thing = things.FirstOrDefault(t => tuyaId is not null && t.Id == tuyaId) ?? PickThing(things, name);
+        if (!thing.Online) throw new SmartHomeException($"{thing.Name} è offline in Smart Life");
+        var spec = await SpecAsync(cloud, thing.Id, ct).ConfigureAwait(false);
+        var code = SmartLifeThings.PowerCode(thing, spec) ?? throw new SmartHomeException($"{thing.Name} non si accende e spegne");
+        await cloud.SendCommandsAsync(thing.Id, new JsonArray(new JsonObject { ["code"] = code, ["value"] = on }), ct).ConfigureAwait(false);
+        return thing.Name;
+    }, ct);
+
+    public Task<IReadOnlyList<SmartLifeCloud.Scene>> SmartLifeScenesAsync(CancellationToken ct) => WithSmartLifeAsync(cloud => cloud.ScenesAsync(ct), ct);
+
+    public Task<string> RunSmartLifeSceneAsync(string name, CancellationToken ct) => WithSmartLifeAsync(async cloud =>
+    {
+        var scenes = await cloud.ScenesAsync(ct).ConfigureAwait(false);
+        var q = name.Trim();
+        var matches = scenes.Where(x => x.Name.Equals(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (matches.Count == 0) matches = scenes.Where(x => x.Name.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (matches.Count != 1)
+            throw new SmartHomeException(matches.Count == 0
+                ? $"Nessuno scenario '{name}'. Scenari: {(scenes.Count == 0 ? "nessuno" : string.Join(", ", scenes.Select(x => x.Name)))}"
+                : $"'{name}' corrisponde a più scenari: {string.Join(", ", matches.Select(x => x.Name))}");
+        await cloud.TriggerSceneAsync(matches[0], ct).ConfigureAwait(false);
+        return matches[0].Name;
+    }, ct);
 }

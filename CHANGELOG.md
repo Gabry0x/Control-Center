@@ -17,6 +17,15 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 - App: Impostazioni → **Accesso da fuori casa** con interruttore, stato e link a Tailscale nel Play Store. L'app prova
   prima la rete di casa e poi Tailscale, si ricollega subito quando cambi rete (Wi‑Fi ↔ dati) e in Home mostra
   **"Connesso da remoto"**.
+- **Aurora e l'account Smart Life**: Aurora legge temperature, sensori, termostati e lo stato di tutti i dispositivi
+  dell'account, anche quelli che non sono in rete locale ("che temperatura c'è in casa?" risponde subito, senza AI).
+  Può impostare qualsiasi valore (es. termostato a 21,5 °C, modalità, interruttori) controllando unità e limiti del
+  dispositivo, e avviare gli scenari "Tocca per eseguire". Nuove azioni `smarthome.smartlife_status`,
+  `smarthome.smartlife_set`, `smarthome.smartlife_scenes`, `smarthome.smartlife_scene` (strumenti `read_smart_life`,
+  `set_smart_life_value`, `list_smart_life_scenes`, `run_smart_life_scene`).
+- Casa smart: accendi/spegni passa dall'account Smart Life quando un dispositivo Tuya non risponde in rete locale o non
+  è tra quelli salvati. I termostati non vengono più aggiunti come prese locali, così "spegni tutto" non spegne il
+  riscaldamento.
 
 ### Come configurare Tailscale (una volta sola, circa 5 minuti)
 1. **PC**: installa Tailscale da <https://tailscale.com/download/windows>, accedi (Google, Microsoft, GitHub o Apple)
