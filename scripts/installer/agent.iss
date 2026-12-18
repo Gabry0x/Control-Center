@@ -19,6 +19,10 @@ MinVersion=10.0.17763
 Compression=lzma2
 SolidCompression=yes
 UninstallDisplayIcon={app}\PcControlCenter.Agent.exe
+; App icon "Nucleo Aurora" (built by scripts/icon/make_icons.py). Paths are relative to this script.
+SetupIconFile=..\..\windows-agent\src\PcControlCenter.Agent\Desktop\app.ico
+WizardImageFile=wizard-image.bmp,wizard-image-2x.bmp
+WizardSmallImageFile=wizard-small.bmp,wizard-small-2x.bmp
 ; The agent is closed by PrepareToInstall below, so no "close applications" page (it would stop a silent update).
 CloseApplications=no
 
