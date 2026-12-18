@@ -100,6 +100,11 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
     var deepEffort by remember { mutableStateOf("medium") }
     var parallelBackup by remember { mutableStateOf(true) }
     var notesInUse by remember { mutableStateOf("") }
+    var chatGptFirst by remember { mutableStateOf(true) }
+    var chatGptModel by remember { mutableStateOf("") }
+    var sensitiveGuard by remember { mutableStateOf(true) }
+    var sensitiveLevel by remember { mutableStateOf("strict") }
+    var sensitiveRemember by remember { mutableStateOf(true) }
 
     fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
     fun JsonObject.b(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull
@@ -123,6 +128,8 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             quickChat = o.b("quickChat") != false; deepEffort = o.s("deepEffort") ?: "medium"; deepModel = o.s("deepModel").orEmpty()
             // The Gemini default saved by 2.9.2 means "automatic".
             quickModel = o.s("quickModel").orEmpty().let { if (it == "gemini-flash-lite-latest") "" else it }
+            chatGptFirst = o.b("chatGptFirst") != false; chatGptModel = o.s("chatGptModel").orEmpty()
+            sensitiveGuard = o.b("sensitiveGuard") != false; sensitiveLevel = o.s("sensitiveLevel") ?: "strict"; sensitiveRemember = o.b("sensitiveRemember") != false
         }.onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Impostazioni non disponibili")); onDismiss() }
     }
 
@@ -139,7 +146,11 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
             VoiceSection(c.jarvis.voice)
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
-            Text("Motore AI", style = MaterialTheme.typography.titleMedium)
+            ChatGptSection(chatGptFirst, { chatGptFirst = it }, chatGptModel, { chatGptModel = it },
+                sensitiveGuard, { sensitiveGuard = it }, sensitiveLevel, { sensitiveLevel = it }, sensitiveRemember, { sensitiveRemember = it })
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
+            Text(if (chatGptFirst) "Motore AI dopo ChatGPT" else "Motore AI", style = MaterialTheme.typography.titleMedium)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(provider == "gemini", { provider = "gemini"; if (model.isBlank() || !model.startsWith("gemini")) model = "gemini-flash-latest" }, { Text("Google Gemini") })
                 FilterChip(provider == "freellmapi", {
@@ -275,6 +286,8 @@ internal fun JarvisSettingsSheet(onDismiss: () -> Unit) {
                         if (freeKey.isNotBlank()) put("freeLlmApiKey", freeKey.trim())
                         put("notesFolder", notesFolder.trim())
                         put("quickChat", quickChat); put("quickModel", quickModel.trim()); put("deepModel", deepModel.trim()); put("deepEffort", deepEffort)
+                        put("chatGptFirst", chatGptFirst); put("chatGptModel", chatGptModel.trim())
+                        put("sensitiveGuard", sensitiveGuard); put("sensitiveLevel", sensitiveLevel); put("sensitiveRemember", sensitiveRemember)
                     }
                     c.jarvis.updateSettings(changes)
                         .onSuccess { apiKey = ""; openAiKey = ""; freeKey = ""; hasFreeKey = it.b("hasFreeLlmApiKey") == true; hasKey = it.b("hasApiKey") == true; hasOpenAiKey = it.b("hasOpenAiKey") == true; snackbar.showSnackbar("✓ Impostazioni di Aurora salvate"); onDismiss() }
@@ -301,6 +314,89 @@ private fun FreeLlmApiHelp(onOpen: () -> Unit) {
         "L'app desktop risponde su 127.0.0.1:31415 (con Docker invece sulla porta 3001).",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     TextButton(onClick = onOpen) { Text("Apri FreeLLMAPI su GitHub") }
+}
+
+/**
+ * ChatGPT as Aurora's first model, with the user's own plan (Free, Go, Plus…): the login opens in the PC's browser and
+ * the tokens stay on the PC. When the plan's limit is reached Aurora goes on with Gemini, then FreeLLMAPI; requests with
+ * sensitive data wait for the user's ok before leaving ChatGPT.
+ */
+@Composable
+private fun ChatGptSection(
+    first: Boolean, onFirst: (Boolean) -> Unit, model: String, onModel: (String) -> Unit,
+    guard: Boolean, onGuard: (Boolean) -> Unit, level: String, onLevel: (String) -> Unit, rememberChoice: Boolean, onRemember: (Boolean) -> Unit,
+) {
+    val c = LocalContainer.current
+    val snackbar = LocalSnackbar.current
+    val uri = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<JsonObject?>(null) }
+    var watching by remember { mutableStateOf(false) }
+    fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
+    fun JsonObject.b(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull == true
+    val connected = status?.b("connected") == true
+    val login = status?.s("login")
+
+    LaunchedEffect(Unit) { c.jarvis.chatGptStatus().onSuccess { status = it } }
+    // While the login page is open on the PC, follow it until OpenAI answers.
+    LaunchedEffect(watching) {
+        if (!watching) return@LaunchedEffect
+        var last: JsonObject? = null
+        while (true) {
+            kotlinx.coroutines.delay(2000)
+            last = c.jarvis.chatGptStatus().getOrNull() ?: break
+            status = last
+            if (last.s("login") != "waiting") break
+        }
+        when (last?.s("login")) {
+            "connected" -> snackbar.showSnackbar("✓ ChatGPT collegato ad Aurora" + (last?.s("planName")?.let { " (piano $it)" } ?: ""))
+            "error" -> snackbar.showSnackbar("✗ ChatGPT: " + (last?.s("error") ?: "accesso non riuscito"))
+        }
+        watching = false
+    }
+
+    Text("ChatGPT (il tuo abbonamento)", style = MaterialTheme.typography.titleMedium)
+    Text(when {
+        connected -> "Collegato" + (status?.s("email")?.let { " come $it" } ?: "") + (status?.s("planName")?.let { ", piano $it" } ?: "") +
+            ". Aurora chiede prima a ChatGPT; quando il limite del piano finisce passa da sola a Gemini e poi a FreeLLMAPI, e torna a ChatGPT appena il limite si azzera. " +
+            "Se l'abbonamento scade l'account torna Free e Aurora continua con i limiti del piano Free."
+        login == "waiting" -> "Accedi a ChatGPT nella pagina che si è aperta nel browser del PC…"
+        else -> "Accedi con il tuo account ChatGPT (anche Free o Go): la pagina di accesso si apre nel browser del PC, la password la scrivi solo lì. " +
+            "Usa lo stesso accesso di Codex: non è un'integrazione ufficiale e OpenAI potrebbe bloccarla."
+    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (status?.b("paused") == true) Text("In pausa: " + (status?.s("pauseReason") ?: ""), style = MaterialTheme.typography.bodySmall, color = Tokens.warn)
+    if (login == "error") Text("Ultimo tentativo: " + (status?.s("error") ?: "errore"), style = MaterialTheme.typography.bodySmall, color = Tokens.danger)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (connected) OutlinedButton(onClick = {
+            scope.launch { c.jarvis.chatGptLogout().onSuccess { status = it; snackbar.showSnackbar("ChatGPT scollegato") } }
+        }) { Text("Esci da ChatGPT", color = Tokens.danger) }
+        OutlinedButton(enabled = login != "waiting", onClick = {
+            scope.launch {
+                c.jarvis.chatGptLogin()
+                    .onSuccess { status = it; watching = true; snackbar.showSnackbar("Pagina di accesso a ChatGPT aperta sul PC") }
+                    .onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Accesso non riuscito")) }
+            }
+        }) { Text(if (connected) "Accedi di nuovo" else "Accedi a ChatGPT") }
+    }
+    if (connected) {
+        Toggle("Usa ChatGPT per primo", "Spento: Aurora usa solo Gemini e la riserva, come prima", first, onFirst)
+        ModelField(model, onModel, "Modello ChatGPT (vuoto = il primo del tuo piano)", load = { c.jarvis.chatGptModels() }, extra = listOf("" to "Automatico (segue il piano)"))
+        Text("Dati sensibili", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
+        Toggle("Chiedimi prima di mandarli ad altri servizi",
+            "Se ChatGPT non è disponibile e la richiesta contiene dati sensibili, Aurora non passa da sola a Gemini o FreeLLMAPI (che possono usarli per addestrare l'AI): ti chiede conferma sul telefono.",
+            guard, onGuard)
+        if (guard) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(level == "strict", { onLevel("strict") }, { Text("Solo dati precisi") })
+                FilterChip(level == "broad", { onLevel("broad") }, { Text("Anche menzioni") })
+            }
+            Text(if (level == "strict") "IBAN, carte, codice fiscale, password o PIN scritti con il loro valore, chiavi API, numeri di documenti, referti e diagnosi. Pochi falsi allarmi."
+                else "Anche parole di salute (farmaci, sintomi…) e menzioni di PIN o CVV senza il valore. Più avvisi.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Toggle("Ricorda il sì per tutta la conversazione", "Spento: Aurora chiede di nuovo per ogni messaggio con dati sensibili", rememberChoice, onRemember)
+        }
+        TextButton(onClick = { uri.openUri("https://chatgpt.com/#settings/DataControls") }) { Text("Disattiva l'addestramento in ChatGPT (Controlli dati)") }
+    }
 }
 
 /**

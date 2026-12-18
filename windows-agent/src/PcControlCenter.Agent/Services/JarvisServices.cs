@@ -73,6 +73,22 @@ public sealed class JarvisOptions
     public bool ParallelBackup { get; set; } = true;
     /// <summary>Seconds of silence from Gemini before the backup is asked in parallel (normal requests).</summary>
     public int ParallelBackupSeconds { get; set; } = 6;
+    /// <summary>
+    /// ChatGPT (the user's own plan, signed in from the app) answers first; Gemini and the backup only when it cannot
+    /// (limit reached, slow, offline). No effect until the user signs in.
+    /// </summary>
+    public bool ChatGptFirst { get; set; } = true;
+    /// <summary>ChatGPT model, "" = the first one the account offers (follows the plan: Go, Free…).</summary>
+    public string ChatGptModel { get; set; } = "";
+    /// <summary>
+    /// When ChatGPT cannot answer a request that contains sensitive data, ask on the phone before sending it to Gemini or
+    /// FreeLLMAPI (free services that may train on it). Off = the cascade goes on by itself.
+    /// </summary>
+    public bool SensitiveGuard { get; set; } = true;
+    /// <summary>"strict" (only data with a precise shape: IBAN, card, codice fiscale, password with its value, keys, documents, medical reports) or "broad".</summary>
+    public string SensitiveLevel { get; set; } = SensitiveData.Strict;
+    /// <summary>After a yes, do not ask again for the rest of the conversation.</summary>
+    public bool SensitiveRemember { get; set; } = true;
 }
 
 /// <summary>jarvis.json + jarvis-key.bin (DPAPI, current user). The key never leaves the PC: the phone can only set it.</summary>
@@ -241,6 +257,13 @@ public sealed class JarvisSettingsStore(string dataDirectory)
         };
     }
 
+    /// <summary>What the ChatGPT client needs from the settings (read at every request).</summary>
+    public ChatGptOptions ChatGpt()
+    {
+        var o = Options;
+        return new ChatGptOptions(o.ChatGptFirst, o.ChatGptModel.Trim(), string.IsNullOrWhiteSpace(o.DeepEffort) ? "medium" : o.DeepEffort.Trim());
+    }
+
     public JsonObject ToJson()
     {
         var o = Options;
@@ -254,6 +277,7 @@ public sealed class JarvisSettingsStore(string dataDirectory)
             ["backupProvider"] = o.BackupProvider, ["freeLlmApiUrl"] = o.FreeLlmApiUrl, ["freeLlmApiModel"] = o.FreeLlmApiModel, ["hasFreeLlmApiKey"] = HasFreeLlmApiKey,
             ["notesFolder"] = o.NotesFolder, ["notesFolderInUse"] = NotesFolder, ["learnFromChats"] = o.LearnFromChats, ["quickChat"] = o.QuickChat, ["quickModel"] = o.QuickModel, ["deepModel"] = o.DeepModel, ["deepEffort"] = o.DeepEffort,
             ["parallelBackup"] = o.ParallelBackup, ["parallelBackupSeconds"] = o.ParallelBackupSeconds,
+            ["chatGptFirst"] = o.ChatGptFirst, ["chatGptModel"] = o.ChatGptModel, ["sensitiveGuard"] = o.SensitiveGuard, ["sensitiveLevel"] = o.SensitiveLevel, ["sensitiveRemember"] = o.SensitiveRemember,
         };
     }
 }

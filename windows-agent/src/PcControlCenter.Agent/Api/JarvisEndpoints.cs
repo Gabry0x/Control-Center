@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using PcControlCenter.Agent.Services;
 using PcControlCenter.Core.Actions;
 using PcControlCenter.Core.Jarvis;
+using PcControlCenter.Plugins.ChatGpt;
 
 namespace PcControlCenter.Agent.Api;
 
@@ -17,7 +18,7 @@ public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, strin
     bool? OpenAiBackup = null, string? OpenAiModel = null, string? OpenAiKey = null, bool ClearOpenAiKey = false,
     string? BackupProvider = null, string? FreeLlmApiUrl = null, string? FreeLlmApiModel = null, string? FreeLlmApiKey = null, bool ClearFreeLlmApiKey = false,
     string? NotesFolder = null, bool? LearnFromChats = null, bool? QuickChat = null, string? QuickModel = null, string? DeepModel = null, string? DeepEffort = null,
-    bool? ParallelBackup = null, int? ParallelBackupSeconds = null);
+    bool? ParallelBackup = null, int? ParallelBackupSeconds = null, bool? ChatGptFirst = null, string? ChatGptModel = null, bool? SensitiveGuard = null, string? SensitiveLevel = null, bool? SensitiveRemember = null);
 
 /// <summary>
 /// /api/v1/jarvis — the phone talks to JARVIS (text; speech is recognized and spoken on the phone, so the agent loads
@@ -48,15 +49,35 @@ public static class JarvisEndpoints
         }
     }
 
+    private static JsonObject ChatGptStatus(ChatGptAccount account, ChatGptClient chatGpt)
+    {
+        var status = account.Status();
+        status["enabled"] = chatGpt.Enabled;
+        status["paused"] = chatGpt.Paused;
+        status["pausedUntil"] = chatGpt.Paused ? chatGpt.PausedUntil?.ToString("O") : null;
+        status["pauseReason"] = chatGpt.Paused ? chatGpt.PauseReason : null;
+        return status;
+    }
+
+    private static async Task<object> ChatGptModels(ChatGptClient chatGpt, CancellationToken ct)
+    {
+        try
+        {
+            var models = await chatGpt.ModelsAsync(ct, refresh: true);
+            return new { ok = true, models = models.Select(m => m.Slug).ToList() };
+        }
+        catch (LlmException e) { return new { ok = false, error = e.UserMessage ?? e.Brief(), models = new List<string>() }; }
+    }
+
     public static void Map(RouteGroupBuilder secured)
     {
         var j = secured.MapGroup("/jarvis");
 
-        j.MapGet("/state", (JarvisAssistant jarvis, JarvisConfirmations confirm, JarvisSettingsStore settings, JarvisMemory memory) => Results.Ok(new JsonObject
+        j.MapGet("/state", (JarvisAssistant jarvis, JarvisConfirmations confirm, JarvisSettingsStore settings, JarvisMemory memory, ChatGptClient chatGpt) => Results.Ok(new JsonObject
         {
             ["state"] = jarvis.State.ToString().ToLowerInvariant(),
             ["enabled"] = settings.Options.Enabled,
-            ["configured"] = settings.HasApiKey || !settings.Llm().IsGemini,
+            ["configured"] = settings.HasApiKey || !settings.Llm().IsGemini || chatGpt.Enabled,
             ["model"] = settings.Options.Model,
             ["lines"] = new JsonArray(jarvis.Lines.Select(l => (JsonNode)new JsonObject { ["role"] = l.Role, ["text"] = l.Text, ["at"] = l.At.ToString("O") }).ToArray()),
             ["pendingConfirmations"] = new JsonArray(confirm.Pending.Select(p => (JsonNode)p.DeepClone()).ToArray()),
@@ -101,7 +122,7 @@ public static class JarvisEndpoints
                     model = jarvis.LastTurnLocal ? null : llm.LastModel,
                     // The real errors: why the backup answered instead of the primary, or why nobody did.
                     endpoint = jarvis.LastTurnLocal ? null : llm.LastEndpoint,
-                    fallback = jarvis.LastTurnLocal || jarvis.LastError is not null || llm.LastEndpoint != "backup" ? null : llm.LastFallback,
+                    fallback = jarvis.LastTurnLocal || jarvis.LastError is not null || llm.LastEndpoint == "chatgpt" ? null : llm.LastFallback,
                     // FreeLLMAPI was also asked because Gemini was slow to start (backup in parallel).
                     parallel = !jarvis.LastTurnLocal && llm.LastHedged ? true : (bool?)null,
                     error = jarvis.LastError,
@@ -161,6 +182,11 @@ public static class JarvisEndpoints
                 DeepEffort = req.DeepEffort?.Trim().ToLowerInvariant() is "low" or "medium" or "high" ? req.DeepEffort.Trim().ToLowerInvariant() : o.DeepEffort,
                 ParallelBackup = req.ParallelBackup ?? o.ParallelBackup,
                 ParallelBackupSeconds = req.ParallelBackupSeconds is { } pbs ? Math.Clamp(pbs, 2, 30) : o.ParallelBackupSeconds,
+                ChatGptFirst = req.ChatGptFirst ?? o.ChatGptFirst,
+                ChatGptModel = req.ChatGptModel is { } cm ? cm.Trim()[..Math.Min(cm.Trim().Length, 120)] : o.ChatGptModel,
+                SensitiveGuard = req.SensitiveGuard ?? o.SensitiveGuard,
+                SensitiveLevel = req.SensitiveLevel is SensitiveData.Strict or SensitiveData.Broad ? req.SensitiveLevel : o.SensitiveLevel,
+                SensitiveRemember = req.SensitiveRemember ?? o.SensitiveRemember,
             };
             if (next.NotesFolder.Length > 0)
             {
@@ -196,9 +222,26 @@ public static class JarvisEndpoints
         // Checks that the endpoint answers and the key is accepted, and lists its models (Gemini: gemini-flash-latest, …).
         j.MapPost("/test", async (JarvisSettingsStore settings, CancellationToken ct) => Results.Ok(await ListModels(settings.Llm(), ct)));
 
-        // Models of the main endpoint, or of the backup ("?endpoint=backup", FreeLLMAPI/OpenAI): for the pickers in the app.
-        j.MapGet("/models", async (string? endpoint, JarvisSettingsStore settings, CancellationToken ct) =>
+        // ChatGPT (the user's plan) as first model: the login opens on the PC's browser, the phone only starts it and
+        // reads the state. No password or token ever goes through the phone.
+        j.MapGet("/chatgpt", (ChatGptAccount account, ChatGptClient chatGpt) => Results.Ok(ChatGptStatus(account, chatGpt)));
+        j.MapPost("/chatgpt/login", (ChatGptAccount account, ChatGptClient chatGpt) =>
         {
+            try
+            {
+                var url = account.StartLogin();
+                var status = ChatGptStatus(account, chatGpt);
+                status["url"] = url;
+                return Results.Ok(status);
+            }
+            catch (InvalidOperationException e) { return Results.BadRequest(new { error = e.Message }); }
+        });
+        j.MapPost("/chatgpt/logout", (ChatGptAccount account, ChatGptClient chatGpt) => { account.SignOut(); return Results.Ok(ChatGptStatus(account, chatGpt)); });
+
+        // Models of the main endpoint, or of the backup ("?endpoint=backup", FreeLLMAPI/OpenAI): for the pickers in the app.
+        j.MapGet("/models", async (string? endpoint, JarvisSettingsStore settings, ChatGptClient chatGpt, CancellationToken ct) =>
+        {
+            if (endpoint == "chatgpt") return Results.Ok(await ChatGptModels(chatGpt, ct));
             var s = settings.Llm();
             if (endpoint == "backup")
             {
@@ -230,7 +273,7 @@ public static class JarvisEndpoints
         });
 
         // Diagnostics: real measurements of the pipeline and the agent process.
-        j.MapGet("/diagnostics", (JarvisDiagnostics diagnostics, ProcessMetrics process, JarvisSettingsStore settings, HardwareHub hub, OpenAiCompatibleClient llm, EdgeVoiceService voice) =>
+        j.MapGet("/diagnostics", (JarvisDiagnostics diagnostics, ProcessMetrics process, JarvisSettingsStore settings, HardwareHub hub, OpenAiCompatibleClient llm, EdgeVoiceService voice, ChatGptClient chatGpt) =>
         {
             var snapshot = diagnostics.GetSnapshot();
             var proc = process.Snapshot();
@@ -253,6 +296,7 @@ public static class JarvisEndpoints
                     ["endpoint"] = o.BaseUrl, ["model"] = o.Model, ["fastModel"] = o.FastModel, ["lastServedModel"] = llm.LastModel, ["lastEndpoint"] = llm.LastEndpoint,
                     ["localIntents"] = o.LocalIntents, ["smartToolSelection"] = o.SmartToolSelection, ["invalidToolCalls"] = snapshot.InvalidToolCalls,
                     ["parallelBackup"] = settings.Llm().HedgeAfter is not null, ["lastFirstChunkMs"] = llm.LastFirstChunkMs is double fc ? Math.Round(fc) : null,
+                    ["chatGpt"] = chatGpt.Enabled, ["chatGptPaused"] = chatGpt.Paused ? chatGpt.PauseReason : null, ["lastFallback"] = llm.LastFallback,
                 },
                 ["voice"] = new JsonObject
                 {

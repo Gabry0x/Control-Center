@@ -41,6 +41,43 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 Guida completa e problemi comuni: [documentation/FUORI-CASA.md](documentation/FUORI-CASA.md).
 
+### Added: ChatGPT come primo modello di Aurora
+- **Il tuo abbonamento ChatGPT (anche Free o Go) usato come una chiave API**: Aurora chiede prima a ChatGPT; quando il
+  piano arriva al limite, è lento o non risponde passa da sola a **Gemini** e poi a **FreeLLMAPI**, e torna a ChatGPT
+  appena il limite si azzera (ora di ripristino data da OpenAI). Nessun proxy e nessun programma in più: l'agent usa lo
+  stesso accesso di Codex, zero RAM aggiuntiva, zero costi oltre all'abbonamento.
+- Il piano si aggiorna da solo: quando Go scade l'account torna Free e Aurora continua con i limiti del piano Free; se
+  il modello scelto non è più nel piano usa il primo disponibile.
+- **Protezione dei dati sensibili**: se ChatGPT non è disponibile e la richiesta contiene IBAN, carte, codice fiscale,
+  password o PIN con il loro valore, chiavi API, numeri di documenti o diagnosi, Aurora non li manda da sola a Gemini o
+  FreeLLMAPI (che possono usarli per addestrare l'AI): ti chiede conferma con una notifica sul telefono. Riconoscimento
+  locale, solo formati precisi per evitare falsi allarmi; sensibilità e "ricorda il sì per la conversazione"
+  regolabili.
+- App: Impostazioni Aurora → **ChatGPT (il tuo abbonamento)** con Accedi/Esci, piano, stato di pausa, modello e
+  protezione dati sensibili. Agent: `GET /api/v1/jarvis/chatgpt`, `POST …/chatgpt/login`, `POST …/chatgpt/logout`,
+  `GET …/jarvis/models?endpoint=chatgpt`.
+- Nota: usare l'abbonamento fuori da Codex non è un'integrazione ufficiale di OpenAI e può essere bloccato. Se succede,
+  Aurora continua con Gemini e FreeLLMAPI.
+
+### Come usare l'abbonamento ChatGPT come chiave API (una volta sola)
+1. Facoltativo: abbonati a **ChatGPT Go** su <https://chatgpt.com> (va bene anche l'account Free per provare).
+2. Consigliato: su chatgpt.com → *Impostazioni* → *Controlli dati* → spegni **"Migliora il modello per tutti"**.
+3. Sul telefono: Aurora → ⚙️ → **ChatGPT (il tuo abbonamento)** → **Accedi a ChatGPT**. Sul PC si apre il browser
+   con la pagina di OpenAI: accedi lì (la password non passa dall'app).
+4. L'app mostra e-mail e piano. Lascia acceso *Usa ChatGPT per primo*: Gemini e FreeLLMAPI restano come riserve.
+
+Guida completa, limiti e dati sensibili: [documentation/CHATGPT.md](documentation/CHATGPT.md).
+
+### Changed: nuova icona dell'app
+- **Nuova icona "Nucleo Aurora"**: il nucleo di plasma di Aurora con un'orbita inclinata e una cometa, sui colori
+  dell'app (ciano, viola, rosa su fondo notte) al posto del monitor blu. Disegnata con Claude Design.
+- App: icona adattiva (vettoriale, si adatta a cerchio/squircle dei vari launcher) più la versione monocromatica per
+  le **icone a tema** di Android 13+.
+- Agent: `app.ico` da 16 a 256 px (prima solo 16 px): exe, collegamenti, voce in *App installate* e tray, che ora
+  usa il fotogramma della sua misura invece di rimpicciolire quello da 32 px.
+- Installer: stessa icona per il file di setup e pannello laterale/intestazione della procedura guidata.
+- Sorgente unico `scripts/icon/app-icon.svg`; `python scripts/icon/make_icons.py` rigenera le icone di Windows.
+
 ## [2.10.4] - 2026-12-17
 ### Added
 - Attività lunghe in background: "fammi una ricerca approfondita su…" / "preparami un report su…". Aurora risponde

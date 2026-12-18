@@ -84,9 +84,24 @@ builder.Services.AddSingleton<PcControlCenter.Agent.Services.DesktopPrompts>();
 var jarvisSettings = new JarvisSettingsStore(options.DataDirectory);
 builder.Services.AddSingleton(jarvisSettings);
 builder.Services.AddSingleton(new PcControlCenter.Core.Jarvis.JarvisMemory(Path.Combine(options.DataDirectory, "jarvis", "memory.json")));
-builder.Services.AddSingleton<JarvisConfirmations>();
+var jarvisConfirmations = new JarvisConfirmations();
+builder.Services.AddSingleton(jarvisConfirmations);
 builder.Services.AddSingleton(new EdgeVoiceService(Path.Combine(options.DataDirectory, "voice-cache")));
-var llmClient = new PcControlCenter.Core.Jarvis.OpenAiCompatibleClient(jarvisSettings.Llm);
+// ChatGPT (the user's own plan) answers first when signed in; then Gemini, then the FreeLLMAPI backup.
+var chatGptAccount = new PcControlCenter.Plugins.ChatGpt.ChatGptAccount(new ProtectedSecretVault(Path.Combine(options.DataDirectory, "chatgpt", "secrets.bin")), platform.Shell);
+var chatGpt = new PcControlCenter.Core.Jarvis.ChatGptClient(chatGptAccount, jarvisSettings.ChatGpt);
+chatGptAccount.SignedInChanged += chatGpt.Reset;
+builder.Services.AddSingleton(chatGptAccount);
+builder.Services.AddSingleton(chatGpt);
+var llmClient = new PcControlCenter.Core.Jarvis.OpenAiCompatibleClient(jarvisSettings.Llm)
+{
+    ChatGpt = chatGpt,
+    // Sensitive data (passwords, IBAN, documents, health…) never moves from ChatGPT to the free services without a yes on the phone.
+    ApproveSensitiveFallback = (question, ct) => jarvisSettings.Options.SensitiveGuard
+        ? jarvisConfirmations.ConfirmAsync("Dati sensibili", question, PcControlCenter.Core.Actions.RiskLevel.Sensitive, ct)
+        : Task.FromResult(true),
+    SensitiveOptions = () => (jarvisSettings.Options.SensitiveGuard ? jarvisSettings.Options.SensitiveLevel : PcControlCenter.Core.Jarvis.SensitiveData.Off, jarvisSettings.Options.SensitiveRemember),
+};
 builder.Services.AddSingleton(llmClient);
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.ILlmClient>(llmClient);
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.JarvisDiagnostics>();
