@@ -168,7 +168,7 @@ class MainActivity : ComponentActivity() {
             }.toTypedArray())
         }
         // The listening service can only start while the app is visible: (re)started at every opening.
-        com.pcc.app.features.jarvis.AuroraListenService.sync(this, jarvis.wakeWord.value && micGranted)
+        com.pcc.app.features.jarvis.AuroraListenService.sync(this, jarvis.wakeCanRun() && micGranted)
     }
 
     override fun onStop() {

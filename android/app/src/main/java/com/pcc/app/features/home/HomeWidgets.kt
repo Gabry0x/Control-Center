@@ -427,7 +427,10 @@ private fun EqBands(gains: List<Double>, enabled: Boolean, height: Int) {
 @Composable
 internal fun JarvisWidget(onOpen: () -> Unit) {
     val jarvis by LocalContainer.current.jarvis.ui.collectAsStateWithLifecycle()
-    val wakeWord by LocalContainer.current.jarvis.wakeWord.collectAsStateWithLifecycle()
+    val wakeOn by LocalContainer.current.jarvis.wakeWord.collectAsStateWithLifecycle()
+    val onDevice by LocalContainer.current.jarvis.wakeOnDevice.collectAsStateWithLifecycle()
+    // The wake phrase is heard only on the phone: without the offline Italian it's paused (Aurora's screen says why).
+    val wakeWord = wakeOn && onDevice == com.pcc.app.features.jarvis.VoiceInput.OnDeviceWake.READY
     GlassCard(tint = Tokens.violet, onClick = onOpen, glow = Tokens.violet, neonBorder = true, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Tokens.pad, vertical = 14.dp)) {
         Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Tokens.violet, Tokens.cyan))), contentAlignment = Alignment.Center) {
