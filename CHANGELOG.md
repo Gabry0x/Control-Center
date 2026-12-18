@@ -4,6 +4,22 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.11.1] - 2026-12-18
+### Added
+- **Nuovo telefono o tablet pronto subito**: Impostazioni → *Nuovo telefono o tablet* → **Mostra il QR**. Inquadri il
+  QR con la fotocamera del nuovo dispositivo (con l'app installata) e si collega al PC senza andare al computer.
+  Alla prima connessione il nuovo dispositivo prende da solo le impostazioni dell'ultimo dispositivo usato: Home e
+  widget, tema e colori, pulsanti, sezioni e macro, regole AI, voce di Aurora (Elsa o voce del telefono, risposte a
+  voce) e le chiavi AI dell'app. Gli account di Aurora (Gemini, ChatGPT, FreeLLMAPI, Google, Spotify, Smart Life,
+  Tapo, Broadlink, memoria su Drive, Tailscale) erano già sul PC e funzionano appena il dispositivo è collegato.
+- Ogni dispositivo già collegato lascia sul PC una copia delle sue impostazioni quando cambiano (solo se cambiano).
+  Sul PC è cifrata con DPAPI (utente Windows), viaggia solo sul canale TLS con certificato pinnato e token del
+  dispositivo, non finisce nei log; scollegando un dispositivo la sua copia viene cancellata.
+- Non vengono copiati: il token di collegamento al PC (ogni dispositivo ha il suo), posizione e meteo, il login
+  Spotify del telefono (i suoi token cambiano a ogni rinnovo: basta un tocco su *Collega* nel nuovo dispositivo,
+  il Client ID è già copiato). Il permesso del microfono per "Aurora, svegliati" va dato sul nuovo dispositivo.
+- API agent: `POST /api/v1/pair/invite`, `PUT /api/v1/profile`, `GET /api/v1/profile/latest`.
+
 ## [2.11.0] - 2026-12-18
 ### Added
 - **Accesso da fuori casa**: dal telefono parli con Aurora e vedi lo stato del PC anche quando sei in giro, con il PC

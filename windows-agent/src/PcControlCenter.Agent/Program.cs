@@ -66,6 +66,7 @@ builder.Services.AddSingleton(sp =>
 });
 builder.Services.AddSingleton(new AutoCommitter(builtins.OfType<GitPlugin>().Single()));
 builder.Services.AddSingleton(new DeviceRegistry(options.DataDirectory));
+builder.Services.AddSingleton(new DeviceProfileStore(options.DataDirectory));
 var remoteAccess = new RemoteAccess(options.DataDirectory);
 builder.Services.AddSingleton(remoteAccess);
 builder.Services.AddSingleton(sp => new AgentRuntime(options, AgentRuntime.LoadOrCreateAgentId(options.DataDirectory), fingerprint));

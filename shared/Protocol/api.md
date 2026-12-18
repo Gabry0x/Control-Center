@@ -41,7 +41,17 @@ After the user confirms, the client re-sends the **same** action with that token
 ## Security, audit, devices
 
 `GET|PUT /security` (`aiEnabled`, `aiReadOnly`, `aiAllowedCategories`, `aiBlockedActionTypes`, `confirmSensitiveUserActions`),
-`GET /audit?limit=&source=`, `GET /devices`, `DELETE /devices/{id}`.
+`GET /audit?limit=&source=`, `GET /devices`, `DELETE /devices/{id}` (also deletes that device's settings copy).
+
+## New phone or tablet (2.11.1)
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/pair/invite` | a paired device asks for the pairing link of another one: `{uri, code, expiresInMinutes, png}` (`png` = QR of `uri`, base64). Same single-use 10-minute code as the PC's QR. |
+| PUT | `/profile` | body = this device's settings copy `{format, settings, workspace, secrets, prefs}` (≤ 900 KB). Stored DPAPI-encrypted, one per device, never logged. |
+| GET | `/profile/latest` | most recent copy left by *another* paired device: `{deviceName, updatedAt, profile}`; 404 when none. |
+
+`secrets` holds only the app's own AI keys (`ai_key_*`): never pairing tokens, never Spotify phone tokens.
 
 ## Smart home (`com.pcc.smarthome`)
 

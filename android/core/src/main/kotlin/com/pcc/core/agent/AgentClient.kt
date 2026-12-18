@@ -263,6 +263,20 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun checkUpdates(): UpdateStatus = call("POST", "/update/check", UpdateStatus.serializer(), "{}", timeoutMs = 600_000)
     /** Starts the agent installer on the PC: Windows asks for administrator rights there. */
     suspend fun installAgentUpdate(): JsonElement = call("POST", "/update/agent/install", JsonElement.serializer(), "{}")
+    // ---- New device: pairing QR from a paired device, settings copied through the PC ----------
+    /** Pairing link (same as the PC's QR code) for another phone or tablet. */
+    suspend fun pairInvite(): com.pcc.core.transfer.PairInvite =
+        call("POST", "/pair/invite", com.pcc.core.transfer.PairInvite.serializer(), "{}", timeoutMs = 10_000)
+    /** Leaves this device's settings on the PC (encrypted there) for a device paired later. */
+    suspend fun uploadProfile(profile: com.pcc.core.transfer.DeviceProfile): JsonElement =
+        call("PUT", "/profile", JsonElement.serializer(), json.encodeToString(com.pcc.core.transfer.DeviceProfile.serializer(), profile), timeoutMs = 20_000)
+    /** The most recent settings left by another device, or null when there are none (or the agent is older). */
+    suspend fun latestProfile(): com.pcc.core.transfer.SharedProfile? = try {
+        call("GET", "/profile/latest", com.pcc.core.transfer.SharedProfile.serializer(), timeoutMs = 20_000)
+    } catch (e: HttpException) {
+        if (e.status == 404 || e.status == 405) null else throw e
+    }
+
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
     val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }

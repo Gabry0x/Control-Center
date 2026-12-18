@@ -96,7 +96,37 @@ public static class Endpoints
         });
 
         secured.MapGet("/devices", (DeviceRegistry d) => Results.Ok(d.List().Select(x => new { x.Id, x.Name, x.PairedAt, x.LastSeen })));
-        secured.MapDelete("/devices/{id}", (string id, DeviceRegistry d) => d.Revoke(id) ? Results.Ok(new { revoked = id }) : Results.NotFound());
+        secured.MapDelete("/devices/{id}", (string id, DeviceRegistry d, DeviceProfileStore profiles) =>
+        {
+            if (!d.Revoke(id)) return Results.NotFound();
+            profiles.Remove(id);
+            return Results.Ok(new { revoked = id });
+        });
+
+        // ---- New phone or tablet: pairing QR shown by a device already paired, settings copied from it ----------
+        // Any paired device already controls this PC, so it may invite another one; the code stays single use, 10 min.
+        secured.MapPost("/pair/invite", (DeviceRegistry d, AgentOptions o, AgentRuntime rt, RemoteAccess remote) =>
+        {
+            var code = d.CurrentPairingCode();
+            var away = remote.Enabled ? remote.TailscaleAddress() : null;
+            var uri = PairingUri.Build(PairingUri.LocalAddress(), o.Port, code, rt.CertificateFingerprint, away);
+            using var qr = new QRCoder.QRCodeGenerator().CreateQrCode(uri, QRCoder.QRCodeGenerator.ECCLevel.M);
+            return Results.Ok(new { uri, code, expiresInMinutes = 10, png = Convert.ToBase64String(new QRCoder.PngByteQRCode(qr).GetGraphic(8)) });
+        });
+        secured.MapPut("/profile", (JsonObject profile, HttpContext http, DeviceProfileStore profiles) =>
+        {
+            var device = (PairedDevice)http.Items["device"]!;
+            try { return Results.Ok(profiles.Save(device, profile)); }
+            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+        });
+        secured.MapGet("/profile/latest", (HttpContext http, DeviceProfileStore profiles, DeviceRegistry d) =>
+        {
+            var device = (PairedDevice)http.Items["device"]!;
+            var paired = d.List().Select(x => x.Id).ToHashSet();
+            return profiles.Latest(device.Id, paired.Contains) is { } p
+                ? Results.Ok(new { deviceName = p.Info.DeviceName, updatedAt = p.Info.UpdatedAt, profile = p.Profile })
+                : Results.NotFound(new { error = "No other device has left its settings yet" });
+        });
 
         // ---- JARVIS (text assistant; the AI runs on Gemini or another remote endpoint) ---------
         JarvisEndpoints.Map(secured);

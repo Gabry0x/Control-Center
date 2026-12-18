@@ -311,6 +311,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     ConfirmationDialog()
     com.pcc.app.features.jarvis.JarvisConfirmDialog()
     com.pcc.app.features.settings.AppUpdateDialog()
+    com.pcc.app.features.settings.ProfileImportedDialog()
 }
 
 /** Every confirmation requested by the Action Engine (user, macro or AI) is shown here. */

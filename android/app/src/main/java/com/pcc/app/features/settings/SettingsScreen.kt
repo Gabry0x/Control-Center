@@ -130,6 +130,8 @@ fun SettingsScreen(onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> U
 
         RemoteAccessCard()
 
+        NewDeviceCard()
+
         GoogleAccountCard()
 
         SpotifySettingsCard()
