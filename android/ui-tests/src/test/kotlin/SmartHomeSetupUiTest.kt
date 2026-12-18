@@ -79,7 +79,7 @@ class SmartHomeSetupUiTest {
         } }
         onNodeWithText("SOGGIORNO").assertExists()
         onNodeWithText("CAMERA").assertExists()
-        onNodeWithText("Non risponde", substring = true, useUnmergedTree = true).assertExists()
+        onNodeWithText("Non risponde", useUnmergedTree = true).assertExists()
         onNodeWithText("stessa Wi-Fi", substring = true).assertExists()
         shot("smarthome-1-overview")
         onNodeWithText("Aggiungi dispositivi").performClick()
