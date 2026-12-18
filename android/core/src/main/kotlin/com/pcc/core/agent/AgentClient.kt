@@ -22,7 +22,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-/** A PC the phone is paired with. The token is kept in secure storage, never in this record. */
+/**
+ * A PC the phone is paired with. The token is kept in secure storage, never in this record.
+ * [remoteHost] is the PC's Tailscale address, used when [host] (home network) cannot be reached: "access from outside
+ * home". The same pinned certificate and token are used on both routes.
+ */
 @Serializable
 data class PairedPc(
     val agentId: String,
@@ -30,7 +34,28 @@ data class PairedPc(
     val host: String,
     val port: Int = 5287,
     val certificateSha256: String? = null,
-)
+    val remoteHost: String? = null,
+) {
+    /** Addresses to try, home network first: on Wi-Fi at home it is the shortest path, and it works without Tailscale. */
+    fun routes(): List<String> = listOfNotNull(host, remoteHost?.takeIf { it.isNotBlank() }).distinct()
+
+    /** True when [address] is the outside-home (Tailscale) route of this PC. */
+    fun isAway(address: String): Boolean = remoteHost != null && address == remoteHost && address != host
+}
+
+/** "Access from outside home" on the PC (GET/PUT /api/v1/remote-access). */
+@Serializable
+data class RemoteAccessStatus(val enabled: Boolean = false, val tailscaleAddress: String? = null, val tailscaleConnected: Boolean = false)
+
+/**
+ * The away address to remember for [pc] after reading the PC's [status]: the Tailscale address while the switch is on,
+ * the saved one otherwise (a PC that is briefly disconnected from Tailscale keeps its address), null when turned off.
+ */
+fun rememberedRemoteHost(pc: PairedPc, status: RemoteAccessStatus): String? = when {
+    !status.enabled -> null
+    !status.tailscaleAddress.isNullOrBlank() -> status.tailscaleAddress
+    else -> pc.remoteHost
+}
 
 @Serializable
 data class AgentInfo(val name: String, val agentId: String, val apiVersion: String, val version: String, val platform: String, val certificateSha256: String? = null)
@@ -143,6 +168,9 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun removePlugin(id: String): JsonElement = call("DELETE", "/plugins/$id", JsonElement.serializer())
     suspend fun permissionDescriptions(): Map<String, String> = call("GET", "/permissions", MapSerializer(String.serializer(), String.serializer()))
     suspend fun audit(limit: Int = 100): List<AuditEntry> = call("GET", "/audit?limit=$limit", ListSerializer(AuditEntry.serializer()))
+    suspend fun remoteAccess(): RemoteAccessStatus = call("GET", "/remote-access", RemoteAccessStatus.serializer(), timeoutMs = 10_000)
+    suspend fun setRemoteAccess(enabled: Boolean): RemoteAccessStatus =
+        call("PUT", "/remote-access", RemoteAccessStatus.serializer(), buildJsonObject { put("enabled", enabled) }.toString(), timeoutMs = 10_000)
     suspend fun security(): SecurityOptions = call("GET", "/security", SecurityOptions.serializer())
     suspend fun updateSecurity(o: SecurityOptions): SecurityOptions = call("PUT", "/security", SecurityOptions.serializer(), json.encodeToString(SecurityOptions.serializer(), o))
 

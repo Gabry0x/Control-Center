@@ -51,6 +51,8 @@ fun PairingScreen(link: String?, onDone: () -> Unit) {
     var port by remember { mutableStateOf(uri?.getQueryParameter("port") ?: "5287") }
     var code by remember { mutableStateOf(uri?.getQueryParameter("code") ?: "") }
     var fingerprint by remember { mutableStateOf(uri?.getQueryParameter("fp")) }
+    // Tailscale address of the PC, in the QR code when "access from outside home" is on.
+    val remoteHost = remember { uri?.getQueryParameter("remote") }
     var found by remember { mutableStateOf<List<DiscoveredPc>>(emptyList()) }
     var scanning by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -81,12 +83,13 @@ fun PairingScreen(link: String?, onDone: () -> Unit) {
             OutlinedTextField(host, { host = it.trim() }, label = { Text("PC address (IP)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("Port") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text("Pairing code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            remoteHost?.let { Text("Outside home (Tailscale): $it", style = MaterialTheme.typography.labelSmall, color = Tokens.ok) }
             fingerprint?.let { Text("Expected certificate: ${it.take(16)}…", style = MaterialTheme.typography.labelSmall, color = Tokens.ok) }
                 ?: Text("No fingerprint yet: the certificate will be trusted on first use. Compare it with the one shown by the agent.", style = MaterialTheme.typography.labelSmall, color = Tokens.warn)
             Button(enabled = !busy && host.isNotBlank() && code.length == 6, onClick = {
                 busy = true
                 scope.launch {
-                    runCatching { c.pair(host, port.toIntOrNull() ?: 5287, code, fingerprint) }
+                    runCatching { c.pair(host, port.toIntOrNull() ?: 5287, code, fingerprint, remoteHost) }
                         .onSuccess { message = "Paired with ${it.name}. Certificate ${it.certificateSha256?.take(16)}…" }
                         .onFailure { message = "Pairing failed: ${it.message}" }
                     busy = false

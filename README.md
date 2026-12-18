@@ -246,11 +246,14 @@ dispositivi Tuya).
 | Aurora → **Impostazioni** | chiave Gemini, modello, modelli di riserva, riserva OpenAI o FreeLLMAPI, voce |
 | Impostazioni → **Aggiornamenti** | controllo e installazione della nuova versione |
 | Moduli → **WhatsApp** → contacts | rubrica, es. `{"Marco": "+39 333 1234567"}` |
-| Tray dell'agent | QR di pairing, token GitHub per gli aggiornamenti, uscita |
+| Impostazioni → **Accesso da fuori casa** | Aurora e stato del PC anche fuori casa, tramite Tailscale ([guida](documentation/FUORI-CASA.md)) |
+| Tray dell'agent | QR di pairing, accesso da fuori casa, token GitHub per gli aggiornamenti, uscita |
 
 ## Sicurezza e privacy
 
 - **Solo rete locale**: le richieste da IP pubblici sono rifiutate; firewall solo sul profilo *Privato*.
+- **Fuori casa solo via Tailscale** (se lo accendi): sono accettati solo gli indirizzi della tua rete Tailscale,
+  nessuna porta aperta sul router. Vedi [documentation/FUORI-CASA.md](documentation/FUORI-CASA.md).
 - **TLS** con certificato self-signed generato sul PC e **pinnato** dall'app al pairing.
 - **Pairing** con codice monouso di 6 cifre (10 minuti, blocco dopo 5 errori); token per dispositivo, revocabile.
 - **Nessuna shell**: solo azioni tipizzate e validate; i file eseguibili non si possono aprire.
@@ -386,7 +389,7 @@ verificare su hardware reale, parziale o non realizzabile con API documentate. I
 ## Documentazione
 
 [Architettura](documentation/ARCHITECTURE.md) · [Moduli e azioni](documentation/MODULES.md) ·
-[Plugin](documentation/PLUGINS.md) · [Sicurezza](documentation/SECURITY.md) · [API](shared/Protocol/api.md) ·
+[Plugin](documentation/PLUGINS.md) · [Fuori casa](documentation/FUORI-CASA.md) · [Sicurezza](documentation/SECURITY.md) · [API](shared/Protocol/api.md) ·
 [Test](documentation/TESTING.md) · [Roadmap](documentation/ROADMAP.md) · [Changelog](CHANGELOG.md)
 
 ## Licenza

@@ -37,6 +37,9 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.launch
 import java.io.File
 
+/** How the phone reaches the active PC: home network, or Tailscale when away ("access from outside home"). */
+enum class ConnectionRoute { HOME, AWAY }
+
 data class PendingConfirmation(val request: ConfirmationRequest, val answer: CompletableDeferred<Boolean>)
 
 /** Manual dependency container: one instance per process, created by [PccApplication]. */
@@ -69,6 +72,14 @@ class AppContainer(context: Context) {
         _pending.value = PendingConfirmation(request, deferred)
         try { deferred.await() } finally { _pending.value = null }
     }
+
+    private val appContext = context.applicationContext
+    private val _route = MutableStateFlow(ConnectionRoute.HOME)
+    /** Route of the current connection: the top bar shows a "da remoto" badge when it is [ConnectionRoute.AWAY]. */
+    val route: StateFlow<ConnectionRoute> = _route.asStateFlow()
+    private val _remoteAccess = MutableStateFlow<com.pcc.core.agent.RemoteAccessStatus?>(null)
+    /** "Access from outside home" as reported by the active PC (null: not read yet, or an older agent). */
+    val remoteAccess: StateFlow<com.pcc.core.agent.RemoteAccessStatus?> = _remoteAccess.asStateFlow()
 
     private var client: AgentClient? = null
     private var clientPc: PairedPc? = null
@@ -124,12 +135,14 @@ class AppContainer(context: Context) {
                 if (state == ConnectionState.CONNECTED) {
                     engine.refreshRemote().onFailure { diagnostics.info("connection", "Cannot load the PC actions: ${it.message}") }
                     client?.let { updater.refresh(it) }
+                    learnRemoteAccess()
                 }
             }
         }
     }
 
     suspend fun start() {
+        watchNetwork()
         settings.load()
         engine.policy = settings.current.aiPolicy
         workspace.load()
@@ -152,12 +165,13 @@ class AppContainer(context: Context) {
 
     fun connect() {
         appIcons.clear() // icons belong to the PC we were connected to
+        _remoteAccess.value = null
         val pc = settings.current.activePc ?: run { client = null; clientPc = null; clientToken = null; events.disconnect(); return }
         val token = secrets.get(SecretStore.agentToken(pc.agentId)) ?: run { diagnostics.info("connection", "No token for ${pc.name}"); return }
-        clientPc = pc
         clientToken = token
-        client = AgentClient(OkHttpTransport(AgentHttp.client(pc.certificateSha256)), "https://${pc.host}:${pc.port}") { token }
-        events.connect(pc, token, settings.current.hardwareIntervalMs)
+        client = null; clientPc = null // a new pairing may have a new token
+        useRoute(pc, pc.host, token)
+        events.connect(pc, token, settings.current.hardwareIntervalMs, resolve = { resolveRoute(pc.agentId, token) })
         scope.launch {
             engine.refreshRemote()
                 .onSuccess { diagnostics.info("connection", "Connected to ${pc.name}: ${it.size} action types") }
@@ -167,17 +181,85 @@ class AppContainer(context: Context) {
 
     val connectionState: StateFlow<ConnectionState> get() = events.state
 
+    /** Points the REST client (Aurora, actions, updates, levels) at [address] of [pc]. */
+    private fun useRoute(pc: PairedPc, address: String, token: String) {
+        val target = pc.copy(host = address)
+        if (clientPc != target || client == null)
+            client = AgentClient(OkHttpTransport(AgentHttp.client(pc.certificateSha256)), "https://$address:${pc.port}") { token }
+        clientPc = target
+        _route.value = if (pc.isAway(address)) ConnectionRoute.AWAY else ConnectionRoute.HOME
+    }
+
+    /**
+     * Before each (re)connection of the live channel: home address first, then the Tailscale one. Each try is short
+     * (the home address simply does not answer on mobile data), and the PC must answer with its own identity.
+     * With a single address nothing is probed, as before.
+     */
+    private suspend fun resolveRoute(agentId: String, token: String): PairedPc {
+        val pc = settings.current.pcs.firstOrNull { it.agentId == agentId } ?: error("PC removed")
+        val routes = pc.routes()
+        val address = if (routes.size < 2) pc.host
+            else routes.firstOrNull { reachable(pc, it) } ?: pc.host
+        if (address != clientPc?.host) diagnostics.info("connection", if (pc.isAway(address)) "Away from home: ${pc.name} via Tailscale ($address)" else "Home network: ${pc.name} ($address)")
+        kotlinx.coroutines.withContext(Dispatchers.Main) { useRoute(pc, address, token) }
+        return pc.copy(host = address)
+    }
+
+    private suspend fun reachable(pc: PairedPc, address: String): Boolean = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val http = AgentHttp.client(pc.certificateSha256).newBuilder()
+            .connectTimeout(1500, java.util.concurrent.TimeUnit.MILLISECONDS).callTimeout(4, java.util.concurrent.TimeUnit.SECONDS).build()
+        runCatching {
+            http.newCall(okhttp3.Request.Builder().url("https://$address:${pc.port}/api/v1/info").build()).execute().use { r ->
+                r.isSuccessful && r.body?.string()?.contains(pc.agentId) == true
+            }
+        }.getOrDefault(false)
+    }
+
+    /** Reads the PC's "access from outside home" switch and remembers its Tailscale address for this PC. */
+    fun learnRemoteAccess() = scope.launch {
+        val agent = client ?: return@launch
+        val status = runCatching { agent.remoteAccess() }.getOrNull() ?: return@launch // older agent: nothing to learn
+        _remoteAccess.value = status
+        val pc = settings.current.activePc ?: return@launch
+        val remote = com.pcc.core.agent.rememberedRemoteHost(pc, status)
+        if (remote != pc.remoteHost) {
+            settings.update { s -> s.copy(pcs = s.pcs.map { if (it.agentId == pc.agentId) it.copy(remoteHost = remote) else it }) }
+            diagnostics.info("connection", if (remote == null) "Access from outside home is off on ${pc.name}" else "${pc.name} reachable from outside home via Tailscale ($remote)")
+        }
+    }
+
+    /** Turns "access from outside home" on or off on the active PC (from Settings). */
+    suspend fun setRemoteAccess(enabled: Boolean): Result<com.pcc.core.agent.RemoteAccessStatus> {
+        val agent = client ?: return Result.failure(IllegalStateException("Nessun PC collegato"))
+        return runCatching { agent.setRemoteAccess(enabled) }.onSuccess { learnRemoteAccess().join() }
+    }
+
+    /** Wi-Fi ↔ mobile data: reconnect at once on the best route instead of waiting for the socket to time out. */
+    private fun watchNetwork() {
+        val cm = appContext.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        var last: android.net.Network? = null
+        runCatching {
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    val changed = last != null && last != network
+                    last = network
+                    if (changed && settings.current.activePc?.remoteHost != null) scope.launch { events.reconnectNow() }
+                }
+            })
+        }
+    }
+
     /**
      * Pairs with a PC. With a fingerprint from the QR code the certificate is verified immediately;
      * otherwise it is trusted on first use and returned so the UI can show it.
      */
-    suspend fun pair(host: String, port: Int, code: String, fingerprint: String?): PairedPc {
+    suspend fun pair(host: String, port: Int, code: String, fingerprint: String?, remoteHost: String? = null): PairedPc {
         var seen: String? = null
         val http = OkHttpTransport(AgentHttp.client(fingerprint) { seen = it })
         val (token, info) = AgentClient(http, "https://$host:$port") { null }.pair(code.trim(), Build.MODEL ?: "Android")
         val fp = fingerprint ?: info.certificateSha256 ?: seen
         require(fp != null && (seen == null || fp.equals(seen, true))) { "The certificate reported by the PC does not match the TLS connection" }
-        val pc = PairedPc(info.agentId, info.name, host, port, fp.uppercase())
+        val pc = PairedPc(info.agentId, info.name, host, port, fp.uppercase(), remoteHost?.takeIf { it.isNotBlank() && it != host })
         secrets.put(SecretStore.agentToken(pc.agentId), token)
         settings.update { s -> s.copy(pcs = s.pcs.filterNot { it.agentId == pc.agentId } + pc, activePcId = pc.agentId) }
         diagnostics.info("pairing", "Paired with ${pc.name} ($host:$port)")

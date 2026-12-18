@@ -214,6 +214,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     val showTabs = tabs.any { it.route == route }
     val settingsState by container.settings.state.collectAsStateWithLifecycle()
     val connection by container.events.state.collectAsStateWithLifecycle()
+    val connectionRoute by container.route.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
     AppBackdrop()
     Row(Modifier.fillMaxSize()) {
@@ -238,6 +239,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
                 val pc = settingsState.activePc
                 val (status, color) = when {
                     pc == null -> "nessun PC" to Tokens.muted
+                    connection == com.pcc.app.net.ConnectionState.CONNECTED && connectionRoute == ConnectionRoute.AWAY -> "da remoto" to Tokens.cyan
                     connection == com.pcc.app.net.ConnectionState.CONNECTED -> "online" to Tokens.ok
                     connection == com.pcc.app.net.ConnectionState.CONNECTING -> "connessione…" to Tokens.warn
                     else -> "offline" to Tokens.danger

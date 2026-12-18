@@ -7,7 +7,7 @@ using QRCoder;
 namespace PcControlCenter.Agent.Desktop;
 
 /// <summary>System tray icon: status, pairing QR code, paired devices, updates, data folder, exit.</summary>
-public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceRegistry devices, UpdateService updates, IHostApplicationLifetime lifetime, DesktopPrompts prompts) : IHostedService
+public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceRegistry devices, UpdateService updates, IHostApplicationLifetime lifetime, DesktopPrompts prompts, RemoteAccess remote) : IHostedService
 {
     private Thread? _thread;
     private NotifyIcon? _icon;
@@ -35,6 +35,10 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
                 : string.Join(Environment.NewLine, list.Select(d => $"{d.Name}  (paired {d.PairedAt:g}, last seen {d.LastSeen:g})"));
             MessageBox.Show(text, "PC Control Center — devices");
         });
+        var away = new ToolStripMenuItem("Access from outside home (Tailscale)") { CheckOnClick = true, Checked = remote.Enabled };
+        away.Click += (_, _) => ToggleRemote(away.Checked);
+        remote.Changed += on => _ui?.Post(_ => away.Checked = on, null);
+        menu.Items.Add(away);
         menu.Items.Add(new ToolStripSeparator());
         _install = new ToolStripMenuItem("Install update", null, (_, _) => InstallUpdate()) { Visible = false };
         menu.Items.Add(_install);
@@ -63,7 +67,8 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
     private void ShowPairing()
     {
         var code = devices.CurrentPairingCode();
-        var uri = PairingUri.Build(PairingUri.LocalAddress(), options.Port, code, runtime.CertificateFingerprint);
+        var away = remote.Enabled ? remote.TailscaleAddress() : null;
+        var uri = PairingUri.Build(PairingUri.LocalAddress(), options.Port, code, runtime.CertificateFingerprint, away);
         using var data = new QRCodeGenerator().CreateQrCode(uri, QRCodeGenerator.ECCLevel.M);
         var png = new PngByteQRCode(data).GetGraphic(8);
         using var form = new Form { Text = "Pair PC Control Center", Width = 460, Height = 600, StartPosition = FormStartPosition.CenterScreen, TopMost = true };
@@ -71,11 +76,22 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
         var label = new Label
         {
             Dock = DockStyle.Fill, Font = new Font(FontFamily.GenericSansSerif, 11),
-            Text = $"Scan with the phone camera, or enter manually:\n\nAddress: {PairingUri.LocalAddress()}:{options.Port}\nCode: {code}\nCertificate: {runtime.CertificateFingerprint?[..16]}…\n\nThe code changes after each pairing and every 10 minutes.",
+            Text = $"Scan with the phone camera, or enter manually:\n\nAddress: {PairingUri.LocalAddress()}:{options.Port}\nCode: {code}\nCertificate: {runtime.CertificateFingerprint?[..16]}…\n" + (away is null ? "" : $"Outside home (Tailscale): {away}\n") + "\nThe code changes after each pairing and every 10 minutes.",
         };
         form.Controls.Add(label);
         form.Controls.Add(picture);
         form.ShowDialog();
+    }
+
+    private void ToggleRemote(bool on)
+    {
+        remote.SetEnabled(on);
+        if (!on) return;
+        var address = remote.TailscaleAddress();
+        MessageBox.Show(address is null
+                ? "Access from outside home is on, but Tailscale is not connected on this PC.\n\n1. Install Tailscale (free) from tailscale.com/download and sign in.\n2. Install Tailscale on the phone and sign in with the same account.\n\nThe app finds the PC by itself once both are connected."
+                : $"Access from outside home is on.\n\nTailscale address of this PC: {address}\n\nOpen the app once at home (or pair again) so it learns this address; then keep Tailscale on in the phone and the app connects from anywhere. Only your Tailscale devices can reach the PC: the rest of the Internet is still refused.",
+            "PC Control Center — outside home");
     }
 
     private Form? _qrForm;

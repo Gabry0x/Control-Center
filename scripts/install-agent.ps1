@@ -5,7 +5,8 @@
   - Publishes the agent (requires .NET 8 SDK) or copies an already published folder (-From).
   - Registers a Scheduled Task that starts the agent at logon in the user's session (needed for the tray,
     launching applications and media keys — a Windows service cannot do these).
-  - With -Firewall (admin): allows TCP 5287, UDP 5288 and UDP 6666/6667/7000 (Tuya search) on Private networks only.
+  - With -Firewall (admin): allows TCP 5287, UDP 5288 and UDP 6666/6667/7000 (Tuya search) on Private networks only,
+    plus TCP 5287 from Tailscale addresses (100.64.0.0/10) for access from outside home.
   - With -GrantEqualizerApoAccess (admin): lets the current user write Equalizer APO's config folder.
 #>
 param(
@@ -57,6 +58,8 @@ if ($Firewall) {
     New-NetFirewallRule -DisplayName "PC Control Center Agent (TCP)" -Direction Inbound -Protocol TCP -LocalPort 5287 -Profile Private -Program $exe -Action Allow | Out-Null
     New-NetFirewallRule -DisplayName "PC Control Center Agent (discovery)" -Direction Inbound -Protocol UDP -LocalPort 5288 -Profile Private -Program $exe -Action Allow | Out-Null
     New-NetFirewallRule -DisplayName "PC Control Center Agent (smart home)" -Direction Inbound -Protocol UDP -LocalPort 6666,6667,7000 -Profile Private -Program $exe -Action Allow | Out-Null
+    # Access from outside home: Tailscale addresses only (the agent refuses them until the tray switch is on).
+    New-NetFirewallRule -DisplayName "PC Control Center Agent (Tailscale)" -Direction Inbound -Protocol TCP -LocalPort 5287 -RemoteAddress 100.64.0.0/10 -Profile Any -Program $exe -Action Allow | Out-Null
 }
 
 Start-Process $exe -WorkingDirectory $target

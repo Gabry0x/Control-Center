@@ -89,6 +89,7 @@ fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (Strin
     val c = LocalContainer.current
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val state by c.events.state.collectAsStateWithLifecycle()
+    val route by c.route.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
     var editing by rememberSaveable { mutableStateOf(false) }
@@ -126,11 +127,11 @@ fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (Strin
         ) {
             AnimatedContent(editing, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "header") { edit ->
                 if (edit) EditBar(onAdd = { library = true }, onPreferences = { preferences = true }, onDone = { editing = false })
-                else HomeHeader(pc?.name, if (pc == null) null else state, onEdit = { editing = true }, onSettings = onSettings)
+                else HomeHeader(pc?.name, if (pc == null) null else state, away = route == com.pcc.app.ConnectionRoute.AWAY, onEdit = { editing = true }, onSettings = onSettings)
             }
             when {
                 pc == null -> PairCard(onPair)
-                state != ConnectionState.CONNECTED -> ConnectionBanner(state, c.events.lastError, onRetry = { c.connect() }, onPair = onPair)
+                state != ConnectionState.CONNECTED -> ConnectionBanner(state, c.events.lastError, hasAway = pc.remoteHost != null, onRetry = { c.connect() }, onPair = onPair)
             }
             DashboardGridView(
                 items = items, columns = columns, editing = editing, scroll = scroll, viewport = viewport,
@@ -239,7 +240,7 @@ private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (St
 }
 
 @Composable
-private fun HomeHeader(pcName: String?, state: ConnectionState?, onEdit: () -> Unit, onSettings: () -> Unit) {
+private fun HomeHeader(pcName: String?, state: ConnectionState?, away: Boolean = false, onEdit: () -> Unit, onSettings: () -> Unit) {
     // With the HUD top bar (large tablets) the name, PC and status are already on screen: only a slim row here.
     if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 960) {
         Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -259,7 +260,7 @@ private fun HomeHeader(pcName: String?, state: ConnectionState?, onEdit: () -> U
             Spacer(Modifier.height(2.dp))
             val (label, color) = when (state) {
                 null -> "Nessun PC associato" to Tokens.muted
-                ConnectionState.CONNECTED -> "Connesso" to Tokens.ok
+                ConnectionState.CONNECTED -> if (away) "Connesso da remoto" to Tokens.cyan else "Connesso" to Tokens.ok
                 ConnectionState.CONNECTING -> "Connessione…" to Tokens.warn
                 ConnectionState.UNAUTHORIZED -> "Accesso revocato" to Tokens.danger
                 ConnectionState.ERROR, ConnectionState.DISCONNECTED -> "Offline" to Tokens.danger
@@ -297,7 +298,7 @@ private fun PairCard(onPair: () -> Unit) {
 }
 
 @Composable
-private fun ConnectionBanner(state: ConnectionState, error: String?, onRetry: () -> Unit, onPair: () -> Unit) {
+private fun ConnectionBanner(state: ConnectionState, error: String?, hasAway: Boolean, onRetry: () -> Unit, onPair: () -> Unit) {
     // Short CONNECTING phases are normal; only show the banner when it lasts.
     var visible by remember(state) { mutableStateOf(state != ConnectionState.CONNECTING) }
     LaunchedEffect(state) { if (state == ConnectionState.CONNECTING) { delay(1500); visible = true } }
@@ -314,9 +315,10 @@ private fun ConnectionBanner(state: ConnectionState, error: String?, onRetry: ()
                     else -> "PC non raggiungibile"
                 }, style = MaterialTheme.typography.titleSmall)
                 val detail = when (state) {
-                    ConnectionState.CONNECTING -> "Controlla che l'agent sia avviato e che i due dispositivi siano sulla stessa rete."
+                    ConnectionState.CONNECTING -> if (hasAway) "Controlla che l'agent sia avviato e, fuori casa, che Tailscale sia attivo sul telefono."
+                        else "Controlla che l'agent sia avviato e che i due dispositivi siano sulla stessa rete."
                     ConnectionState.UNAUTHORIZED -> "Associalo di nuovo dall'icona dell'agent."
-                    else -> "Nuovo tentativo automatico." + (error?.let { " ($it)" } ?: "")
+                    else -> (if (hasAway) "Fuori casa serve Tailscale attivo sul telefono. " else "") + "Nuovo tentativo automatico." + (error?.let { " ($it)" } ?: "")
                 }
                 Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
