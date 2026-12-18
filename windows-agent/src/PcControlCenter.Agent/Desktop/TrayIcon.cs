@@ -49,7 +49,7 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
         menu.Items.Add("Exit agent", null, (_, _) => lifetime.StopApplication());
         _icon = new NotifyIcon
         {
-            Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? SystemIcons.Application,
+            Icon = LoadTrayIcon(),
             Text = $"PC Control Center — {options.AgentName}:{options.Port}",
             Visible = true,
             ContextMenuStrip = menu,
@@ -159,5 +159,13 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
         if (_icon is not null) { _icon.Visible = false; _icon.Dispose(); }
         Application.ExitThread();
         return Task.CompletedTask;
+    }
+
+    /// <summary>The app icon at the tray's size (16 px at 100%, more at higher DPI), from the multi-size app.ico.</summary>
+    private static Icon LoadTrayIcon()
+    {
+        using var stream = typeof(TrayIcon).Assembly.GetManifestResourceStream("PcControlCenter.app.ico");
+        if (stream is null) return Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? SystemIcons.Application;
+        return new Icon(stream, SystemInformation.SmallIconSize);
     }
 }
