@@ -142,11 +142,12 @@ Il PC comanda luci, prese e telecomandi **in rete locale**, aprendo una connessi
 |---|---|---|
 | **Smart Life / Tuya** | accensione, luminosità, colore, bianchi; prese | collegare l'account con lo *User Code* e un QR (le local key si leggono da sole) |
 | **TP-Link Tapo** | prese P1xx, lampadine e strisce L5xx/L9xx: accensione, luminosità, colore, bianco 2500-6500 K | account TP-Link (lo stesso dell'app Tapo) |
-| **Magic Home** | accensione, colore, luminosità, bianco caldo/freddo | niente, vengono trovate in rete |
+| **Magic Home / Surplife** | accensione, colore, luminosità, bianco caldo/freddo (solo modelli Wi-Fi) | niente, vengono trovate in rete |
 | **Broadlink** (RM mini 3, RM pro, RM4) | telecomandi IR e RF: impara i tasti e inviali | dispositivo non bloccato nell'app Broadlink |
 
-**Collega i tuoi account e tocca *Sincronizza***: il PC legge l'elenco dei dispositivi, li trova in rete e li
-aggiunge con i nomi che hanno nelle app originali. Le azioni funzionano da pulsanti, macro, widget e AI
+**Tocca *Aggiungi dispositivi*** e scegli l'app che usi (o "Non lo so: cerca tutto"): una procedura guidata collega
+l'account o cerca in rete, poi il PC aggiunge i dispositivi con i nomi che hanno nelle app originali. *Aggiorna* rilegge
+account e rete quando ne compri uno nuovo o cambia un indirizzo. Le azioni funzionano da pulsanti, macro, widget e AI
 (“spegni tutte le luci”, per nome o per stanza). Password e token restano sul PC, cifrati con DPAPI.
 
 Si gestisce da **Impostazioni → Casa smart**; nella Home ci sono i widget *Casa smart* e *Telecomando*.
@@ -240,7 +241,7 @@ dispositivi Tuya).
 | Dove | Cosa |
 |---|---|
 | Home → **Personalizza** | aggiungi, sposta, ridimensiona e rimuovi widget |
-| Impostazioni → **Casa smart** | ricerca in rete, account Smart Life e TP-Link, *Sincronizza*, apprendimento tasti |
+| Impostazioni → **Casa smart** | *Aggiungi dispositivi* (procedura guidata), *Aggiorna*, dispositivi per stanza, apprendimento tasti |
 | Impostazioni → **AI** | provider, modello, endpoint e API key (salvata nel Keystore di Android) |
 | Impostazioni → **Account Google** | collegamento di Gmail e Calendar per Aurora (Client ID e secret del tuo client OAuth) |
 | Aurora → **Impostazioni** | chiave Gemini, modello, modelli di riserva, riserva OpenAI o FreeLLMAPI, voce |

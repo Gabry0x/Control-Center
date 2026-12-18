@@ -17,6 +17,13 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 - App: Impostazioni → **Accesso da fuori casa** con interruttore, stato e link a Tailscale nel Play Store. L'app prova
   prima la rete di casa e poi Tailscale, si ricollega subito quando cambi rete (Wi‑Fi ↔ dati) e in Home mostra
   **"Connesso da remoto"**.
+- **Casa smart più semplice**: un solo tasto *Aggiungi dispositivi* apre una procedura guidata. Scegli l'app che usi
+  (Smart Life, Tapo, Broadlink, Magic Home, **Surplife**, oppure "Non lo so: cerca tutto"); per Smart Life incolli lo
+  User Code e inquadri il QR sul PC, poi ricerca e aggiunta partono da sole; per i dispositivi trovati in rete scegli
+  con le spunte quali aggiungere (nomi già pronti, niente IP da scrivere). I dispositivi sono divisi per stanza, gli
+  errori dicono la causa probabile ("non risponde: è acceso? stessa Wi‑Fi?") con *Riprova*. IP a mano, progetto
+  Tuya IoT e scollegamento degli account sono in *Opzioni avanzate*. Surplife usa lo stesso protocollo di Magic Home
+  (solo modelli Wi‑Fi).
 
 ### Come configurare Tailscale (una volta sola, circa 5 minuti)
 1. **PC**: installa Tailscale da <https://tailscale.com/download/windows>, accedi (Google, Microsoft, GitHub o Apple)

@@ -1,7 +1,6 @@
 package com.pcc.app.features.smarthome
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,20 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,153 +31,229 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pcc.app.LocalContainer
 import com.pcc.app.LocalSnackbar
 import com.pcc.app.ui.components.PccCard
 import com.pcc.app.ui.components.SectionTitle
 import com.pcc.app.ui.theme.Tokens
+import com.pcc.core.agent.AgentClient
 import com.pcc.core.model.Actions
-import com.pcc.core.smarthome.DiscoveredSmartDevice
 import com.pcc.core.smarthome.SmartAccounts
 import com.pcc.core.smarthome.SmartDevice
 import com.pcc.core.smarthome.SmartDeviceInput
-import com.pcc.core.smarthome.SmartLifeQr
 import com.pcc.core.smarthome.SmartHome
+import com.pcc.core.smarthome.SmartSetup
 import com.pcc.core.smarthome.SmartSyncResult
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/** Pages of the screen: the list, then the guided steps of "Aggiungi dispositivi". */
+private enum class Page { HOME, CHOOSE, SMART_LIFE, TAPO, FOUND, RESULT }
+
 /**
- * Smart-home management: TP-Link and Tuya accounts (stored encrypted on the PC, never on the phone), LAN search,
- * adding/editing devices, and learning remote buttons. Everyday control is in the Home widgets.
+ * Settings → Casa smart. One "Aggiungi dispositivi" button leads through: which app → link it (Smart Life QR, Tapo
+ * login) or search the LAN (Broadlink, Magic Home, Surplife) → what was found/added. Accounts are stored encrypted on
+ * the PC, never on the phone. Manual add by IP and the Tuya IoT project are under "Opzioni avanzate".
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SmartHomeScreen(onBack: () -> Unit) {
     val c = LocalContainer.current
     val snackbar = LocalSnackbar.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    var page by remember { mutableStateOf(Page.HOME) }
     var devices by remember { mutableStateOf<List<SmartDevice>?>(null) }
     var accounts by remember { mutableStateOf<SmartAccounts?>(null) }
-    var found by remember { mutableStateOf<List<DiscoveredSmartDevice>?>(null) }
-    var searching by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+    var advancedOpen by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SmartDeviceInput?>(null) }
     var removing by remember { mutableStateOf<SmartDevice?>(null) }
     var learning by remember { mutableStateOf<SmartDevice?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    // wizard state
+    var source by remember { mutableStateOf(SmartSetup.Source.ALL) }
+    var candidates by remember { mutableStateOf<List<SmartSetup.Candidate>?>(null) }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var result by remember { mutableStateOf<SmartSyncResult?>(null) }
+    var smartLife by remember { mutableStateOf(SmartLifeUi()) }
+    var smartLifeJob by remember { mutableStateOf<Job?>(null) }
+    var tapoEmail by remember { mutableStateOf("") }
+    var tapoPassword by remember { mutableStateOf("") }
 
-    fun agentCall(block: suspend (com.pcc.core.agent.AgentClient) -> Unit) = scope.launch {
+    fun agentCall(block: suspend (AgentClient) -> Unit) = scope.launch {
         val agent = c.agent() ?: run { error = "Nessun PC collegato"; return@launch }
         try { block(agent); error = null }
-        catch (e: Exception) { snackbar.showSnackbar(e.message ?: "Operazione non riuscita") }
+        catch (e: Exception) { snackbar.showSnackbar(SmartSetup.explain(e.message ?: "Operazione non riuscita")) }
     }
-    var syncing by remember { mutableStateOf(false) }
-    var lastSync by remember { mutableStateOf<SmartSyncResult?>(null) }
-    fun sync() {
-        if (syncing) return
-        syncing = true
-        agentCall { a ->
-            try {
-                snackbar.showSnackbar("Leggo gli account e cerco in rete…")
-                val r = a.syncSmartHome()
-                lastSync = r
-                devices = SmartHome.sorted(a.smartDevices(withState = true))
-                snackbar.showSnackbar(r.summary())
-            } finally { syncing = false }
-        }
-    }
-    fun reload() = agentCall { a ->
-        devices = SmartHome.sorted(a.smartDevices(withState = true))
-        accounts = a.smartAccounts()
-    }
+    suspend fun loadDevices(a: AgentClient) { devices = SmartHome.sorted(a.smartDevices(withState = true)) }
+    fun reload() = agentCall { a -> loadDevices(a); accounts = a.smartAccounts() }
     LaunchedEffect(Unit) { reload() }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Tokens.pad), verticalArrangement = Arrangement.spacedBy(Tokens.gap)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Indietro") }
-            Text("Casa smart", style = MaterialTheme.typography.titleLarge)
-        }
-        Text("Il PC comanda i dispositivi in rete locale. Password e chiavi restano sul PC, cifrate (DPAPI): il telefono non le conserva.",
-            style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
-        error?.let { Text(it, color = Tokens.warn, style = MaterialTheme.typography.bodySmall) }
+    fun goHome() { smartLifeJob?.cancel(); smartLife = smartLife.copy(waiting = false, qr = null, secondsLeft = null, busy = null); busy = null; page = Page.HOME }
 
-        // ---- devices
-        PccCard {
-            SectionTitle("Dispositivi") {
-                IconButton(onClick = { editing = SmartDeviceInput(provider = "magichome", kind = SmartHome.LIGHT) }) { Icon(Icons.Rounded.Add, "Aggiungi a mano") }
-            }
-            val list = devices
-            when {
-                list == null -> CircularProgressIndicator(Modifier.size(24.dp))
-                list.isEmpty() -> Text("Nessun dispositivo. Collega i tuoi account e tocca \"Sincronizza\", oppure usa \"Cerca in rete\" o +.", style = MaterialTheme.typography.bodySmall, color = Tokens.muted)
-                else -> list.forEach { d ->
-                    DeviceRow(d, onEdit = { editing = d.toInput() }, onRemove = { removing = d }, onLearn = { learning = d },
-                        onDeleteButton = { b -> scope.launch {
-                            val r = c.engine.execute(Actions.of("smarthome.remote_delete", "Elimina tasto", "device" to d.id, "button" to b))
-                            snackbar.showSnackbar(r.message); reload()
-                        } })
+    /** Reads every linked account and the LAN, adds what is new, then shows the result page. */
+    fun syncAndShow(label: String) {
+        busy = label
+        agentCall { a ->
+            try {
+                val r = a.syncSmartHome()
+                result = r
+                loadDevices(a)
+                accounts = a.smartAccounts()
+                page = Page.RESULT
+            } finally { busy = null; smartLife = smartLife.copy(busy = null) }
+        }
+    }
+
+    fun search() {
+        candidates = null; selected = emptySet(); page = Page.FOUND
+        agentCall { a ->
+            val found = SmartSetup.filter(a.discoverSmartDevices(), source)
+            val list = SmartSetup.candidates(found, devices.orEmpty().map { it.name })
+            candidates = list
+            selected = list.filter { it.addable }.map { it.key }.toSet()
+        }.invokeOnCompletion { if (candidates == null) candidates = emptyList() }
+    }
+
+    fun pick(s: SmartSetup.Source) {
+        source = s
+        when (s) {
+            SmartSetup.Source.SMART_LIFE -> page = Page.SMART_LIFE
+            SmartSetup.Source.TAPO -> { tapoEmail = accounts?.tapo?.email.orEmpty(); page = Page.TAPO }
+            else -> search()
+        }
+    }
+
+    fun addSelected() {
+        val chosen = candidates.orEmpty().filter { it.key in selected && it.addable }
+        busy = if (chosen.size == 1) "Aggiungo ${chosen[0].name}…" else "Aggiungo ${chosen.size} dispositivi…"
+        agentCall { a ->
+            val added = mutableListOf<String>(); val errors = mutableListOf<String>()
+            try {
+                chosen.forEach { cand ->
+                    try { added += a.saveSmartDevice(SmartSetup.input(cand)).name }
+                    catch (e: Exception) { errors += "${cand.name}: ${e.message ?: "non aggiunto"}" }
                 }
+                loadDevices(a)
+                result = SmartSyncResult(added = added, errors = errors, devices = devices?.size ?: 0)
+                page = Page.RESULT
+            } finally { busy = null }
+        }
+    }
+
+    fun showSmartLifeQr() {
+        smartLifeJob?.cancel()
+        smartLifeJob = scope.launch {
+            val agent = c.agent() ?: run { snackbar.showSnackbar("Nessun PC collegato"); return@launch }
+            try {
+                val q = agent.startSmartLifeLogin(smartLife.userCode)
+                smartLife = smartLife.copy(waiting = true, qr = qrImage(q.png), shownOnPc = q.shownOnPc, secondsLeft = 300)
+                repeat(150) { i -> // about 5 minutes
+                    delay(2_000)
+                    smartLife = smartLife.copy(secondsLeft = 300 - (i + 1) * 2)
+                    val p = agent.pollSmartLifeLogin()
+                    if (p.done) {
+                        accounts = p.accounts ?: agent.smartAccounts()
+                        smartLife = smartLife.copy(waiting = false, qr = null, secondsLeft = null, busy = "Collegato. Cerco i tuoi dispositivi in rete…")
+                        syncAndShow("Collegato. Cerco i tuoi dispositivi in rete…")
+                        return@launch
+                    }
+                }
+                smartLife = smartLife.copy(waiting = false, qr = null, secondsLeft = null)
+                snackbar.showSnackbar("Il QR è scaduto: tocca di nuovo Mostra QR")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                smartLife = smartLife.copy(waiting = false, qr = null, secondsLeft = null)
+                snackbar.showSnackbar(SmartSetup.explain(e.message ?: "Collegamento non riuscito"))
             }
         }
+    }
 
-        // ---- LAN search
-        PccCard {
-            SectionTitle("Cerca in rete") {
-                if (searching) CircularProgressIndicator(Modifier.size(20.dp))
-                else IconButton(onClick = { searching = true; agentCall { a -> try { found = a.discoverSmartDevices() } finally { searching = false } } }) { Icon(Icons.Rounded.Search, "Cerca") }
-            }
-            Text("Trova Magic Home, Tapo, Broadlink e Smart Life/Tuya sulla stessa rete del PC (circa 7 secondi).", style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
-            found?.let { list ->
-                if (list.isEmpty()) Text("Nessun dispositivo trovato. Il PC è sulla stessa rete Wi-Fi/LAN? Il firewall di Windows può bloccare le risposte UDP.",
-                    style = MaterialTheme.typography.bodySmall, color = Tokens.warn)
-                list.forEach { f ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${f.name ?: SmartHome.providerLabel(f.provider)}", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(listOfNotNull(SmartHome.providerLabel(f.provider), f.host, f.model, f.tuyaVersion?.let { "v$it" }).joinToString(" · "),
-                                style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
-                            f.note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = Tokens.warn) }
+    BackHandler(enabled = page != Page.HOME) {
+        page = when (page) { Page.SMART_LIFE, Page.TAPO, Page.FOUND -> { smartLifeJob?.cancel(); smartLife = smartLife.copy(waiting = false, qr = null); Page.CHOOSE }; else -> { goHome(); Page.HOME } }
+    }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Tokens.pad), verticalArrangement = Arrangement.spacedBy(Tokens.gap)) {
+        val backToChoose = { smartLifeJob?.cancel(); smartLife = smartLife.copy(waiting = false, qr = null); page = Page.CHOOSE }
+        when (page) {
+            Page.HOME -> {
+                SetupHeader("Casa smart", onBack)
+                SmartHomeOverview(
+                    devices = devices, accounts = accounts, refreshing = refreshing, error = error,
+                    onAdd = { page = Page.CHOOSE },
+                    onRefresh = {
+                        refreshing = true
+                        agentCall { a ->
+                            try { val r = a.syncSmartHome(); loadDevices(a); snackbar.showSnackbar(r.summary()) } finally { refreshing = false }
                         }
-                        if (f.addedAs != null) Text("Aggiunto", style = MaterialTheme.typography.labelSmall, color = Tokens.ok)
-                        else TextButton(onClick = { editing = f.toInput() }) { Text("Aggiungi") }
+                    },
+                    onRetryStates = { agentCall { a -> loadDevices(a) } },
+                    onEdit = { editing = it.toInput() }, onRemove = { removing = it }, onLearn = { learning = it },
+                    onDeleteButton = { d, b -> scope.launch {
+                        val r = c.engine.execute(Actions.of("smarthome.remote_delete", "Elimina tasto", "device" to d.id, "button" to b))
+                        snackbar.showSnackbar(r.message); reload()
+                    } },
+                    advancedOpen = advancedOpen, onToggleAdvanced = { advancedOpen = !advancedOpen },
+                ) {
+                    AdvancedOptions(
+                        accounts, onManualAdd = { editing = SmartDeviceInput(provider = "magichome", kind = SmartHome.LIGHT) },
+                        onUnlink = { p -> agentCall { a -> accounts = a.clearSmartAccount(p) } },
+                    ) {
+                        accounts?.let { acc ->
+                            TuyaCloudCard(acc, onSave = { id, secret, region -> agentCall { a -> accounts = a.setTuyaCloud(id, secret, region); syncAndShow("Progetto Tuya salvato. Cerco i dispositivi…"); page = Page.FOUND } },
+                                onClear = { agentCall { a -> accounts = a.clearSmartAccount("tuya") } })
+                        }
                     }
                 }
             }
-        }
-
-        // ---- accounts
-        accounts?.let { acc ->
-            PccCard {
-                SectionTitle("I tuoi account") {
-                    if (syncing) CircularProgressIndicator(Modifier.size(20.dp))
-                }
-                Text("Collega Smart Life e TP-Link: il PC legge l'elenco dei dispositivi (nomi e chiavi), li trova in rete e li aggiunge. " +
-                    "Magic Home e Broadlink non hanno bisogno dell'account: vengono aggiunti dalla rete.",
-                    style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
-                Button(enabled = !syncing, onClick = { sync() }) { Text("Sincronizza tutti i dispositivi") }
-                lastSync?.let { r ->
-                    Text(r.summary(), style = MaterialTheme.typography.bodySmall, color = if (r.errors.isEmpty()) Tokens.muted else Tokens.warn)
-                    r.needs.forEach { Text(it, style = MaterialTheme.typography.labelSmall, color = Tokens.warn) }
-                }
+            Page.CHOOSE -> ChooseSourceStep(accounts, onBack = { goHome() }, onPick = { pick(it) })
+            Page.SMART_LIFE -> SmartLifeStep(
+                linked = accounts?.smartLife?.configured == true, ui = smartLife, onBack = backToChoose,
+                onUserCode = { smartLife = smartLife.copy(userCode = it.trim()) },
+                onPaste = { clipboard.getText()?.text?.trim()?.let { smartLife = smartLife.copy(userCode = it) } },
+                onShowQr = { showSmartLifeQr() },
+                onSearch = { smartLife = smartLife.copy(busy = "Cerco i tuoi dispositivi in rete…"); syncAndShow("Cerco i tuoi dispositivi in rete…") },
+                onAdvanced = { goHome(); advancedOpen = true },
+            )
+            Page.TAPO -> TapoStep(
+                linkedEmail = accounts?.tapo?.takeIf { it.configured }?.email, email = tapoEmail, password = tapoPassword, busy = busy,
+                onBack = backToChoose, onEmail = { tapoEmail = it.trim() }, onPassword = { tapoPassword = it },
+                onSave = {
+                    val email = tapoEmail; val pw = tapoPassword
+                    tapoPassword = ""
+                    busy = "Salvo l'account sul PC e cerco i dispositivi…"
+                    agentCall { a ->
+                        try { accounts = a.setTapoAccount(email, pw) } catch (e: Exception) { busy = null; throw e }
+                        syncAndShow("Account salvato. Cerco i dispositivi…")
+                    }
+                },
+                onSearch = { syncAndShow("Cerco i tuoi dispositivi in rete…") },
+            )
+            Page.FOUND -> FoundStep(
+                candidates, selected, busy, onBack = backToChoose,
+                onToggle = { k -> selected = if (k in selected) selected - k else selected + k },
+                onAdd = { addSelected() }, onSearchAgain = { search() },
+                onLink = { m -> pick(if (m == SmartSetup.Missing.TAPO) SmartSetup.Source.TAPO else SmartSetup.Source.SMART_LIFE) },
+            )
+            Page.RESULT -> {
+                val r = result
+                if (r != null) SyncResultStep(r, onBack = { goHome() }, onDone = { goHome() }, onSearchAgain = { page = Page.CHOOSE })
+                else LaunchedEffect(Unit) { page = Page.HOME }
             }
-            SmartLifeCard(acc, onLinked = { linked -> accounts = linked; snackbar.showSnackbar("Smart Life collegato"); sync() },
-                onClear = { agentCall { a -> accounts = a.clearSmartAccount("smartlife") } })
-            TapoAccountCard(acc, onSave = { email, pw -> agentCall { a -> accounts = a.setTapoAccount(email, pw); snackbar.showSnackbar("Account TP-Link salvato sul PC"); sync() } },
-                onClear = { agentCall { a -> accounts = a.clearSmartAccount("tapo") } })
-            TuyaCloudCard(acc, onSave = { id, secret, region -> agentCall { a -> accounts = a.setTuyaCloud(id, secret, region); snackbar.showSnackbar("Progetto Tuya salvato sul PC"); sync() } },
-                onClear = { agentCall { a -> accounts = a.clearSmartAccount("tuya") } })
         }
         Spacer(Modifier.height(32.dp))
     }
 
     editing?.let { input ->
         DeviceDialog(input, onDismiss = { editing = null }, onSave = { saved ->
-            agentCall { a -> a.saveSmartDevice(saved); editing = null; devices = SmartHome.sorted(a.smartDevices(withState = true)); found = found?.map { if (it.host == saved.host && it.provider == saved.provider) it.copy(addedAs = saved.name) else it } }
+            agentCall { a -> a.saveSmartDevice(saved); editing = null; loadDevices(a) }
         })
     }
     removing?.let { d ->
@@ -203,49 +269,6 @@ fun SmartHomeScreen(onBack: () -> Unit) {
 
 private fun SmartDevice.toInput() = SmartDeviceInput(id = id, name = name, provider = provider, kind = kind, host = host, room = room, mac = mac,
     model = model, tuyaId = tuyaId, tuyaVersion = tuyaVersion, devType = devType, protocol = protocol)
-
-private fun DiscoveredSmartDevice.toInput() = SmartDeviceInput(name = name, provider = provider, kind = kind, host = host, mac = mac, model = model,
-    tuyaId = tuyaId, tuyaVersion = tuyaVersion?.takeIf { it in listOf("3.3", "3.4", "3.5") } ?: if (provider == "tuya") "3.3" else null, devType = devType)
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DeviceRow(d: SmartDevice, onEdit: () -> Unit, onRemove: () -> Unit, onLearn: () -> Unit, onDeleteButton: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(d.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(SmartHome.providerLabel(d.provider), SmartHome.kindLabel(d.kind), d.room, d.host).joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
-                val s = d.state
-                when {
-                    s == null -> {}
-                    !s.online -> Text(s.error ?: "Non raggiungibile", style = MaterialTheme.typography.labelSmall, color = Tokens.warn)
-                    else -> Text("In linea" + (s.on?.let { if (it) " · acceso" else " · spento" } ?: ""), style = MaterialTheme.typography.labelSmall, color = Tokens.ok)
-                }
-                if (d.provider == "tuya" && !d.hasLocalKey) Text("Manca la local key", style = MaterialTheme.typography.labelSmall, color = Tokens.warn)
-            }
-            IconButton(onClick = onEdit) { Icon(Icons.Rounded.Edit, "Modifica ${d.name}") }
-            IconButton(onClick = onRemove) { Icon(Icons.Rounded.Delete, "Rimuovi ${d.name}") }
-        }
-        if (d.kind == SmartHome.REMOTE) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                d.buttons.forEach { b ->
-                    FilterChip(selected = false, onClick = {}, label = { Text(b.name + if (b.signal == "rf") " (RF)" else "") })
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onLearn) { Text("Impara un tasto") }
-                if (d.buttons.isNotEmpty()) {
-                    var deleting by remember { mutableStateOf(false) }
-                    TextButton(onClick = { deleting = true }) { Text("Elimina tasti…") }
-                    if (deleting) AlertDialog(onDismissRequest = { deleting = false }, title = { Text("Elimina un tasto") },
-                        text = { Column { d.buttons.forEach { b -> TextButton(onClick = { deleting = false; onDeleteButton(b.name) }) { Text(b.name) } } } },
-                        confirmButton = { TextButton(onClick = { deleting = false }) { Text("Chiudi") } })
-                }
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -280,12 +303,12 @@ private fun DeviceDialog(initial: SmartDeviceInput, onDismiss: () -> Unit, onSav
                     listOf(SmartHome.LIGHT, SmartHome.PLUG).forEach { k -> FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(SmartHome.kindLabel(k)) }) }
                 }
                 if (provider == "broadlink") OutlinedTextField(mac, { mac = it.trim() }, label = { Text("MAC (dalla ricerca in rete)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (provider == "tapo") Text("Serve l'account TP-Link (sezione Account più sotto).", style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
+                if (provider == "tapo") Text("Collega prima l'account Tapo da Aggiungi dispositivi.", style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
                 if (provider == "tuya") {
                     OutlinedTextField(tuyaId, { tuyaId = it.trim() }, label = { Text("ID dispositivo Tuya") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(localKey, { localKey = it.trim() }, label = { Text(if (isNew) "Local key (16 caratteri)" else "Nuova local key (vuoto = invariata)") },
                         singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
-                        supportingText = { Text("Più semplice: importa dal cloud Tuya (sezione Account).") })
+                        supportingText = { Text("Più semplice: collega Smart Life da Aggiungi dispositivi, la chiave arriva da sola.") })
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("3.3", "3.4", "3.5").forEach { v -> FilterChip(selected = tuyaVersion == v, onClick = { tuyaVersion = v }, label = { Text("v$v") }) }
                     }
@@ -348,25 +371,6 @@ private fun LearnDialog(d: SmartDevice, onDismiss: () -> Unit) {
     )
 }
 
-@Composable
-private fun TapoAccountCard(acc: SmartAccounts, onSave: (String, String) -> Unit, onClear: () -> Unit) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    PccCard {
-        SectionTitle("Account TP-Link (Tapo)")
-        Text(if (acc.tapo.configured) "Collegato: ${acc.tapo.email}" else "Non collegato. Usa l'email e la password dell'app Tapo: servono per l'elenco e per comandarli.",
-            style = MaterialTheme.typography.labelSmall, color = if (acc.tapo.configured) Tokens.ok else Tokens.muted)
-        OutlinedTextField(email, { email = it.trim() }, label = { Text("Email TP-Link") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
-        OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = email.contains('@') && password.isNotEmpty(), onClick = { onSave(email, password); password = "" }) { Text("Salva sul PC") }
-            if (acc.tapo.configured) TextButton(onClick = onClear) { Text("Rimuovi") }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TuyaCloudCard(acc: SmartAccounts, onSave: (String, String, String) -> Unit, onClear: () -> Unit) {
@@ -376,7 +380,7 @@ private fun TuyaCloudCard(acc: SmartAccounts, onSave: (String, String, String) -
     PccCard {
         SectionTitle("Alternativa: progetto Tuya IoT")
         Text(
-            "Solo se il collegamento Smart Life qui sopra non funziona: crea un progetto Cloud su iot.tuya.com (Data Center: Central Europe), " +
+            "Solo se il collegamento Smart Life non funziona: crea un progetto Cloud su iot.tuya.com (Data Center: Central Europe), " +
                 "collega l'app Smart Life con il QR (Devices → Link App Account) e copia qui Access ID e Access Secret.",
             style = MaterialTheme.typography.labelSmall, color = Tokens.muted,
         )
@@ -395,54 +399,3 @@ private fun TuyaCloudCard(acc: SmartAccounts, onSave: (String, String, String) -
     }
 }
 
-/**
- * Smart Life / Tuya Smart: the user copies the User Code from the app, the PC asks for a QR code, and the Smart Life
- * app scans it (shown on the PC screen too, since a phone cannot scan its own screen) and approves.
- */
-@Composable
-private fun SmartLifeCard(acc: SmartAccounts, onLinked: suspend (SmartAccounts) -> Unit, onClear: () -> Unit) {
-    val c = LocalContainer.current
-    val snackbar = LocalSnackbar.current
-    val scope = rememberCoroutineScope()
-    var userCode by remember { mutableStateOf("") }
-    var qr by remember { mutableStateOf<SmartLifeQr?>(null) }
-    var waiting by remember { mutableStateOf(false) }
-    PccCard {
-        SectionTitle("Smart Life / Tuya Smart") { if (waiting) CircularProgressIndicator(Modifier.size(20.dp)) }
-        if (acc.smartLife.configured) {
-            Text("Collegato${acc.smartLife.username?.let { ": $it" } ?: ""}", style = MaterialTheme.typography.labelSmall, color = Tokens.ok)
-            TextButton(onClick = onClear) { Text("Scollega") }
-        } else {
-        Text("1. Nell'app Smart Life: Io → Impostazioni (ingranaggio) → Account e sicurezza → User Code, e copialo qui.\n" +
-            "2. Tocca \"Mostra QR\": compare sullo schermo del PC. Inquadralo con l'app Smart Life (icona di scansione in alto a destra) e conferma.",
-            style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
-        OutlinedTextField(userCode, { userCode = it.trim() }, label = { Text("User Code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Button(enabled = userCode.length >= 4 && !waiting, onClick = {
-            scope.launch {
-                val agent = c.agent() ?: return@launch
-                try {
-                    val q = agent.startSmartLifeLogin(userCode)
-                    qr = q
-                    waiting = true
-                    if (!q.shownOnPc) snackbar.showSnackbar("Inquadra il QR qui sotto da un altro telefono o tablet con l'app Smart Life")
-                    repeat(150) { // about 5 minutes
-                        kotlinx.coroutines.delay(2_000)
-                        val p = agent.pollSmartLifeLogin()
-                        if (p.done) { qr = null; waiting = false; onLinked(p.accounts ?: agent.smartAccounts()); return@launch }
-                    }
-                    snackbar.showSnackbar("QR scaduto: generane uno nuovo")
-                } catch (e: Exception) {
-                    snackbar.showSnackbar(e.message ?: "Collegamento non riuscito")
-                } finally { waiting = false }
-            }
-        }) { Text(if (waiting) "In attesa della conferma…" else "Mostra QR") }
-        qr?.let { q ->
-            Text(if (q.shownOnPc) "QR aperto sullo schermo del PC. Eccolo anche qui, se vuoi inquadrarlo da un altro dispositivo:" else "Inquadra questo QR con l'app Smart Life:",
-                style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
-            qrImage(q.png)?.let { img ->
-                Image(img, "QR Smart Life", Modifier.size(200.dp).background(androidx.compose.ui.graphics.Color.White).padding(8.dp))
-            }
-        }
-        }
-    }
-}
