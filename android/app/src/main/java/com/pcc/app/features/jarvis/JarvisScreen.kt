@@ -74,6 +74,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -127,6 +128,8 @@ fun JarvisScreen(onBack: () -> Unit) {
     val ears by c.jarvis.ears.collectAsStateWithLifecycle()
     val heard by c.jarvis.heard.collectAsStateWithLifecycle()
     val wakeWord by c.jarvis.wakeWord.collectAsStateWithLifecycle()
+    val wakeOnDevice by c.jarvis.wakeOnDevice.collectAsStateWithLifecycle()
+    var offlineHelp by rememberSaveable { mutableStateOf(false) }
     val speaking by c.jarvis.voice.speaking.collectAsStateWithLifecycle()
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val speak by c.jarvis.voice.speakReplies.collectAsStateWithLifecycle()
@@ -260,6 +263,14 @@ fun JarvisScreen(onBack: () -> Unit) {
                         ui.error != null && !listening && !speaking -> Notice(ui.error!!, action = "Impostazioni") { settingsOpen = true }
                         ui.loaded && !ui.configured -> Notice("Inserisci la chiave API gratuita di Google AI Studio (aistudio.google.com/apikey) per usare Gemini.", action = "Imposta") { settingsOpen = true }
                     }
+                    // Privacy: the wake phrase is heard only on the phone; without the offline Italian the waiting pauses.
+                    if (wakeWord && !listening) when (wakeOnDevice) {
+                        VoiceInput.OnDeviceWake.NO_ITALIAN -> Notice("«Aurora, svegliati» è in pausa: ascolto solo sul telefono, senza server esterni, e manca l'italiano offline.", action = "Scarica") {
+                            if (!c.jarvis.downloadOfflineItalian()) offlineHelp = true
+                        }
+                        VoiceInput.OnDeviceWake.UNSUPPORTED -> Notice("«Aurora, svegliati» è spento: questo telefono non riconosce la voce senza server esterni. Usa il microfono o scrivi.", action = "Perché") { offlineHelp = true }
+                        VoiceInput.OnDeviceWake.READY -> {}
+                    }
                     when {
                         listening -> AuroraHeardText(heard, Modifier.padding(horizontal = 16.dp), fontSize = textSize)
                         speech != null -> AuroraSpokenText(speech, Modifier.fillMaxWidth().weight(1f, fill = false).padding(horizontal = 12.dp), fontSize = textSize)
@@ -319,6 +330,7 @@ fun JarvisScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(24.dp))
     }
     if (settingsOpen) JarvisSettingsSheet(onDismiss = { settingsOpen = false })
+    if (offlineHelp) OfflineItalianHelp(wakeOnDevice == VoiceInput.OnDeviceWake.UNSUPPORTED) { offlineHelp = false }
 }
 
 @Composable
@@ -334,6 +346,22 @@ private fun Bubble(line: JarvisLine) {
             Text(line.text, style = MaterialTheme.typography.bodyMedium, color = if (user) Color.White else MaterialTheme.colorScheme.onSurface)
         }
     }
+}
+
+@Composable
+private fun OfflineItalianHelp(unsupported: Boolean, onClose: () -> Unit) {
+    AlertDialog(onDismissRequest = onClose, confirmButton = { TextButton(onClick = onClose) { Text("OK") } },
+        title = { Text("Ascolto solo sul telefono") },
+        text = {
+            Text(if (unsupported)
+                "Mentre aspetta «Aurora, svegliati» l'app usa solo il riconoscimento vocale sul dispositivo, così quello che dici prima non va a nessun server. " +
+                    "Questo telefono non lo ha (serve Android 12 o successivo con il riconoscimento sul dispositivo): l'attesa resta spenta. Puoi sempre usare il microfono o scrivere."
+            else
+                "Mentre aspetta «Aurora, svegliati» l'app usa solo il riconoscimento vocale sul dispositivo, così quello che dici prima non va a nessun server. Manca l'italiano offline:\n\n" +
+                    "1. Impostazioni di Android → Sistema → Lingue → Riconoscimento vocale sul dispositivo (o Riconoscimento vocale offline) → aggiungi Italiano.\n" +
+                    "2. Se non c'è: app Google → foto profilo → Impostazioni → Voce → Riconoscimento vocale offline → Tutte → Italiano.\n" +
+                    "3. Finito il download riapri PC Control Center: l'attesa riparte da sola.")
+        })
 }
 
 @Composable

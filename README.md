@@ -159,7 +159,9 @@ gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
 
 - **"Aurora, svegliati"**: il telefono aspetta la frase e poi ascolta la richiesta, anche con l'app in background
   (notifica fissa "Aurora ti ascolta", con il tasto Disattiva). Puoi dire tutto insieme: "Aurora svegliati, accendi
-  la luce". Quando Aurora ti fa una domanda, ascolta da sola la risposta.
+  la luce". Quando Aurora ti fa una domanda, ascolta da sola la risposta. L'attesa usa **solo il riconoscimento vocale sul telefono**:
+  quello che dici prima di "svegliati" non va a nessun server e non viene salvato (serve l'italiano offline, vedi il
+  CHANGELOG 2.11.0).
 - L'AI è l'**API ufficiale Gemini** con una **chiave gratuita** di Google AI Studio
   ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)), da inserire in *Aurora → Impostazioni*.
   Modello predefinito `gemini-flash-latest`, con modelli di riserva quando finisce il limite gratuito.
@@ -174,6 +176,11 @@ gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
   chiedi ad Aurora "leggimi le email di oggi", "cosa mi ha scritto il professore?", "cosa ho domani?", "quando sono
   libero questa settimana?". Il client OAuth è il tuo (Google Cloud Console): guida in
   [documentation/GOOGLE.md](documentation/GOOGLE.md).
+
+- **ChatGPT come primo modello** con il tuo abbonamento (anche Free o Go): Aurora chiede prima a ChatGPT, poi a
+  Gemini e poi a FreeLLMAPI quando il piano arriva al limite; con dati sensibili chiede conferma prima di cambiare
+  servizio. Login dall'app, nel browser del PC: guida in [documentation/CHATGPT.md](documentation/CHATGPT.md).
+  Usa lo stesso accesso di Codex, che non è un'integrazione ufficiale per altre app: OpenAI potrebbe bloccarlo.
 
 > [!WARNING]
 > I proxy che trasformano l'abbonamento Google AI Pro in una API (login di Gemini CLI) non sono supportati: i termini
@@ -244,7 +251,7 @@ dispositivi Tuya).
 | Impostazioni → **Casa smart** | *Aggiungi dispositivi* (procedura guidata), *Aggiorna*, dispositivi per stanza, apprendimento tasti |
 | Impostazioni → **AI** | provider, modello, endpoint e API key (salvata nel Keystore di Android) |
 | Impostazioni → **Account Google** | collegamento di Gmail e Calendar per Aurora (Client ID e secret del tuo client OAuth) |
-| Aurora → **Impostazioni** | chiave Gemini, modello, modelli di riserva, riserva OpenAI o FreeLLMAPI, voce |
+| Aurora → **Impostazioni** | accesso a ChatGPT ([guida](documentation/CHATGPT.md)), chiave Gemini, modello, modelli di riserva, riserva OpenAI o FreeLLMAPI, dati sensibili, voce |
 | Impostazioni → **Aggiornamenti** | controllo e installazione della nuova versione |
 | Moduli → **WhatsApp** → contacts | rubrica, es. `{"Marco": "+39 333 1234567"}` |
 | Impostazioni → **Accesso da fuori casa** | Aurora e stato del PC anche fuori casa, tramite Tailscale ([guida](documentation/FUORI-CASA.md)) |

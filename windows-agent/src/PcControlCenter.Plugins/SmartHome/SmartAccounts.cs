@@ -125,21 +125,27 @@ public sealed class SmartLifeCloud(HttpClient http)
 
     public SmartLifeCloud WithTokens(Tokens t) { Current = t; return this; }
 
-    private async Task<JsonNode?> RequestAsync(string path, JsonObject? query, CancellationToken ct)
+    private Task<JsonNode?> RequestAsync(string path, JsonObject? query, CancellationToken ct) => RequestAsync(HttpMethod.Get, path, query, null, ct);
+
+    /// <summary>A signed request; query and body are encrypted as "encdata" like the Smart Life app does.</summary>
+    private async Task<JsonNode?> RequestAsync(HttpMethod method, string path, JsonObject? query, JsonObject? body, CancellationToken ct)
     {
         var t = Current ?? throw new SmartHomeException("Account Smart Life non collegato");
         var rid = Guid.NewGuid().ToString();
         var hashKey = HashKey(rid, t.RefreshToken);
         var secret = RequestSecret(rid, hashKey);
         var queryEnc = query is { Count: > 0 } ? Encrypt(query.ToJsonString(), secret) : "";
+        var bodyEnc = body is { Count: > 0 } ? Encrypt(body.ToJsonString(), secret) : "";
         var headers = new List<(string, string)>
         {
             ("X-appKey", ClientId), ("X-requestId", rid), ("X-sid", ""),
             ("X-time", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString()), ("X-token", t.AccessToken),
         };
-        var sign = Sign(hashKey, headers, queryEnc, "");
+        var sign = Sign(hashKey, headers, queryEnc, bodyEnc);
         var url = t.Endpoint + path + (queryEnc.Length > 0 ? "?encdata=" + Uri.EscapeDataString(queryEnc) : "");
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        using var req = new HttpRequestMessage(method, url);
+        if (bodyEnc.Length > 0)
+            req.Content = new StringContent(new JsonObject { ["encdata"] = bodyEnc }.ToJsonString(), Encoding.UTF8, "application/json");
         foreach (var (n, v) in headers) req.Headers.TryAddWithoutValidation(n, v);
         req.Headers.TryAddWithoutValidation("X-sign", sign);
         using var res = await http.SendAsync(req, ct).ConfigureAwait(false);
@@ -199,6 +205,81 @@ public sealed class SmartLifeCloud(HttpClient http)
         }
         return list;
     }
+
+    // ---- live state, commands and scenes through the account (devices off the LAN, sensors, thermostats…)
+
+    /// <summary>A device of the account with its current values by code ("switch_1": true, "temp_current": 215).</summary>
+    public sealed record Thing(string Id, string Name, string Category, string? Product, bool Online, string HomeId, JsonObject Status);
+
+    public sealed record Scene(string Id, string Name, string HomeId);
+
+    private async Task<List<string>> HomeIdsAsync(CancellationToken ct)
+    {
+        var homes = await RequestAsync("/v1.0/m/life/users/homes", null, ct).ConfigureAwait(false);
+        return (homes?.AsArray() ?? new JsonArray())
+            .Select(h => h?["ownerId"]?.ToString() ?? h?["homeId"]?.ToString()).Where(id => !string.IsNullOrEmpty(id)).Select(id => id!).Distinct().ToList();
+    }
+
+    /// <summary>Every device of every home, with the values the cloud last received from it (one request per home).</summary>
+    public async Task<IReadOnlyList<Thing>> ThingsAsync(CancellationToken ct)
+    {
+        var list = new List<Thing>();
+        foreach (var homeId in await HomeIdsAsync(ct).ConfigureAwait(false))
+        {
+            var devices = await RequestAsync("/v1.0/m/life/ha/home/devices", new JsonObject { ["homeId"] = homeId }, ct).ConfigureAwait(false);
+            foreach (var dev in devices?.AsArray() ?? new JsonArray())
+            {
+                var id = dev?["id"]?.ToString();
+                if (string.IsNullOrEmpty(id) || list.Any(d => d.Id == id)) continue;
+                list.Add(new Thing(id, dev?["name"]?.ToString() ?? id, dev?["category"]?.ToString() ?? "", dev?["product_name"]?.ToString(),
+                    dev?["online"] is JsonValue o && o.TryGetValue<bool>(out var on) ? on : true, homeId, StatusOf(dev?["status"])));
+            }
+        }
+        return list;
+    }
+
+    /// <summary>The status list [{code, value}] as an object; the cloud may also send it as an object already.</summary>
+    public static JsonObject StatusOf(JsonNode? status)
+    {
+        var o = new JsonObject();
+        if (status is JsonObject obj)
+        {
+            foreach (var (k, v) in obj) o[k] = v?.DeepClone();
+            return o;
+        }
+        foreach (var item in status as JsonArray ?? new JsonArray())
+            if (item?["code"]?.ToString() is { Length: > 0 } code) o[code] = item["value"]?.DeepClone();
+        return o;
+    }
+
+    /// <summary>What a device reports and accepts: {"functions": [...], "status": [...]} with types, units, ranges.</summary>
+    public async Task<JsonObject> SpecAsync(string deviceId, CancellationToken ct) =>
+        await RequestAsync($"/v1.1/m/life/{Uri.EscapeDataString(deviceId)}/specifications", null, ct).ConfigureAwait(false) as JsonObject ?? new JsonObject();
+
+    /// <summary>Sends values by code ([{code, value}]) through the cloud, which forwards them to the device.</summary>
+    public async Task SendCommandsAsync(string deviceId, JsonArray commands, CancellationToken ct) =>
+        await RequestAsync(HttpMethod.Post, $"/v1.1/m/thing/{Uri.EscapeDataString(deviceId)}/commands", null, new JsonObject { ["commands"] = commands }, ct).ConfigureAwait(false);
+
+    /// <summary>"Tap-to-Run" scenes of every home.</summary>
+    public async Task<IReadOnlyList<Scene>> ScenesAsync(CancellationToken ct)
+    {
+        var list = new List<Scene>();
+        foreach (var homeId in await HomeIdsAsync(ct).ConfigureAwait(false))
+        {
+            var scenes = await RequestAsync("/v1.0/m/scene/ha/home/scenes", new JsonObject { ["homeId"] = homeId }, ct).ConfigureAwait(false);
+            foreach (var sc in scenes?.AsArray() ?? new JsonArray())
+            {
+                var id = sc?["scene_id"]?.ToString() ?? sc?["id"]?.ToString();
+                if (string.IsNullOrEmpty(id)) continue;
+                if (sc?["enabled"] is JsonValue e && e.TryGetValue<bool>(out var enabled) && !enabled) continue;
+                list.Add(new Scene(id, sc?["name"]?.ToString() ?? id, homeId));
+            }
+        }
+        return list;
+    }
+
+    public async Task TriggerSceneAsync(Scene scene, CancellationToken ct) =>
+        await RequestAsync(HttpMethod.Post, "/v1.0/m/scene/ha/trigger", null, new JsonObject { ["homeId"] = scene.HomeId, ["sceneId"] = scene.Id }, ct).ConfigureAwait(false);
 }
 
 /// <summary>

@@ -43,7 +43,8 @@ import kotlinx.serialization.json.intOrNull
  *   paused while Aurora talks or works), with the app open or, through [AuroraListenService], in the background;
  * - REQUEST: after the wake phrase, the mic button, or when Aurora's answer ends with a question, the next thing said
  *   is sent as the request.
- * With the wake word off, nothing listens while the app is in the background.
+ * With the wake word off, nothing listens while the app is in the background. WAKE uses only the on-device recognizer
+ * (nothing said before the wake phrase leaves the phone); without the offline Italian it pauses ([wakeOnDevice]).
  */
 class JarvisController(
     private val agent: () -> AgentClient?,
@@ -81,6 +82,9 @@ class JarvisController(
     private val _wakeEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     /** "Aurora, svegliati" was heard: the app opens Aurora's screen. */
     val wakeEvents: SharedFlow<Unit> = _wakeEvents.asSharedFlow()
+    private val _wakeOnDevice = MutableStateFlow(VoiceInput.OnDeviceWake.READY)
+    /** Whether the wake phrase can be heard on the phone only; otherwise the waiting is paused and the app says why. */
+    val wakeOnDevice: StateFlow<VoiceInput.OnDeviceWake> = _wakeOnDevice.asStateFlow()
     private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** Errors to show to the user (requests that failed, microphone problems). */
     val notices: SharedFlow<String> = _notices.asSharedFlow()
@@ -98,7 +102,17 @@ class JarvisController(
     private class VoiceFetch(val at: Long, val ms: Long, val source: String?)
     private val voiceFetches = ArrayDeque<VoiceFetch>()
 
+    /** Called once for every new confirmation the PC asks for (a system notification when the app is in background). */
+    var onConfirmationRequested: (com.pcc.core.jarvis.JarvisConfirmation) -> Unit = {}
+    private val notifiedConfirmations = mutableSetOf<String>()
+
     init {
+        scope.launch {
+            ui.collect { u ->
+                u.confirmations.filter { notifiedConfirmations.add(it.id) }.forEach { runCatching { onConfirmationRequested(it) } }
+                notifiedConfirmations.retainAll(u.confirmations.map { it.id }.toSet())
+            }
+        }
         // Aurora's neural voice: each sentence is read on the PC (edge-tts) and played by the phone.
         voice.cloudFetch = { preset, text ->
             val client = agent() ?: throw java.io.IOException("PC non collegato")
@@ -223,6 +237,7 @@ class JarvisController(
 
     /** The app came to the foreground or went to the background. */
     fun setForeground(on: Boolean) {
+        if (on && !appVisible) { input.recheckOnDevice(); _wakeOnDevice.value = input.wakeOnDevice() } // maybe downloaded meanwhile
         appVisible = on
         if (!foreground) stopAll()
         resumeWaiting()
@@ -244,11 +259,17 @@ class JarvisController(
     fun setWakeWord(on: Boolean) {
         input.wakeWord = on
         _wakeWord.value = on
-        onWakeWordChanged(on)
+        onWakeWordChanged(on && _wakeOnDevice.value == VoiceInput.OnDeviceWake.READY)
         resumeWaiting()
     }
 
     fun canListen() = input.hasPermission() && input.isAvailable()
+
+    /** The background listening service may run: wake word on and the phone can hear it on-device. */
+    fun wakeCanRun() = _wakeWord.value && _wakeOnDevice.value == VoiceInput.OnDeviceWake.READY
+
+    /** Asks Android to download the offline Italian (Android 13+); false = the user does it from the settings. */
+    fun downloadOfflineItalian(): Boolean = input.downloadItalian().also { if (it) { _wakeOnDevice.value = input.wakeOnDevice(); resumeWaiting() } }
     fun hasMicPermission() = input.hasPermission()
 
     /** Mic button, or a tap on Aurora while she talks: stop the voice at once and listen for a request. */
@@ -303,6 +324,7 @@ class JarvisController(
             return
         }
         if (_ears.value == Ears.WAKE || retry?.isActive == true) return
+        if (!checkWakeOnDevice()) return
         _ears.value = Ears.WAKE
         input.listen(wake = true, onPartial = {}) { attempt ->
             val results = attempt.results
@@ -315,12 +337,35 @@ class JarvisController(
                 // Silence or other speech: listen again right away.
                 null, SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> { failures = 0; 250L }
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> return@listen
+                // ERROR_LANGUAGE_NOT_SUPPORTED/UNAVAILABLE, offline Italian missing: no online fallback, the waiting pauses (see checkWakeOnDevice).
+                12, 13 -> { checkWakeOnDevice(); return@listen }
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> { input.destroyRecognizer(); failures++; minOf(30_000L, 1_000L * failures) }
                 // Network, server, audio, too many requests: back off so a broken recognizer doesn't drain the battery.
                 else -> { failures++; minOf(60_000L, 3_000L * failures) }
             }
             retry = scope.launch { delay(pause); retry = null; resumeWaiting() }
         }
+    }
+
+    /**
+     * The wake phrase is heard only by the on-device recognizer. Without it (offline Italian missing, old Android) the
+     * waiting pauses: the background service stops (its notification would say Aurora is listening) and the app shows
+     * how to download the offline Italian. Never falls back to the online recognizer.
+     */
+    private fun checkWakeOnDevice(): Boolean {
+        val now = input.wakeOnDevice()
+        val before = _wakeOnDevice.value
+        _wakeOnDevice.value = now
+        if (now == VoiceInput.OnDeviceWake.READY) {
+            if (before != now && appVisible && !backgroundListening && _wakeWord.value) onWakeWordChanged(true)
+            return true
+        }
+        if (before != now) log(if (now == VoiceInput.OnDeviceWake.NO_ITALIAN) "attesa di «svegliati» in pausa: manca l'italiano offline del riconoscimento sul telefono"
+            else "attesa di «svegliati» in pausa: questo telefono non ha il riconoscimento vocale sul dispositivo")
+        retry?.cancel()
+        _ears.value = Ears.OFF
+        if (backgroundListening) onWakeWordChanged(false)
+        return false
     }
 
     private fun woke(request: String) {
@@ -358,6 +403,15 @@ class JarvisController(
         val names = (o?.get("models") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
         names to (if (names.isEmpty()) (o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "Nessun modello" else null)
     }, { emptyList<String>() to (it.message ?: "PC non raggiungibile") })
+
+    /** The models of the user's ChatGPT account: (names, error). */
+    suspend fun chatGptModels(): Pair<List<String>, String?> = runCatching { client().chatGptModels() as? JsonObject }.fold({ o ->
+        val names = (o?.get("models") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        names to (if (names.isEmpty()) (o?.get("error") as? JsonPrimitive)?.contentOrNull ?: "Nessun modello" else null)
+    }, { emptyList<String>() to (it.message ?: "PC non raggiungibile") })
+    suspend fun chatGptStatus(): Result<JsonObject> = runCatching { client().chatGptStatus() as JsonObject }
+    suspend fun chatGptLogin(): Result<JsonObject> = runCatching { client().chatGptLogin() as JsonObject }
+    suspend fun chatGptLogout(): Result<JsonObject> = runCatching { client().chatGptLogout() as JsonObject }
 
     suspend fun spotifyStatus(): Result<JsonObject> = runCatching { client().spotifyStatus() as JsonObject }
     suspend fun spotifySetClientId(id: String): Result<JsonObject> = runCatching { client().spotifySetClientId(id) as JsonObject }

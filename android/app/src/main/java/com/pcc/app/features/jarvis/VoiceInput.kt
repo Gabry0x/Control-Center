@@ -17,10 +17,15 @@ import com.pcc.core.jarvis.HeardRequest
  * "Aurora, svegliati" and listen again for the reply to a question. Each [listen] is one utterance: the recognizer
  * stops by itself on silence and reports the text (or an error) once. All calls go on the main thread.
  *
- * For the wake phrase the on-device recognizer is preferred where the phone has one (Android 12+), so the waiting audio
- * stays on the phone; it falls back to the default recognizer when Italian isn't installed on the device.
+ * Privacy: while waiting for the wake phrase ONLY the on-device recognizer is used (Android 12+ with Italian installed
+ * offline), so what is said before "Aurora, svegliati" never leaves the phone. There is no fallback to the default
+ * (online) recognizer: without the offline Italian the waiting stays off ([wakeOnDevice]) and the app says how to
+ * download it. Only the request said after the wake phrase uses the default recognizer.
  */
 class VoiceInput(context: Context) {
+    /** Whether the phone can wait for "Aurora, svegliati" with on-device recognition only. */
+    enum class OnDeviceWake { READY, NO_ITALIAN, UNSUPPORTED }
+
     private val app = context.applicationContext
     private var recognizer: SpeechRecognizer? = null
     private var recognizerOnDevice = false
@@ -44,6 +49,30 @@ class VoiceInput(context: Context) {
     fun hasPermission() = ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     fun isAvailable() = SpeechRecognizer.isRecognitionAvailable(app)
 
+    /** Can the wake phrase be heard on the phone only? NO_ITALIAN after the on-device engine said Italian is missing. */
+    fun wakeOnDevice(): OnDeviceWake = when {
+        Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(app) -> OnDeviceWake.UNSUPPORTED
+        onDeviceUnavailable -> OnDeviceWake.NO_ITALIAN
+        else -> OnDeviceWake.READY
+    }
+
+    /** Tries the on-device engine again (the offline Italian may have been downloaded meanwhile). */
+    fun recheckOnDevice() { onDeviceUnavailable = false }
+
+    /**
+     * Asks Android to download the offline Italian for the on-device recognizer (Android 13+, the system shows its own
+     * download). False when the phone can't do it from the app: the user downloads it from the settings.
+     */
+    fun downloadItalian(): Boolean {
+        if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(app)) return false
+        return runCatching {
+            val r = SpeechRecognizer.createOnDeviceSpeechRecognizer(app)
+            try { r.triggerModelDownload(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE, "it-IT")) }
+            finally { r.destroy() }
+            onDeviceUnavailable = false
+        }.isSuccess
+    }
+
     /**
      * Listens for one utterance. [onPartial] gets the text while the user speaks (request mode only); [onDone] gets the
      * recognizer's alternatives, best first, or the error code (a SpeechRecognizer.ERROR_* value), with the last partial
@@ -51,7 +80,12 @@ class VoiceInput(context: Context) {
      */
     fun listen(wake: Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit = {}, onDone: (HeardRequest.Attempt) -> Unit) {
         cancel()
-        val onDevice = wake && !onDeviceUnavailable && Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(app)
+        // Waiting for the wake phrase never goes to the online recognizer: without the on-device one it doesn't listen.
+        if (wake && wakeOnDevice() != OnDeviceWake.READY) {
+            onDone(HeardRequest.Attempt(emptyList(), ERROR_LANGUAGE_UNAVAILABLE, null, false, 0L))
+            return
+        }
+        val onDevice = wake
         val r = recognizer?.takeIf { recognizerOnDevice == onDevice } ?: run {
             recognizer?.destroy()
             (if (onDevice && Build.VERSION.SDK_INT >= 31) SpeechRecognizer.createOnDeviceSpeechRecognizer(app) else SpeechRecognizer.createSpeechRecognizer(app))
@@ -65,7 +99,7 @@ class VoiceInput(context: Context) {
         fun finish(results: List<String>, error: Int?) {
             if (finished || id != session) return
             finished = true
-            // The on-device engine can't do Italian on this phone: use the default recognizer from now on.
+            // The on-device engine can't do Italian on this phone (offline Italian not installed): stop waiting.
             if (onDevice && error != null && error in ON_DEVICE_UNSUPPORTED) { onDeviceUnavailable = true; destroyRecognizer() }
             onDone(HeardRequest.Attempt(results, error, partial, spoke, System.currentTimeMillis() - startedAt))
         }
@@ -90,7 +124,7 @@ class VoiceInput(context: Context) {
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !wake)
-        if (wake) intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        if (wake) intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true) // on-device anyway: never sent to a server
         // A request ends after a shorter pause than the default (recognizers that support it): the answer starts sooner.
         else intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
@@ -111,7 +145,9 @@ class VoiceInput(context: Context) {
         recognizer = null
     }
 
-    private companion object {
+    companion object {
+        /** SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE (Android 12+). */
+        const val ERROR_LANGUAGE_UNAVAILABLE = 13
         // ERROR_LANGUAGE_NOT_SUPPORTED (12) and ERROR_LANGUAGE_UNAVAILABLE (13), Android 12+.
         val ON_DEVICE_UNSUPPORTED = setOf(12, 13)
     }

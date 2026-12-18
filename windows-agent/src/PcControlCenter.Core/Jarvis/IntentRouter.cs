@@ -14,6 +14,8 @@ public enum IntentKind
     /// <summary>The day's briefing: "buongiorno", "che abbiamo oggi?", "sono a casa" (slot mode = morning | today | home).</summary>
     Briefing,
     SmartPower, SmartBrightness, NowPlaying,
+    /// <summary>"che temperatura c'è in casa?": the temperatures read from the Smart Life account.</summary>
+    HomeTemperature,
 }
 
 /// <summary>One tool call of a plan. <see cref="Fallback"/> runs only when this step fails (e.g. app not installed → web site).</summary>
@@ -256,6 +258,10 @@ public static partial class IntentRouter
         var n = Norm(t);
         if (Regex.IsMatch(n, @"^(?:che (?:canzone|brano|pezzo|musica) (?:e|e questa|e questo|sta (?:suonando|andando)|stai suonando)|cosa (?:sta suonando|stai suonando|sto ascoltando|sta andando su spotify)|chi canta(?: questa canzone)?|come si chiama questa canzone)$"))
             return new(IntentKind.NowPlaying, [new("spotify_now_playing", new JsonObject())], S());
+
+        // "in casa"/"a casa" is required, so "che temperatura ha la CPU" still goes to the PC sensors.
+        if (Regex.IsMatch(n, @"^(?:(?:dimmi|sai dirmi|mi dici)\s+)?(?:che|quale|quanta|la)?\s*temperatura\s+(?:c e|ce|fa|abbiamo|ho|c e adesso)?\s*(?:in|a|di|della|dentro)\s+casa$|^quanti gradi\s+(?:ci sono|fa|abbiamo|ho|ci sono adesso)\s+(?:in|a|dentro)\s+casa$|^(?:quanto )?(?:fa )?caldo o freddo in casa$"))
+            return new(IntentKind.HomeTemperature, [new("read_smart_life", new JsonObject())], S());
 
         var m = Regex.Match(n, @"^(?<v>accendi|accendimi|spegni|spegnimi|riaccendi)\s+(?<all>tutte le\s+|tutti i\s+|tutte\s+)?(?:(?:la|le|il|lo|i|gli|l)\s+)?(?<w>" + LightWords + "|" + PlugWords + @")(?:\s+(?<x>.{1,40}))?$");
         if (m.Success && (m.Groups["all"].Success && !m.Groups["x"].Success ? (Regex.IsMatch(m.Groups["w"].Value, "^luc") ? "luci" : null) : Device(m.Groups["w"].Value, m.Groups["x"].Value)) is { } device)

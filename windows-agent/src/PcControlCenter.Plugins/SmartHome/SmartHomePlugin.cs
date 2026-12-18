@@ -8,7 +8,7 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
 {
     protected override string Id => "com.pcc.smarthome";
     protected override string Name => "Casa smart";
-    protected override string Description => "Luci, prese e telecomandi IR/RF in rete locale: Magic Home, TP-Link Tapo, Broadlink, Smart Life/Tuya.";
+    protected override string Description => "Luci, prese e telecomandi IR/RF in rete locale (Magic Home, TP-Link Tapo, Broadlink, Smart Life/Tuya) e tutti i dispositivi e scenari dell'account Smart Life.";
     protected override string Icon => "lightbulb";
     protected override string[] RequestedPermissions => new[] { P.SmartHomeRead, P.SmartHomeControl };
 
@@ -59,12 +59,31 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
             Parameters = new[] { Device(), new ParameterSpec { Name = "on", Kind = ParameterKind.Boolean, Description = "true accende, false spegne; vuoto = inverti" } },
         }, async (ctx, ct) =>
         {
-            var targets = service.Resolve(ctx.RequireString("device")).Where(d => d.Kind != DeviceKinds.Remote).ToList();
-            if (targets.Count == 0) return ActionResult.Fail("I telecomandi non si accendono: usa i loro tasti");
+            var query = ctx.RequireString("device");
             bool? on = ctx.Parameters["on"] is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<bool>(out var b) ? b : null;
+            IReadOnlyList<SmartDevice> found;
+            try { found = service.Resolve(query); }
+            catch (SmartHomeException) when (on is not null && service.SmartLifeLinked)
+            {
+                // Not a local device: it may be in the Smart Life account (off the LAN, or never synced).
+                var name = await service.SmartLifePowerAsync(null, query, on.Value, ct);
+                return ActionResult.Ok($"{name}: {(on.Value ? "acceso" : "spento")} (via Smart Life)");
+            }
+            var targets = found.Where(d => d.Kind != DeviceKinds.Remote).ToList();
+            if (targets.Count == 0) return ActionResult.Fail("I telecomandi non si accendono: usa i loro tasti");
             if (on is null && targets.Count > 1) on = false; // a group without a target state: switch everything off
-            var errors = await service.ForEachAsync(targets, async (drv, d) =>
-                await drv.SetPowerAsync(d, on ?? await service.ToggleTargetAsync(d, ct), ct));
+            var failed = new List<SmartDevice>();
+            var errors = (await service.ForEachAsync(targets, async (drv, d) =>
+            {
+                try { await drv.SetPowerAsync(d, on ?? await service.ToggleTargetAsync(d, ct), ct); }
+                catch (Exception) when (on is not null && d.Provider == Providers.Tuya && service.SmartLifeLinked && !ct.IsCancellationRequested) { lock (failed) failed.Add(d); }
+            })).ToList();
+            // Smart Life devices that didn't answer on the LAN (new IP, local key changed…): same command through the account.
+            foreach (var d in failed)
+            {
+                try { await service.SmartLifePowerAsync(d.TuyaId, d.Name, on!.Value, ct); }
+                catch (SmartHomeException ex) { errors.Add($"{d.Name}: {ex.Message}"); }
+            }
             return Report(targets, errors, $"{Names(targets)}: {(on is null ? "invertito" : on.Value ? "acceso" : "spento")}");
         });
 
@@ -109,6 +128,53 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
             var errors = await service.ForEachAsync(targets, (drv, d) => drv.SetColorTempAsync(d, k, ct));
             return Report(targets, errors, $"{Names(targets)}: {k} K");
         });
+
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "smarthome.smartlife_status", Title = "Stato Smart Life", Category = "smarthome", ReadOnly = true,
+            Description = "Tutti i dispositivi dell'account Smart Life (anche termostati, sensori, tapparelle, condizionatori e quelli fuori dalla rete locale) con i valori attuali leggibili: temperatura, umidità, acceso/spento, modalità. Con un solo dispositivo dice anche cosa si può impostare.",
+            RequiredPermissions = new[] { P.SmartHomeRead }, AiToolName = "read_smart_life",
+            Parameters = new[] { Builtin.Str("device", "Nome (o parte del nome) del dispositivo; vuoto = tutti", required: false, maxLength: 80) },
+        }, async (ctx, ct) =>
+        {
+            var list = await service.SmartLifeOverviewAsync(ctx.GetString("device"), ct);
+            return ActionResult.Ok($"{list.Count} dispositivo/i Smart Life", list);
+        });
+
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "smarthome.smartlife_set", Title = "Imposta Smart Life", Category = "smarthome",
+            Description = "Imposta un valore di un dispositivo Smart Life per codice (vedi 'settable' di read_smart_life), in unità leggibili: es. temp_set 21.5, mode manual, switch true.",
+            RequiredPermissions = new[] { P.SmartHomeControl }, AiToolName = "set_smart_life_value",
+            Parameters = new[]
+            {
+                Builtin.Str("device", "Nome del dispositivo Smart Life", maxLength: 80),
+                Builtin.Str("code", "Codice del valore, es. temp_set, mode, switch", maxLength: 60),
+                Builtin.Str("value", "Valore: numero (21.5), true/false o una delle opzioni", maxLength: 120),
+            },
+        }, async (ctx, ct) => ActionResult.Ok(await service.SmartLifeSetAsync(ctx.RequireString("device"), ctx.RequireString("code"),
+            System.Text.Json.Nodes.JsonValue.Create(ctx.RequireString("value")), ct)));
+
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "smarthome.smartlife_scenes", Title = "Scenari Smart Life", Category = "smarthome", ReadOnly = true,
+            Description = "Scenari 'Tocca per eseguire' dell'app Smart Life.",
+            RequiredPermissions = new[] { P.SmartHomeRead }, AiToolName = "list_smart_life_scenes",
+            Parameters = Array.Empty<ParameterSpec>(),
+        }, async (ctx, ct) =>
+        {
+            var scenes = await service.SmartLifeScenesAsync(ct);
+            return ActionResult.Ok(scenes.Count == 0 ? "Nessuno scenario" : string.Join(", ", scenes.Select(x => x.Name)),
+                new System.Text.Json.Nodes.JsonArray(scenes.Select(x => (System.Text.Json.Nodes.JsonNode)x.Name).ToArray()));
+        });
+
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "smarthome.smartlife_scene", Title = "Avvia scenario Smart Life", Category = "smarthome",
+            Description = "Avvia uno scenario 'Tocca per eseguire' di Smart Life per nome, es. 'Buonanotte'.",
+            RequiredPermissions = new[] { P.SmartHomeControl }, AiToolName = "run_smart_life_scene",
+            Parameters = new[] { Builtin.Str("scene", "Nome dello scenario", maxLength: 80) },
+        }, async (ctx, ct) => ActionResult.Ok($"Scenario {await service.RunSmartLifeSceneAsync(ctx.RequireString("scene"), ct)} avviato"));
 
         yield return new DelegateActionHandler(new ActionTypeDescriptor
         {

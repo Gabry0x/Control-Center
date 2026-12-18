@@ -27,6 +27,9 @@ public class JarvisSettingsEndpointTests
         builder.Services.AddSingleton<EdgeVoiceService>();
         builder.Services.AddSingleton<HardwareHub>(_ => throw new InvalidOperationException("Not used in this test."));
         builder.Services.AddSingleton(new OpenAiCompatibleClient(() => LlmSettings.Default));
+        var chatGptAccount = new PcControlCenter.Plugins.ChatGpt.ChatGptAccount(new PcControlCenter.Plugins.SmartHome.InMemorySecretVault(), new NoShell());
+        builder.Services.AddSingleton(chatGptAccount);
+        builder.Services.AddSingleton(new ChatGptClient(chatGptAccount, () => new ChatGptOptions(true)));
         builder.Services.AddSingleton<PcControlCenter.Core.Actions.ActionEngine>(_ => throw new InvalidOperationException("Not used in this test."));
         await using var app = builder.Build();
         app.Urls.Add("http://127.0.0.1:0");
@@ -41,6 +44,12 @@ public class JarvisSettingsEndpointTests
             Assert.Equal("gemini", initial!["provider"]!.GetValue<string>());
             Assert.Equal(LlmSettings.GeminiBaseUrl, initial["baseUrl"]!.GetValue<string>());
             Assert.False(initial["hasApiKey"]!.GetValue<bool>());
+            Assert.True(initial["chatGptFirst"]!.GetValue<bool>());
+            Assert.Equal("strict", initial["sensitiveLevel"]!.GetValue<string>());
+            // ChatGPT: not signed in, and its state never carries a token.
+            var gpt = await client.GetFromJsonAsync<JsonObject>("/api/jarvis/chatgpt");
+            Assert.False(gpt!["connected"]!.GetValue<bool>());
+            Assert.DoesNotContain("token", gpt.ToJsonString(), StringComparison.OrdinalIgnoreCase);
 
             using var custom = await client.PutAsJsonAsync("/api/jarvis/settings", new { provider = "custom", baseUrl = "http://localhost:1234/v1", model = "qwen3-8b", reasoningEffort = "" });
             Assert.Equal(HttpStatusCode.OK, custom.StatusCode);
@@ -130,4 +139,6 @@ public class JarvisSettingsEndpointTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    private sealed class NoShell : PcControlCenter.Core.Platform.IShellOpener { public void Open(string target) { } }
 }

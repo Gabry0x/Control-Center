@@ -24,6 +24,15 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   errori dicono la causa probabile ("non risponde: è acceso? stessa Wi‑Fi?") con *Riprova*. IP a mano, progetto
   Tuya IoT e scollegamento degli account sono in *Opzioni avanzate*. Surplife usa lo stesso protocollo di Magic Home
   (solo modelli Wi‑Fi).
+- **Aurora e l'account Smart Life**: Aurora legge temperature, sensori, termostati e lo stato di tutti i dispositivi
+  dell'account, anche quelli che non sono in rete locale ("che temperatura c'è in casa?" risponde subito, senza AI).
+  Può impostare qualsiasi valore (es. termostato a 21,5 °C, modalità, interruttori) controllando unità e limiti del
+  dispositivo, e avviare gli scenari "Tocca per eseguire". Nuove azioni `smarthome.smartlife_status`,
+  `smarthome.smartlife_set`, `smarthome.smartlife_scenes`, `smarthome.smartlife_scene` (strumenti `read_smart_life`,
+  `set_smart_life_value`, `list_smart_life_scenes`, `run_smart_life_scene`).
+- Casa smart: accendi/spegni passa dall'account Smart Life quando un dispositivo Tuya non risponde in rete locale o non
+  è tra quelli salvati. I termostati non vengono più aggiunti come prese locali, così "spegni tutto" non spegne il
+  riscaldamento.
 
 ### Come configurare Tailscale (una volta sola, circa 5 minuti)
 1. **PC**: installa Tailscale da <https://tailscale.com/download/windows>, accedi (Google, Microsoft, GitHub o Apple)
@@ -38,6 +47,64 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
    sospensione del PC su *Mai* quando è collegato alla corrente.
 
 Guida completa e problemi comuni: [documentation/FUORI-CASA.md](documentation/FUORI-CASA.md).
+
+### Added: ChatGPT come primo modello di Aurora
+- **Il tuo abbonamento ChatGPT (anche Free o Go) usato come una chiave API**: Aurora chiede prima a ChatGPT; quando il
+  piano arriva al limite, è lento o non risponde passa da sola a **Gemini** e poi a **FreeLLMAPI**, e torna a ChatGPT
+  appena il limite si azzera (ora di ripristino data da OpenAI). Nessun proxy e nessun programma in più: l'agent usa lo
+  stesso accesso di Codex, zero RAM aggiuntiva, zero costi oltre all'abbonamento.
+- Il piano si aggiorna da solo: quando Go scade l'account torna Free e Aurora continua con i limiti del piano Free; se
+  il modello scelto non è più nel piano usa il primo disponibile.
+- **Protezione dei dati sensibili**: se ChatGPT non è disponibile e la richiesta contiene IBAN, carte, codice fiscale,
+  password o PIN con il loro valore, chiavi API, numeri di documenti o diagnosi, Aurora non li manda da sola a Gemini o
+  FreeLLMAPI (che possono usarli per addestrare l'AI): ti chiede conferma con una notifica sul telefono. Riconoscimento
+  locale, solo formati precisi per evitare falsi allarmi; sensibilità e "ricorda il sì per la conversazione"
+  regolabili.
+- App: Impostazioni Aurora → **ChatGPT (il tuo abbonamento)** con Accedi/Esci, piano, stato di pausa, modello e
+  protezione dati sensibili. Agent: `GET /api/v1/jarvis/chatgpt`, `POST …/chatgpt/login`, `POST …/chatgpt/logout`,
+  `GET …/jarvis/models?endpoint=chatgpt`.
+- Nota: usare l'abbonamento fuori da Codex non è un'integrazione ufficiale di OpenAI e può essere bloccato. Se succede,
+  Aurora continua con Gemini e FreeLLMAPI.
+
+### Come usare l'abbonamento ChatGPT come chiave API (una volta sola)
+1. Facoltativo: abbonati a **ChatGPT Go** su <https://chatgpt.com> (va bene anche l'account Free per provare).
+2. Consigliato: su chatgpt.com → *Impostazioni* → *Controlli dati* → spegni **"Migliora il modello per tutti"**.
+3. Sul telefono: Aurora → ⚙️ → **ChatGPT (il tuo abbonamento)** → **Accedi a ChatGPT**. Sul PC si apre il browser
+   con la pagina di OpenAI: accedi lì (la password non passa dall'app).
+4. L'app mostra e-mail e piano. Lascia acceso *Usa ChatGPT per primo*: Gemini e FreeLLMAPI restano come riserve.
+
+Guida completa, limiti e dati sensibili: [documentation/CHATGPT.md](documentation/CHATGPT.md).
+
+### Changed: nuova icona dell'app
+- **Nuova icona "Nucleo Aurora"**: il nucleo di plasma di Aurora con un'orbita inclinata e una cometa, sui colori
+  dell'app (ciano, viola, rosa su fondo notte) al posto del monitor blu. Disegnata con Claude Design.
+- App: icona adattiva (vettoriale, si adatta a cerchio/squircle dei vari launcher) più la versione monocromatica per
+  le **icone a tema** di Android 13+.
+- Agent: `app.ico` da 16 a 256 px (prima solo 16 px): exe, collegamenti, voce in *App installate* e tray, che ora
+  usa il fotogramma della sua misura invece di rimpicciolire quello da 32 px.
+- Installer: stessa icona per il file di setup e pannello laterale/intestazione della procedura guidata.
+- Sorgente unico `scripts/icon/app-icon.svg`; `python scripts/icon/make_icons.py` rigenera le icone di Windows.
+
+### Changed: privacy di "Aurora, svegliati"
+- **Privacy di "Aurora, svegliati"**: mentre aspetta la frase, il telefono usa **solo il riconoscimento vocale sul
+  dispositivo**. Quello che dici prima di "svegliati" resta sul telefono: non va a Google né ad altri server, e come
+  prima non viene salvato (né in Diagnostica, né nella memoria di Aurora, né sul PC). Prima, senza l'italiano offline,
+  l'app passava al riconoscimento online di Google: ora non lo fa più.
+- Se manca l'italiano offline, l'attesa va **in pausa** invece di ascoltare online: la notifica "Aurora ti ascolta"
+  sparisce, la schermata di Aurora lo dice con il tasto **Scarica** (Android 13+, avvia il download di sistema) o le
+  istruzioni, e la Diagnostica scrive "attesa di «svegliati» in pausa". Il microfono e la tastiera funzionano sempre.
+  La richiesta detta **dopo** "svegliati" usa il riconoscimento normale del telefono, come prima.
+
+### Come scaricare l'italiano offline (una volta sola)
+1. Apri Aurora: se vedi "«Aurora, svegliati» è in pausa", tocca **Scarica** e conferma il download proposto da Android.
+2. Se il tasto non basta (o Android è più vecchio del 13): Impostazioni di Android → **Sistema → Lingue →
+   Riconoscimento vocale sul dispositivo** (su alcuni telefoni *Riconoscimento vocale offline*) → aggiungi **Italiano**.
+3. Se non trovi la voce: app **Google** → foto del profilo → **Impostazioni → Voce → Riconoscimento vocale offline →
+   Tutte → Italiano**.
+4. Finito il download, riapri PC Control Center: l'attesa di "Aurora, svegliati" riparte da sola.
+
+Serve Android 12 o successivo con il riconoscimento vocale sul dispositivo; sui telefoni che non lo hanno l'attesa resta
+spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scrivendo.
 
 ## [2.10.4] - 2026-12-17
 ### Added
