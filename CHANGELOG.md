@@ -59,6 +59,16 @@ Guida completa e problemi comuni: [documentation/FUORI-CASA.md](documentation/FU
 
 Guida completa, limiti e dati sensibili: [documentation/CHATGPT.md](documentation/CHATGPT.md).
 
+### Changed: nuova icona dell'app
+- **Nuova icona "Nucleo Aurora"**: il nucleo di plasma di Aurora con un'orbita inclinata e una cometa, sui colori
+  dell'app (ciano, viola, rosa su fondo notte) al posto del monitor blu. Disegnata con Claude Design.
+- App: icona adattiva (vettoriale, si adatta a cerchio/squircle dei vari launcher) più la versione monocromatica per
+  le **icone a tema** di Android 13+.
+- Agent: `app.ico` da 16 a 256 px (prima solo 16 px): exe, collegamenti, voce in *App installate* e tray, che ora
+  usa il fotogramma della sua misura invece di rimpicciolire quello da 32 px.
+- Installer: stessa icona per il file di setup e pannello laterale/intestazione della procedura guidata.
+- Sorgente unico `scripts/icon/app-icon.svg`; `python scripts/icon/make_icons.py` rigenera le icone di Windows.
+
 ## [2.10.4] - 2026-12-17
 ### Added
 - Attività lunghe in background: "fammi una ricerca approfondita su…" / "preparami un report su…". Aurora risponde

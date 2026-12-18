@@ -34,6 +34,10 @@
     <OutputType>WinExe</OutputType>
     <ApplicationIcon>Desktop\app.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup Condition="'$(WindowsDesktop)' == 'true'">
+    <!-- Tray loads the 16/20/24 px frames from here (the exe's associated icon is only 32 px, blurry when shrunk). -->
+    <EmbeddedResource Include="Desktop\app.ico" LogicalName="PcControlCenter.app.ico" />
+  </ItemGroup>
   <PropertyGroup Condition="'$(WindowsDesktop)' == 'true' and '$(PublishSingleFile)' == 'true'">
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
   </PropertyGroup>
