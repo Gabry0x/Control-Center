@@ -7,12 +7,12 @@ plugins {
 
 val app = file("../app/src/main/java/com/pcc/app").absolutePath
 /** App files that only use Compose (no Android APIs) and are compiled here as they are. */
-val shared = setOf("Theme.kt", "Dashboard.kt", "Components.kt", "Hud.kt", "DashboardGridView.kt", "WidgetLibrary.kt", "HoloMap.kt", "ClockCard.kt", "HudNav.kt","Meters.kt", "AuroraHologram.kt")
+val shared = setOf("Theme.kt", "Dashboard.kt", "Components.kt", "Hud.kt", "DashboardGridView.kt", "WidgetLibrary.kt", "HoloMap.kt", "ClockCard.kt", "HudNav.kt","Meters.kt", "AuroraHologram.kt", "SmartHomeSetup.kt")
 
 sourceSets {
     main {
         kotlin.srcDir("../core/src/main/kotlin")
-        kotlin.srcDirs("$app/ui/theme", "$app/ui/components", "$app/features/home")
+        kotlin.srcDirs("$app/ui/theme", "$app/ui/components", "$app/features/home", "$app/features/smarthome")
     }
 }
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
