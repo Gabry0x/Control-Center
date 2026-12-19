@@ -32,7 +32,7 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 
 var securityStore = new SecuritySettingsStore(options.DataDirectory);
 var security = securityStore.Load();
-var platform = PlatformFactory.Create();
+var platform = PlatformFactory.Create(options.LibreHardwareMonitorUrl);
 #if WINDOWS_DESKTOP
 platform = platform with { NowPlaying = new PcControlCenter.Agent.Desktop.SmtcNowPlayingService(), AppIcons = new PcControlCenter.Agent.Desktop.AppIconService() };
 #endif

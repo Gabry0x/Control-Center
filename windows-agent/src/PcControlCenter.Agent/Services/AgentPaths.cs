@@ -12,4 +12,6 @@ public sealed class AgentOptions
     public bool AutoUpdate { get; set; } = true;
     public string UpdateRepository { get; set; } = "Gabry0x/Control-Center";
     public double UpdateCheckHours { get; set; } = 6;
+    /// <summary>LibreHardwareMonitor's web server (Options → Remote Web Server → Run): temperatures, fans, voltages.</summary>
+    public string LibreHardwareMonitorUrl { get; set; } = "http://localhost:8085/data.json";
 }

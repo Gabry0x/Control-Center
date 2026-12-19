@@ -30,7 +30,7 @@ Analisi conflitti, architettura, contratti (`shared/Contracts`, `shared/Protocol
 | REST API + WebSocket eventi | ✅ | Intervallo hardware regolabile dal client (1–60 s). |
 | Discovery LAN (UDP) | ✅ | Risponde solo a indirizzi privati. |
 | Monitor hardware CPU/RAM | 🧪 | Win32 `GetSystemTimes`, `GlobalMemoryStatusEx`. |
-| Temperature CPU/GPU, GPU load | 🟡 | Via LibreHardwareMonitor (WMI) se in esecuzione, `nvidia-smi`, ACPI. Altrimenti "non disponibile". Frequenze, ventole, potenza GPU, SMART: ⏳ (via LibreHardwareMonitor). |
+| Temperature CPU/GPU/dischi/scheda madre, ventole, watt, tensioni | ✅ | Via server web di LibreHardwareMonitor (3.0.3), poi WMI, `nvidia-smi`, ACPI. Altrimenti "non disponibile" con cosa fare. Frequenze e SMART: ⏳. |
 | Dischi, rete (velocità, IP), uptime, OS | ✅ | API .NET multipiattaforma. |
 | Application launcher (catalogo, Start menu, alias, restart, chiudi, "chiudi ciò che ho aperto") | 🧪 | Logica testata con fake; avvio reale solo su Windows. Processi di sistema protetti. Preferiti = pulsanti/sezione Quick Launch del workspace. |
 | System control (shutdown/restart/sleep/lock/logoff, annulla) | 🧪 | Sempre con conferma. Monitor ON/OFF ⏳. |
