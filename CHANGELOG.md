@@ -3,6 +3,12 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+### Changed
+- **Meno minuti di GitHub Actions** (circa la metà): i rami vengono controllati solo dalla loro pull request (niente
+  secondo giro sul push), `main` dopo il merge; le modifiche solo di documentazione saltano la CI; i test dell'agent
+  girano su Linux (Windows conta il doppio) e Windows fa solo la build desktop; la release costruisce l'APK su Linux
+  e Windows fa solo agent, installer e pubblicazione; via il controllo dipendenze che non dava risultati; gli
+  screenshot del README si rigenerano solo a mano; cache NuGet e timeout su ogni job.
 
 ## [2.11.2] - 2026-12-19
 ### Changed

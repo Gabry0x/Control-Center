@@ -1,28 +1,41 @@
 name: CI
 
+# Minutes budget (private repo, 3000 min/month, Windows runners count x2):
+# - branches are checked by their pull request only (no second run on push), main on push after the merge;
+# - documentation-only changes skip CI;
+# - the agent tests run on Linux (they target net8.0); Windows only compiles/publishes the desktop agent (tray + SMTC);
+# - a newer push to the same PR/branch cancels the older run; every job has a timeout.
+# Branch without a PR: run it by hand from Actions → CI → Run workflow.
 on:
   push:
-    branches: ["**"]
-    tags-ignore: ["v*"]
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**", "documentation/**", "LICENSE", ".github/workflows/screenshots.yml"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**", "documentation/**", "LICENSE", ".github/workflows/screenshots.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  windows-agent:
-    name: Windows Agent (build, test, publish)
-    runs-on: windows-latest
+  agent-tests:
+    name: Windows Agent (tests on Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('windows-agent/**/*.csproj', 'windows-agent/Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
       - name: Test
         working-directory: windows-agent
         run: dotnet test --configuration Release --logger "trx;LogFileName=results.trx"
@@ -32,6 +45,21 @@ jobs:
         run: |
           dotnet list package --vulnerable --include-transitive | Tee-Object -Variable out
           if ($out -match "has the following vulnerable packages") { Write-Error "Vulnerable packages found"; exit 1 }
+
+  windows-agent:
+    name: Windows Agent (desktop publish)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('windows-agent/**/*.csproj', 'windows-agent/Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
       - name: Publish desktop agent (tray + SMTC)
         working-directory: windows-agent
         run: dotnet publish src/PcControlCenter.Agent -c Release -r win-x64 --self-contained true -p:WindowsDesktop=true -p:PublishSingleFile=true -o ../publish/agent
@@ -39,6 +67,7 @@ jobs:
   android:
     name: Android (core tests, lint, APK)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -46,18 +75,15 @@ jobs:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
-      - name: Core unit tests
+      - name: Core unit tests, debug APK and lint
         working-directory: android
-        run: ./gradlew :core:test --no-daemon
+        run: |
+          set -o pipefail
+          ./gradlew :core:test :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon 2>&1 | tee build.log
       - name: Dashboard UI tests (drag, resize, add/remove, window sizes)
         timeout-minutes: 15
         working-directory: android
         run: ./gradlew -p ui-tests test --no-daemon
-      - name: Build debug APK and lint
-        working-directory: android
-        run: |
-          set -o pipefail
-          ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon 2>&1 | tee build.log
       - name: Report Kotlin compiler errors as annotations
         if: failure()
         working-directory: android
@@ -68,13 +94,3 @@ jobs:
             echo "::error file=$file,line=$ln::$msg"
           done
           grep -E 'What went wrong' -A6 build.log | head -20 | while IFS= read -r l; do echo "::error::$l"; done
-
-  dependency-review:
-    name: Dependency review
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      # Needs "Dependency graph" (and GitHub Advanced Security on private repos); informational only.
-      - uses: actions/dependency-review-action@v4
-        continue-on-error: true
