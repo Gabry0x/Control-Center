@@ -102,6 +102,26 @@ object SmartHome {
         if (data == null) emptyList()
         else runCatching { ActionJson.json.decodeFromJsonElement(ListSerializer(SmartDevice.serializer()), data) }.getOrDefault(emptyList())
 
+    /**
+     * The PC's devices together with the ones this phone reads from its own Smart Life login. A Smart Life device
+     * known to both keeps the PC's name and room but takes the cloud state (the cloud answers even when the PC
+     * cannot reach it on the LAN); devices only in the account are added. Null while neither list is loaded.
+     */
+    fun merge(pc: List<SmartDevice>?, cloud: List<SmartDevice>?): List<SmartDevice>? {
+        if (pc == null && cloud == null) return null
+        val byTuya = cloud.orEmpty().filter { it.tuyaId != null }.associateBy { it.tuyaId }
+        val fromPc = pc.orEmpty().map { d ->
+            val c = d.tuyaId?.let { byTuya[it] }
+            if (d.provider == "tuya" && c != null) d.copy(state = c.state, hasLocalKey = true) else d
+        }
+        val pcTuya = pc.orEmpty().mapNotNull { it.tuyaId }.toSet()
+        return sorted(fromPc + cloud.orEmpty().filter { it.tuyaId !in pcTuya })
+    }
+
+    /** The Smart Life id to command [d] through this phone's own login, or null when it goes through the PC. */
+    fun cloudId(d: SmartDevice, cloud: List<SmartDevice>?): String? =
+        d.tuyaId?.takeIf { d.provider == "tuya" && cloud.orEmpty().any { c -> c.tuyaId == it } }
+
     /** Lights first, then plugs, then remotes; by room and name inside each group. */
     fun sorted(devices: List<SmartDevice>): List<SmartDevice> =
         devices.sortedWith(compareBy({ listOf(LIGHT, PLUG, REMOTE).indexOf(it.kind) }, { it.room ?: "" }, { it.name.lowercase() }))

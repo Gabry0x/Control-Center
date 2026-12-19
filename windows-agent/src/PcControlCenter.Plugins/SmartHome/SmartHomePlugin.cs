@@ -8,7 +8,7 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
 {
     protected override string Id => "com.pcc.smarthome";
     protected override string Name => "Casa smart";
-    protected override string Description => "Luci, prese e telecomandi IR/RF in rete locale (Magic Home, TP-Link Tapo, Broadlink, Smart Life/Tuya) e tutti i dispositivi e scenari dell'account Smart Life.";
+    protected override string Description => "Luci, prese e telecomandi IR/RF (Magic Home, TP-Link Tapo, Broadlink in rete locale; Smart Life/Tuya in rete locale o via account) e tutti i dispositivi e scenari dell'account Smart Life.";
     protected override string Icon => "lightbulb";
     protected override string[] RequestedPermissions => new[] { P.SmartHomeRead, P.SmartHomeControl };
 
@@ -72,19 +72,19 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
             var targets = found.Where(d => d.Kind != DeviceKinds.Remote).ToList();
             if (targets.Count == 0) return ActionResult.Fail("I telecomandi non si accendono: usa i loro tasti");
             if (on is null && targets.Count > 1) on = false; // a group without a target state: switch everything off
-            var failed = new List<SmartDevice>();
-            var errors = (await service.ForEachAsync(targets, async (drv, d) =>
+            if (on is null)
             {
-                try { await drv.SetPowerAsync(d, on ?? await service.ToggleTargetAsync(d, ct), ct); }
-                catch (Exception) when (on is not null && d.Provider == Providers.Tuya && service.SmartLifeLinked && !ct.IsCancellationRequested) { lock (failed) failed.Add(d); }
-            })).ToList();
-            // Smart Life devices that didn't answer on the LAN (new IP, local key changed…): same command through the account.
-            foreach (var d in failed)
-            {
-                try { await service.SmartLifePowerAsync(d.TuyaId, d.Name, on!.Value, ct); }
-                catch (SmartHomeException ex) { errors.Add($"{d.Name}: {ex.Message}"); }
+                // Toggle: the current state comes from the LAN or, for Smart Life, from the account.
+                var st = await service.StateAsync(targets[0], ct);
+                if (!st.Online) return ActionResult.Fail($"{targets[0].Name}: {st.Error}");
+                on = st.On != true;
             }
-            return Report(targets, errors, $"{Names(targets)}: {(on is null ? "invertito" : on.Value ? "acceso" : "spento")}");
+            var target = on.Value;
+            // Smart Life devices that don't answer on the LAN (other network, new IP, local key changed…) get the same
+            // command through the account.
+            var errors = await service.ControlAsync(targets, (drv, d, t) => drv.SetPowerAsync(d, target, t),
+                (thing, spec) => SmartLifeLights.Power(thing, spec, target), ct);
+            return Report(targets, errors, $"{Names(targets)}: {(target ? "acceso" : "spento")}");
         });
 
         yield return new DelegateActionHandler(new ActionTypeDescriptor
@@ -97,7 +97,8 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
         {
             var targets = service.Resolve(ctx.RequireString("device"), DeviceKinds.Light);
             var level = ctx.GetInt("level")!.Value;
-            var errors = await service.ForEachAsync(targets, (drv, d) => drv.SetBrightnessAsync(d, level, ct));
+            var errors = await service.ControlAsync(targets, (drv, d, t) => drv.SetBrightnessAsync(d, level, t),
+                (thing, spec) => SmartLifeLights.Brightness(thing, spec, level), ct);
             return Report(targets, errors, $"{Names(targets)}: {level}%");
         });
 
@@ -111,7 +112,8 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
         {
             if (!Rgb.TryParse(ctx.RequireString("color"), out var rgb)) return ActionResult.Fail("Colore non valido: usa #RRGGBB");
             var targets = service.Resolve(ctx.RequireString("device"), DeviceKinds.Light);
-            var errors = await service.ForEachAsync(targets, (drv, d) => drv.SetColorAsync(d, rgb, ct));
+            var errors = await service.ControlAsync(targets, (drv, d, t) => drv.SetColorAsync(d, rgb, t),
+                (thing, spec) => SmartLifeLights.Color(thing, spec, rgb), ct);
             return Report(targets, errors, $"{Names(targets)}: {rgb.Hex}");
         });
 
@@ -125,7 +127,8 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
         {
             var targets = service.Resolve(ctx.RequireString("device"), DeviceKinds.Light);
             var k = ctx.GetInt("kelvin")!.Value;
-            var errors = await service.ForEachAsync(targets, (drv, d) => drv.SetColorTempAsync(d, k, ct));
+            var errors = await service.ControlAsync(targets, (drv, d, t) => drv.SetColorTempAsync(d, k, t),
+                (thing, spec) => SmartLifeLights.ColorTemp(thing, spec, k), ct);
             return Report(targets, errors, $"{Names(targets)}: {k} K");
         });
 

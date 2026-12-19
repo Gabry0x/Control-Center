@@ -89,14 +89,111 @@ public sealed class SmartHomeService
 
     // ---- state and control
 
+    /// <summary>
+    /// Live state. Smart Life devices are tried on the LAN first (quick, works without internet) and otherwise read
+    /// from the Smart Life account, which answers wherever the device is connected: a LAN failure no longer means
+    /// "non risponde" when the app sees the device online.
+    /// </summary>
     public async Task<DeviceState> StateAsync(SmartDevice d, CancellationToken ct)
     {
+        if (!ViaCloud(d)) return await LanStateAsync(d, TimeSpan.FromSeconds(6), ct).ConfigureAwait(false);
+        DeviceState? lan = null;
+        if (!LanDown(d))
+        {
+            lan = await LanStateAsync(d, LanTry, ct).ConfigureAwait(false);
+            if (lan.Online) { _lanDown.TryRemove(d.Id, out _); return lan; }
+            _lanDown[d.Id] = DateTimeOffset.UtcNow + LanRetry;
+        }
+        try
+        {
+            var things = await CachedThingsAsync(ct).ConfigureAwait(false);
+            var thing = things.FirstOrDefault(t => t.Id == d.TuyaId);
+            if (thing is null) return DeviceState.Offline("Non è più nell'account Smart Life: tocca Aggiorna");
+            var spec = await WithSmartLifeAsync(cloud => SpecAsync(cloud, thing.Id, ct), ct).ConfigureAwait(false);
+            return SmartLifeLights.State(thing, spec);
+        }
+        catch (Exception ex) when (ex is SmartHomeException or HttpRequestException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return DeviceState.Offline(lan?.Error is { } local ? $"{local}; {ex.Message}" : ex.Message);
+        }
+    }
+
+    private async Task<DeviceState> LanStateAsync(SmartDevice d, TimeSpan timeout, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(d.Host)) return DeviceState.Offline("Nessun indirizzo in rete locale");
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(TimeSpan.FromSeconds(6));
+        cts.CancelAfter(timeout);
         try { return await Driver(d).GetStateAsync(d, cts.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return DeviceState.Offline("Il dispositivo non risponde"); }
         catch (Exception ex) when (ex is SmartHomeException or IOException or System.Net.Sockets.SocketException or HttpRequestException or System.Security.Cryptography.CryptographicException or FormatException)
         { return DeviceState.Offline(ex.Message); }
+    }
+
+    // ---- Smart Life devices: LAN as a shortcut, the account as the way that always works
+
+    /// <summary>How long the LAN gets before the account is used, and how long a device that failed skips the LAN.</summary>
+    private static readonly TimeSpan LanTry = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan LanRetry = TimeSpan.FromMinutes(5);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _lanDown = new();
+    private readonly SemaphoreSlim _thingsLock = new(1, 1);
+    private (DateTimeOffset At, IReadOnlyList<SmartLifeCloud.Thing> Things)? _things;
+
+    private bool ViaCloud(SmartDevice d) => d.Provider == Providers.Tuya && d.TuyaId is not null && SmartLifeLinked;
+
+    private bool LanDown(SmartDevice d) =>
+        string.IsNullOrEmpty(d.Host) || _lanDown.TryGetValue(d.Id, out var until) && until > DateTimeOffset.UtcNow;
+
+    /// <summary>The account's devices, shared by the parallel state reads of one list (a few seconds).</summary>
+    private async Task<IReadOnlyList<SmartLifeCloud.Thing>> CachedThingsAsync(CancellationToken ct)
+    {
+        await _thingsLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_things is { } c && DateTimeOffset.UtcNow - c.At < TimeSpan.FromSeconds(4)) return c.Things;
+            var list = await WithSmartLifeAsync(cloud => cloud.ThingsAsync(ct), ct).ConfigureAwait(false);
+            _things = (DateTimeOffset.UtcNow, list);
+            return list;
+        }
+        finally { _thingsLock.Release(); }
+    }
+
+    private static bool IsDeviceError(Exception ex) => ex is SmartHomeException or IOException or System.Net.Sockets.SocketException
+        or HttpRequestException or OperationCanceledException or System.Security.Cryptography.CryptographicException or FormatException;
+
+    /// <summary>
+    /// Runs a command on each device in parallel. Smart Life devices get <paramref name="lan"/> for a few seconds and
+    /// otherwise the same command through the account (<paramref name="viaCloud"/>). Returns per-device errors.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> ControlAsync(IReadOnlyList<SmartDevice> devices, Func<ISmartDriver, SmartDevice, CancellationToken, Task> lan,
+        Func<SmartLifeCloud.Thing, JsonObject, JsonArray> viaCloud, CancellationToken ct)
+    {
+        var errors = new List<string>();
+        await Task.WhenAll(devices.Select(async d =>
+        {
+            try
+            {
+                if (!ViaCloud(d)) { await lan(Driver(d), d, ct).ConfigureAwait(false); return; }
+                if (!LanDown(d))
+                {
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    cts.CancelAfter(LanTry);
+                    try { await lan(Driver(d), d, cts.Token).ConfigureAwait(false); _lanDown.TryRemove(d.Id, out _); return; }
+                    catch (Exception ex) when (IsDeviceError(ex) && !ct.IsCancellationRequested) { _lanDown[d.Id] = DateTimeOffset.UtcNow + LanRetry; }
+                }
+                await WithSmartLifeAsync(async cloud =>
+                {
+                    var thing = (await cloud.ThingsAsync(ct).ConfigureAwait(false)).FirstOrDefault(t => t.Id == d.TuyaId)
+                                ?? throw new SmartHomeException("non è più nell'account Smart Life");
+                    if (!thing.Online) throw new SmartHomeException("è offline in Smart Life: spento dall'interruttore o senza Wi-Fi");
+                    var spec = await SpecAsync(cloud, thing.Id, ct).ConfigureAwait(false);
+                    await cloud.SendCommandsAsync(thing.Id, viaCloud(thing, spec), ct).ConfigureAwait(false);
+                    _things = null;
+                    return true;
+                }, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (IsDeviceError(ex)) { lock (errors) errors.Add($"{d.Name}: {ex.Message}"); }
+        })).ConfigureAwait(false);
+        return errors;
     }
 
     /// <summary>All devices, with live state when <paramref name="withState"/> (queried in parallel).</summary>
@@ -204,7 +301,9 @@ public sealed class SmartHomeService
         var provider = (input.Provider ?? existing?.Provider ?? "").Trim().ToLowerInvariant();
         if (!Providers.All.Contains(provider)) throw new ArgumentException($"Marca non valida: usa {string.Join(", ", Providers.All)}");
         var host = (input.Host ?? existing?.Host ?? "").Trim();
-        if (!IPAddress.TryParse(host, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+        // Smart Life devices may have no LAN address: they are then reached through the account only.
+        if (!(provider == Providers.Tuya && host.Length == 0)
+            && (!IPAddress.TryParse(host, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork))
             throw new ArgumentException("Indirizzo IP non valido (es. 192.168.1.50). Conviene riservarlo nel router.");
         var kind = (input.Kind ?? existing?.Kind ?? (provider == Providers.Broadlink ? DeviceKinds.Remote : DeviceKinds.Light)).Trim().ToLowerInvariant();
         if (!DeviceKinds.All.Contains(kind)) throw new ArgumentException("Tipo non valido: light, plug o remote");
@@ -399,6 +498,9 @@ public sealed class SmartHomeService
         return candidate;
     }
 
+    /// <summary>Smart Life categories that are lights or switchable sockets (added even when not on the LAN).</summary>
+    private static readonly HashSet<string> SwitchCategories = new() { "dj", "dd", "xdd", "fwd", "dc", "tgq", "tgkg", "fsd", "gyd", "mbd", "sxd", "tyndj", "cz", "pc", "kg", "tdq", "dlq" };
+
     private static bool SameDps(Dictionary<string, string> a, Dictionary<string, string>? b) =>
         b is not null && a.Count == b.Count && a.All(kv => b.TryGetValue(kv.Key, out var v) && v == kv.Value);
 
@@ -465,12 +567,16 @@ public sealed class SmartHomeService
                 });
                 continue;
             }
-            if (seen is null) { notOnLan.Add(c.Name); continue; }
+            // Not on the LAN (other network, PC elsewhere, broadcasts blocked): with the Smart Life account it is still
+            // controllable through the cloud, so it is added without an address.
+            if (seen is null && !SmartLifeLinked) { notOnLan.Add(c.Name); continue; }
+            // Sensors, curtains, ACs…: read and set through smarthome.smartlife_* (Aurora), not as lights or plugs.
+            if (seen is null && !SwitchCategories.Contains(c.Category)) continue;
             Add(new SmartDeviceInput
             {
-                Name = c.Name, Provider = Providers.Tuya, Host = seen.Host, TuyaId = c.Id, Dps = c.Dps, Model = c.Product,
+                Name = c.Name, Provider = Providers.Tuya, Host = seen?.Host ?? "", TuyaId = c.Id, Dps = c.Dps, Model = c.Product,
                 Kind = c.Dps is { } dps ? (TuyaDriver.IsLightLayout(dps) ? DeviceKinds.Light : DeviceKinds.Plug) : TuyaCloud.KindOf(c.Category),
-                TuyaVersion = seen.TuyaVersion is "3.4" or "3.5" ? seen.TuyaVersion : "3.3",
+                TuyaVersion = seen?.TuyaVersion is "3.4" or "3.5" ? seen.TuyaVersion : "3.3",
             });
         }
         foreach (var f in tuyaLan.Values.Where(f => _vault.Get(SecretKeys.TuyaLocalKey(f.TuyaId!)) is null && _store.All.All(d => d.TuyaId != f.TuyaId)))

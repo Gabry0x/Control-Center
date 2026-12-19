@@ -57,6 +57,8 @@ class AppContainer(context: Context) {
     val sectionRequest = MutableStateFlow<String?>(null)
     /** Spotify Web API login (volume of the Spotify app itself, seek). */
     val spotify = com.pcc.app.data.SpotifyAccount(secrets, settings, OkHttpTransport(AgentHttp.public))
+    /** This phone's own Smart Life login: lights and plugs without the PC (PC off, away from home). */
+    val smartLife = com.pcc.app.data.SmartLifePhone(secrets, OkHttpTransport(AgentHttp.public))
     val events = EventsClient(scope)
     /** App and agent updates, served by the agent from the GitHub releases. */
     val updater = com.pcc.app.data.AppUpdater(context.applicationContext, diagnostics)

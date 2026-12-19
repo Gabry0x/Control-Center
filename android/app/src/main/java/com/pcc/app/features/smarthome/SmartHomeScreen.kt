@@ -25,6 +25,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,7 +55,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Pages of the screen: the list, then the guided steps of "Aggiungi dispositivi". */
-private enum class Page { HOME, CHOOSE, SMART_LIFE, TAPO, FOUND, RESULT }
+private enum class Page { HOME, CHOOSE, SMART_LIFE, PHONE_SMART_LIFE, TAPO, FOUND, RESULT }
 
 /**
  * Settings → Casa smart. One "Aggiungi dispositivi" button leads through: which app → link it (Smart Life QR, Tapo
@@ -68,7 +69,12 @@ fun SmartHomeScreen(onBack: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(Page.HOME) }
-    var devices by remember { mutableStateOf<List<SmartDevice>?>(null) }
+    var pcDevices by remember { mutableStateOf<List<SmartDevice>?>(null) }
+    // Devices read by this phone's own Smart Life login (work with the PC off); their state wins over the PC's LAN one.
+    var cloudDevices by remember { mutableStateOf<List<SmartDevice>?>(null) }
+    val devices = SmartHome.merge(pcDevices, cloudDevices)
+    val phoneLinked by c.smartLife.linked.collectAsState()
+    var phoneUi by remember { mutableStateOf(SmartLifeUi()) }
     var accounts by remember { mutableStateOf<SmartAccounts?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
@@ -88,15 +94,40 @@ fun SmartHomeScreen(onBack: () -> Unit) {
     var tapoPassword by remember { mutableStateOf("") }
 
     fun agentCall(block: suspend (AgentClient) -> Unit) = scope.launch {
-        val agent = c.agent() ?: run { error = "Nessun PC collegato"; return@launch }
+        val agent = c.agent() ?: run {
+            if (c.smartLife.linked.value) snackbar.showSnackbar("PC non collegato: le luci Smart Life funzionano lo stesso da questo telefono; per le altre marche serve il PC.")
+            else error = "Nessun PC collegato"
+            return@launch
+        }
         try { block(agent); error = null }
         catch (e: Exception) { snackbar.showSnackbar(SmartSetup.explain(e.message ?: "Operazione non riuscita")) }
     }
-    suspend fun loadDevices(a: AgentClient) { devices = SmartHome.sorted(a.smartDevices(withState = true)) }
-    fun reload() = agentCall { a -> loadDevices(a); accounts = a.smartAccounts() }
+    suspend fun loadDevices(a: AgentClient) { pcDevices = a.smartDevices(withState = true) }
+    fun loadCloud() {
+        if (!c.smartLife.linked.value) { cloudDevices = null; return }
+        scope.launch {
+            try { cloudDevices = c.smartLife.cloud.devices() }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { snackbar.showSnackbar(SmartSetup.explain(e.message ?: "Smart Life non risponde")) }
+        }
+    }
+    fun reload() {
+        loadCloud()
+        scope.launch {
+            val agent = c.agent() ?: run { if (!c.smartLife.linked.value) error = "Nessun PC collegato"; return@launch }
+            try { loadDevices(agent); accounts = agent.smartAccounts(); error = null }
+            catch (e: Exception) { if (cloudDevices == null) snackbar.showSnackbar(SmartSetup.explain(e.message ?: "Operazione non riuscita")) }
+        }
+    }
     LaunchedEffect(Unit) { reload() }
 
-    fun goHome() { smartLifeJob?.cancel(); smartLife = smartLife.copy(waiting = false, qr = null, secondsLeft = null, busy = null); busy = null; page = Page.HOME }
+    fun goHome() {
+        smartLifeJob?.cancel()
+        if (phoneUi.waiting) scope.launch { runCatching { c.agent()?.hidePhoneSmartLifeQr() } }
+        smartLife = smartLife.copy(waiting = false, qr = null, secondsLeft = null, busy = null)
+        phoneUi = phoneUi.copy(waiting = false, qr = null, secondsLeft = null, busy = null)
+        busy = null; page = Page.HOME
+    }
 
     /** Reads every linked account and the LAN, adds what is new, then shows the result page. */
     fun syncAndShow(label: String) {
@@ -125,7 +156,8 @@ fun SmartHomeScreen(onBack: () -> Unit) {
     fun pick(s: SmartSetup.Source) {
         source = s
         when (s) {
-            SmartSetup.Source.SMART_LIFE -> page = Page.SMART_LIFE
+            // Without the PC the phone links Smart Life by itself.
+            SmartSetup.Source.SMART_LIFE -> page = if (c.events.state.value == com.pcc.app.net.ConnectionState.CONNECTED) Page.SMART_LIFE else Page.PHONE_SMART_LIFE
             SmartSetup.Source.TAPO -> { tapoEmail = accounts?.tapo?.email.orEmpty(); page = Page.TAPO }
             else -> search()
         }
@@ -176,7 +208,42 @@ fun SmartHomeScreen(onBack: () -> Unit) {
         }
     }
 
+    /** This phone's own login: QR on the phone (and on the PC screen when it is on), approved in the Smart Life app. */
+    fun showPhoneQr() {
+        smartLifeJob?.cancel()
+        smartLifeJob = scope.launch {
+            try {
+                val text = c.smartLife.cloud.startLogin(phoneUi.userCode)
+                val onPc = c.agent()?.let { a -> runCatching { a.showPhoneSmartLifeQr(text) }.getOrNull() }
+                phoneUi = phoneUi.copy(waiting = true, qr = phoneQr(text), shownOnPc = onPc?.shownOnPc == true, secondsLeft = 300)
+                repeat(150) { i -> // about 5 minutes
+                    delay(2_000)
+                    phoneUi = phoneUi.copy(secondsLeft = 300 - (i + 1) * 2)
+                    val done = try { c.smartLife.cloud.pollLogin() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
+                    if (done) {
+                        if (onPc != null) runCatching { c.agent()?.hidePhoneSmartLifeQr() }
+                        phoneUi = phoneUi.copy(waiting = false, qr = null, secondsLeft = null)
+                        loadCloud()
+                        snackbar.showSnackbar("Smart Life collegato su questo telefono")
+                        return@launch
+                    }
+                }
+                if (onPc != null) runCatching { c.agent()?.hidePhoneSmartLifeQr() }
+                phoneUi = phoneUi.copy(waiting = false, qr = null, secondsLeft = null)
+                snackbar.showSnackbar("Il QR è scaduto: tocca di nuovo Mostra QR")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                phoneUi = phoneUi.copy(waiting = false, qr = null, secondsLeft = null)
+                snackbar.showSnackbar(SmartSetup.explain(e.message ?: "Collegamento non riuscito"))
+            }
+        }
+    }
+
+    /** Devices read only from this phone's Smart Life login are managed in the Smart Life app, not on the PC. */
+    fun phoneOnly(d: SmartDevice) = d.id.startsWith(com.pcc.core.smarthome.SmartLifeDirect.ID_PREFIX)
+
     BackHandler(enabled = page != Page.HOME) {
+        if (page == Page.PHONE_SMART_LIFE) { goHome(); return@BackHandler }
         page = when (page) { Page.SMART_LIFE, Page.TAPO, Page.FOUND -> { smartLifeJob?.cancel(); smartLife = smartLife.copy(waiting = false, qr = null); Page.CHOOSE }; else -> { goHome(); Page.HOME } }
     }
 
@@ -190,17 +257,24 @@ fun SmartHomeScreen(onBack: () -> Unit) {
                     onAdd = { page = Page.CHOOSE },
                     onRefresh = {
                         refreshing = true
+                        loadCloud()
+                        if (c.agent() == null) refreshing = false
                         agentCall { a ->
                             try { val r = a.syncSmartHome(); loadDevices(a); snackbar.showSnackbar(r.summary()) } finally { refreshing = false }
                         }
                     },
-                    onRetryStates = { agentCall { a -> loadDevices(a) } },
-                    onEdit = { editing = it.toInput() }, onRemove = { removing = it }, onLearn = { learning = it },
+                    onRetryStates = { loadCloud(); agentCall { a -> loadDevices(a) } },
+                    onEdit = { if (phoneOnly(it)) scope.launch { snackbar.showSnackbar("Viene dal tuo account Smart Life: nome e stanza si cambiano nell'app Smart Life.") } else editing = it.toInput() },
+                    onRemove = { if (phoneOnly(it)) scope.launch { snackbar.showSnackbar("Viene dal tuo account Smart Life: per toglierlo rimuovilo dall'app Smart Life.") } else removing = it },
+                    onLearn = { learning = it },
                     onDeleteButton = { d, b -> scope.launch {
                         val r = c.engine.execute(Actions.of("smarthome.remote_delete", "Elimina tasto", "device" to d.id, "button" to b))
                         snackbar.showSnackbar(r.message); reload()
                     } },
                     advancedOpen = advancedOpen, onToggleAdvanced = { advancedOpen = !advancedOpen },
+                    phoneLinked = phoneLinked,
+                    onLinkPhone = { phoneUi = SmartLifeUi(userCode = smartLife.userCode); page = Page.PHONE_SMART_LIFE },
+                    onUnlinkPhone = { c.smartLife.logout(); cloudDevices = null },
                 ) {
                     AdvancedOptions(
                         accounts, onManualAdd = { editing = SmartDeviceInput(provider = "magichome", kind = SmartHome.LIGHT) },
@@ -221,6 +295,15 @@ fun SmartHomeScreen(onBack: () -> Unit) {
                 onShowQr = { showSmartLifeQr() },
                 onSearch = { smartLife = smartLife.copy(busy = "Cerco i tuoi dispositivi in rete…"); syncAndShow("Cerco i tuoi dispositivi in rete…") },
                 onAdvanced = { goHome(); advancedOpen = true },
+            )
+            Page.PHONE_SMART_LIFE -> SmartLifeStep(
+                linked = phoneLinked, ui = phoneUi, onBack = { goHome() },
+                onUserCode = { phoneUi = phoneUi.copy(userCode = it.trim()) },
+                onPaste = { clipboard.getText()?.text?.trim()?.let { phoneUi = phoneUi.copy(userCode = it) } },
+                onShowQr = { showPhoneQr() },
+                onSearch = { goHome() },
+                onAdvanced = {},
+                forPhone = true,
             )
             Page.TAPO -> TapoStep(
                 linkedEmail = accounts?.tapo?.takeIf { it.configured }?.email, email = tapoEmail, password = tapoPassword, busy = busy,
@@ -316,7 +399,7 @@ private fun DeviceDialog(initial: SmartDeviceInput, onDismiss: () -> Unit, onSav
             }
         },
         confirmButton = {
-            Button(enabled = name.isNotBlank() && host.isNotBlank(), onClick = {
+            Button(enabled = name.isNotBlank() && (host.isNotBlank() || provider == "tuya"), onClick = {
                 onSave(initial.copy(name = name.trim(), provider = provider, host = host, kind = if (provider == "broadlink") SmartHome.REMOTE else kind,
                     room = room.trim(), mac = mac.ifBlank { null }, tuyaId = tuyaId.ifBlank { null }.takeIf { provider == "tuya" },
                     tuyaVersion = tuyaVersion.takeIf { provider == "tuya" }, localKey = localKey.ifBlank { null }))

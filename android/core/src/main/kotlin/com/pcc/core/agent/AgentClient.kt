@@ -199,6 +199,11 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
             buildJsonObject { put("userCode", userCode); put("showOnPc", showOnPc) }.toString(), timeoutMs = 30_000)
     suspend fun pollSmartLifeLogin(): com.pcc.core.smarthome.SmartLifePoll =
         call("POST", "/smarthome/accounts/smartlife/poll", com.pcc.core.smarthome.SmartLifePoll.serializer(), "{}", timeoutMs = 30_000)
+    /** Shows the phone's own Smart Life login QR on the PC screen (agent 3.0.2+); also returns it as a PNG. */
+    suspend fun showPhoneSmartLifeQr(qr: String): com.pcc.core.smarthome.SmartLifeQr =
+        call("POST", "/smarthome/accounts/smartlife/show-phone-qr", com.pcc.core.smarthome.SmartLifeQr.serializer(),
+            buildJsonObject { put("qr", qr) }.toString(), timeoutMs = 15_000)
+    suspend fun hidePhoneSmartLifeQr() { call("POST", "/smarthome/accounts/smartlife/hide-phone-qr", JsonElement.serializer(), "{}", timeoutMs = 10_000) }
 
     // ---- Diagnostics ------------------------------------------------------------------------
     /** Measured RAM/CPU of the Windows agent: {"process": {"agent": {...}, "children": [...], "otherInstances": [...]}}. */

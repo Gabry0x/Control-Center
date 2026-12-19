@@ -13,8 +13,8 @@ android {
         applicationId = "com.pcc.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 30001
-        versionName = (project.findProperty("versionName") as String?) ?: "3.0.1"
+        versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 30002
+        versionName = (project.findProperty("versionName") as String?) ?: "3.0.2"
     }
 
     signingConfigs {
@@ -64,6 +64,8 @@ dependencies {
     implementation("androidx.navigation:navigation-compose:2.8.5")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // QR of the phone's own Smart Life login (pure Java, no camera).
+    implementation("com.google.zxing:core:3.5.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     testImplementation("junit:junit:4.13.2")

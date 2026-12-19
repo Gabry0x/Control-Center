@@ -55,7 +55,10 @@ class SmartSetupTest {
 
     @Test
     fun explainGivesCauseAndAction() {
-        assertTrue("stessa Wi-Fi" in SmartSetup.explain("Il dispositivo non risponde"))
+        assertTrue("rete locale" in SmartSetup.explain("Il dispositivo non risponde"))
+        assertFalse("stessa Wi-Fi" in SmartSetup.explain("Il dispositivo non risponde"))
+        assertTrue("via internet" in SmartSetup.explain("Il dispositivo non risponde", "tuya"))
+        assertTrue("interruttore" in SmartSetup.explain("Salotto è offline in Smart Life: spento?"))
         assertTrue("servizio online" in SmartSetup.explain("Smart Life: il cloud non risponde"))
         assertTrue("Aggiorna" in SmartSetup.explain("local key errata"))
         assertTrue("email e password" in SmartSetup.explain("TP-Link: password errata"))
@@ -71,7 +74,9 @@ class SmartSetupTest {
 
     @Test
     fun stateLabels() {
-        assertEquals("Manca la chiave" to true, SmartSetup.stateLabel(SmartDevice("1", "A", "tuya", state = com.pcc.core.smarthome.SmartDeviceState(online = true))))
+        assertEquals("Manca la chiave" to true, SmartSetup.stateLabel(SmartDevice("1", "A", "tuya", state = com.pcc.core.smarthome.SmartDeviceState(online = false))))
+        // Through the Smart Life cloud the local key is not needed.
+        assertEquals("Pronto" to false, SmartSetup.stateLabel(SmartDevice("1", "A", "tuya", state = com.pcc.core.smarthome.SmartDeviceState(online = true))))
         assertNull(SmartSetup.stateLabel(SmartDevice("1", "A", "tapo")))
         assertFalse(SmartSetup.stateLabel(SmartDevice("1", "A", "tapo", state = com.pcc.core.smarthome.SmartDeviceState(online = true, on = false)))!!.second)
         assertEquals("Ho aggiunto 2 dispositivi", SmartSetup.resultTitle(SmartSyncResult(added = listOf("a", "b"))))

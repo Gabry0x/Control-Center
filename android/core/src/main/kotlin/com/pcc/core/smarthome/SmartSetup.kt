@@ -93,14 +93,18 @@ object SmartSetup {
      * A device or sync error rewritten as cause + what to do. Unknown messages are kept as they are, since the
      * agent's own wording is better than a wrong guess.
      */
-    fun explain(error: String?): String {
+    fun explain(error: String?, provider: String? = null): String {
         val e = error?.trim().orEmpty()
         val l = e.lowercase()
         return when {
+            "offline in smart life" in l || "è offline" in l ->
+                "Smart Life lo vede offline: è spento dall'interruttore o ha perso il Wi-Fi di casa."
+            "smart life non collegato" in l -> "Collega Smart Life su questo telefono (Casa smart → Smart Life): funziona anche fuori casa e col PC spento."
             e.isEmpty() || "non risponde" in l || "non raggiungibile" in l || "timed out" in l || "timeout" in l ||
                 "unreachable" in l || "refused" in l || "no route" in l ->
                 if ("cloud" in l) "Il servizio online non risponde ora. Riprova tra qualche minuto."
-                else "Non risponde. È acceso dall'interruttore? Il PC deve stare sulla stessa Wi-Fi (non la rete ospiti)."
+                else if (provider == "tuya") "Il PC non lo raggiunge in rete locale. Collega Smart Life (anche su questo telefono) per comandarlo via internet, da ovunque."
+                else "Non risponde in rete locale. È acceso dall'interruttore? Se ha cambiato indirizzo tocca Aggiorna."
             "local key" in l || "chiave" in l || "decrypt" in l || "hmac" in l || "padding" in l ->
                 "La chiave del dispositivo non vale più (succede se lo riassoci nell'app). Tocca Aggiorna per rileggerla da Smart Life."
             "password" in l || "credenzial" in l || "unauthorized" in l || "401" in l || "403" in l || "login" in l || "accesso negato" in l ->
@@ -122,7 +126,7 @@ object SmartSetup {
     fun stateLabel(d: SmartDevice): Pair<String, Boolean>? {
         val s = d.state ?: return null
         return when {
-            d.provider == "tuya" && !d.hasLocalKey -> "Manca la chiave" to true
+            d.provider == "tuya" && !d.hasLocalKey && !s.online -> "Manca la chiave" to true
             !s.online -> "Non risponde" to true
             d.kind == SmartHome.REMOTE -> "Pronto" to false
             s.on == true -> "Accesa" to false

@@ -100,8 +100,23 @@ internal fun SmartHomeOverview(
     onAdd: () -> Unit, onRefresh: () -> Unit, onRetryStates: () -> Unit,
     onEdit: (SmartDevice) -> Unit, onRemove: (SmartDevice) -> Unit, onLearn: (SmartDevice) -> Unit,
     onDeleteButton: (SmartDevice, String) -> Unit,
-    advancedOpen: Boolean, onToggleAdvanced: () -> Unit, advanced: @Composable () -> Unit,
+    advancedOpen: Boolean, onToggleAdvanced: () -> Unit,
+    phoneLinked: Boolean? = null, onLinkPhone: () -> Unit = {}, onUnlinkPhone: () -> Unit = {},
+    advanced: @Composable () -> Unit,
 ) {
+    // This phone's own Smart Life login: lights and plugs without the PC, at home or away.
+    if (phoneLinked != null) PccCard(Modifier.border(1.dp, if (phoneLinked) Color.Transparent else Tokens.warn.copy(alpha = 0.6f), RoundedCornerShape(Tokens.radiusL))) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("SMART LIFE SU QUESTO TELEFONO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            StatusPill(if (phoneLinked) "Collegato" else "Non collegato", if (phoneLinked) Tokens.ok else Tokens.warn)
+        }
+        Spacer(Modifier.height(6.dp))
+        Hint(if (phoneLinked) "Luci e prese Smart Life passano da internet: funzionano anche fuori casa e con il PC spento."
+            else "Collegalo per comandare luci e prese Smart Life da ovunque, anche con il PC spento. Basta farlo una volta.")
+        Spacer(Modifier.height(8.dp))
+        if (phoneLinked) TextButton(onClick = onUnlinkPhone) { Text("Scollega da questo telefono") }
+        else Button(onClick = onLinkPhone, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Collega Smart Life su questo telefono") }
+    }
     PccCard {
         Text("ACCOUNT COLLEGATI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
@@ -184,7 +199,7 @@ internal fun DeviceRow(d: SmartDevice, onEdit: () -> Unit, onRemove: () -> Unit,
         if (state?.second == true) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 32.dp)) {
                 Text(
-                    if (d.provider == "tuya" && !d.hasLocalKey) SmartSetup.missingText(SmartSetup.Missing.SMART_LIFE) else SmartSetup.explain(d.state?.error),
+                    if (d.provider == "tuya" && !d.hasLocalKey) SmartSetup.missingText(SmartSetup.Missing.SMART_LIFE) else SmartSetup.explain(d.state?.error, d.provider),
                     style = MaterialTheme.typography.bodySmall, color = Tokens.warn, modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = onRetry) { Text("Riprova") }
@@ -269,17 +284,21 @@ internal data class SmartLifeUi(
 @Composable
 internal fun SmartLifeStep(
     linked: Boolean, ui: SmartLifeUi, onBack: () -> Unit, onUserCode: (String) -> Unit, onPaste: () -> Unit,
-    onShowQr: () -> Unit, onSearch: () -> Unit, onAdvanced: () -> Unit,
+    onShowQr: () -> Unit, onSearch: () -> Unit, onAdvanced: () -> Unit, forPhone: Boolean = false,
 ) {
-    SetupHeader("Collega Smart Life", onBack, step = "Passo 2 di 2")
+    SetupHeader(if (forPhone) "Smart Life su questo telefono" else "Collega Smart Life", onBack, step = if (forPhone) null else "Passo 2 di 2")
     ui.busy?.let { BusyCard(it) }
     if (linked && ui.busy == null) {
         PccCard {
-            Row(verticalAlignment = Alignment.CenterVertically) { StepBadge(1, done = true, active = false); Spacer(Modifier.width(10.dp)); Text("Smart Life è già collegato", style = MaterialTheme.typography.titleMedium) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StepBadge(1, done = true, active = false); Spacer(Modifier.width(10.dp))
+                Text(if (forPhone) "Collegato su questo telefono" else "Smart Life è già collegato", style = MaterialTheme.typography.titleMedium)
+            }
             Spacer(Modifier.height(8.dp))
-            Hint("Cerco i dispositivi del tuo account in rete e aggiungo quelli nuovi.")
+            Hint(if (forPhone) "Luci e prese Smart Life ora passano da internet: funzionano fuori casa e con il PC spento."
+                else "Cerco i dispositivi del tuo account in rete e aggiungo quelli nuovi.")
             Spacer(Modifier.height(12.dp))
-            Button(onClick = onSearch, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Cerca i dispositivi") }
+            Button(onClick = onSearch, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(if (forPhone) "Fatto" else "Cerca i dispositivi") }
         }
         return
     }
@@ -299,7 +318,8 @@ internal fun SmartLifeStep(
         Row(verticalAlignment = Alignment.CenterVertically) { StepBadge(2, done = false, active = codeOk); Spacer(Modifier.width(10.dp)); Text("Inquadra il QR", style = MaterialTheme.typography.titleMedium) }
         Spacer(Modifier.height(6.dp))
         if (!ui.waiting) {
-            Hint("Tocca Mostra QR: si apre sullo schermo del PC. Poi nell'app Smart Life tocca l'icona di scansione in alto a destra e conferma.")
+            Hint(if (forPhone) "Tocca Mostra QR: se il PC è acceso si apre anche sul suo schermo, altrimenti inquadralo dal tablet o da un altro telefono. Nell'app Smart Life tocca l'icona di scansione in alto a destra e conferma."
+                else "Tocca Mostra QR: si apre sullo schermo del PC. Poi nell'app Smart Life tocca l'icona di scansione in alto a destra e conferma.")
             Spacer(Modifier.height(10.dp))
             Button(onClick = onShowQr, enabled = codeOk, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Mostra QR") }
         } else {
@@ -319,9 +339,10 @@ internal fun SmartLifeStep(
     PccCard {
         Text("POI, DA SOLO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(4.dp))
-        Hint("Leggo i tuoi dispositivi dall'account, li cerco in rete e li aggiungo. Non devi scrivere IP o chiavi.")
+        Hint(if (forPhone) "Il telefono legge luci e prese dal tuo account e le comanda via internet. Il PC non serve."
+            else "Leggo i tuoi dispositivi dall'account, li cerco in rete e li aggiungo. Non devi scrivere IP o chiavi.")
     }
-    TextButton(onClick = onAdvanced) { Text("Non funziona? Usa un progetto Tuya IoT (opzioni avanzate)") }
+    if (!forPhone) TextButton(onClick = onAdvanced) { Text("Non funziona? Usa un progetto Tuya IoT (opzioni avanzate)") }
 }
 
 /** Step 2 for Tapo: the app's email and password, stored encrypted on the PC. */

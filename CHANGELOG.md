@@ -4,6 +4,24 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [3.0.2] - 2026-12-19
+### Fixed
+- **Smart Life fuori casa e con il PC spento.** Prima l'app chiedeva tutto al PC e il PC cercava le lampadine solo in
+  rete locale: se non le raggiungeva (indirizzo cambiato, chiave cambiata, rete diversa) le segnava *Non risponde*,
+  anche se Smart Life le vedeva accese. Ora:
+  - **il telefono (e il tablet) si collega da solo all'account Smart Life** (Casa smart → *Collega Smart Life su questo
+    telefono*: User Code + QR, una volta per dispositivo). Luci e prese Smart Life si leggono e si comandano via
+    internet, da ovunque, **anche con il PC spento**. I dispositivi che sono anche sul PC tengono nome e stanza.
+    Il QR si apre anche sullo schermo del PC se è acceso; altrimenti lo si inquadra dal tablet o da un altro telefono;
+  - **il PC** prova la rete locale per 3 secondi e poi passa dall'account Smart Life, anche per stato, luminosità,
+    colore e bianco (prima solo per accendere e spegnere). Un dispositivo che non risponde in rete locale salta la
+    rete locale per 5 minuti, così i comandi non aspettano;
+  - **Aggiorna** aggiunge anche le luci e le prese Smart Life che il PC non vede in rete (senza indirizzo, via account);
+  - via il messaggio *"Il PC deve stare sulla stessa Wi-Fi"*: per Smart Life la stessa rete non serve. Se Smart Life
+    vede un dispositivo offline, l'app lo dice (*spento dall'interruttore o senza Wi-Fi*).
+- I telecomandi Broadlink e le altre marche (Tapo, Magic Home) continuano a passare dal PC in rete locale.
+- Provato con un cloud Smart Life simulato (protocollo dell'integrazione di Home Assistant), non ancora su un account vero.
+
 ## [3.0.1] - 2026-12-19
 ### Changed
 - **SteelSeries Sonar** nel nuovo look: canali più sottili senza riquadro, cursore largo che si riempie del colore del

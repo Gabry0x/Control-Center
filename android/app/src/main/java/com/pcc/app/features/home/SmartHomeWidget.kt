@@ -63,6 +63,7 @@ import com.pcc.core.model.Actions
 import com.pcc.core.smarthome.SmartDevice
 import com.pcc.core.smarthome.SmartDeviceState
 import com.pcc.core.smarthome.SmartHome
+import com.pcc.core.smarthome.SmartSetup
 import kotlinx.coroutines.launch
 
 /** Quick colours offered on lights (the full list of the agent is any #RRGGBB). */
@@ -71,26 +72,50 @@ private val WHITES = listOf(2700 to "Caldo", 4000 to "Neutro", 6500 to "Freddo")
 
 private fun parseHex(hex: String?): Color? = SmartHome.rgb(hex)?.let { (r, g, b) -> Color(r, g, b) }
 
-/** Loads the devices with their state through the `smarthome.devices` action; no polling. */
+/** What the widget shows: devices of the PC merged with this phone's own Smart Life login. */
+private class SmartData(val devices: List<SmartDevice>?, val cloud: List<SmartDevice>?, val error: String?, val phoneLinked: Boolean, val pcConnected: Boolean, val load: () -> Unit)
+
+/**
+ * Loads the devices with their state: from the PC through the `smarthome.devices` action and, when this phone is
+ * linked to Smart Life, straight from the Smart Life cloud (works with the PC off or away from home). No polling.
+ */
 @Composable
-private fun rememberSmartDevices(): Triple<List<SmartDevice>?, String?, () -> Unit> {
+private fun rememberSmartDevices(): SmartData {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
     val connection by c.events.state.collectAsStateWithLifecycle()
     val pcActions by c.engine.remoteDescriptors.collectAsStateWithLifecycle()
+    val phoneLinked by c.smartLife.linked.collectAsStateWithLifecycle()
     val known = pcActions.any { it.type == "smarthome.devices" }
-    var devices by remember { mutableStateOf<List<SmartDevice>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    val connected = connection == ConnectionState.CONNECTED
+    var pcDevices by remember { mutableStateOf<List<SmartDevice>?>(null) }
+    var cloudDevices by remember { mutableStateOf<List<SmartDevice>?>(null) }
+    var pcError by remember { mutableStateOf<String?>(null) }
+    var cloudError by remember { mutableStateOf<String?>(null) }
     val load: () -> Unit = {
-        scope.launch {
+        if (connected && known) scope.launch {
             val r = c.engine.execute(Actions.of("smarthome.devices", "Dispositivi smart", "state" to true))
-            if (r.isSuccess) { devices = SmartHome.sorted(SmartHome.parseDevices(r.data)); error = null }
-            else error = r.message.ifBlank { "Casa smart non disponibile" }
+            if (r.isSuccess) { pcDevices = SmartHome.parseDevices(r.data); pcError = null }
+            else pcError = r.message.ifBlank { "Casa smart non disponibile" }
+        }
+        if (c.smartLife.linked.value) scope.launch {
+            try { cloudDevices = c.smartLife.cloud.devices(); cloudError = null }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { cloudError = e.message ?: "Smart Life non risponde" }
         }
     }
-    LaunchedEffect(connection, known) { if (connection == ConnectionState.CONNECTED && known) load() }
-    LaunchedEffect(connection, known) { if (connection == ConnectionState.CONNECTED && !known && pcActions.isNotEmpty()) error = "Aggiorna l'agent sul PC per usare la casa smart" }
-    return Triple(devices, error, load)
+    LaunchedEffect(connected, known, phoneLinked) {
+        if (!phoneLinked) cloudDevices = null
+        load()
+    }
+    LaunchedEffect(connection, known) { if (connected && !known && pcActions.isNotEmpty()) pcError = "Aggiorna l'agent sul PC per usare la casa smart" }
+    val error = when {
+        cloudError != null && (pcDevices == null || !connected) -> cloudError
+        connected -> pcError
+        phoneLinked -> null
+        else -> "Il PC non è collegato. Collega Smart Life su questo telefono per comandare luci e prese anche senza PC."
+    }
+    return SmartData(SmartHome.merge(if (connected) pcDevices else null, cloudDevices), cloudDevices, error, phoneLinked, connected, load)
 }
 
 /**
@@ -103,14 +128,33 @@ internal fun SmartHomeWidget(large: Boolean, onManage: () -> Unit) {
     val c = LocalContainer.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
-    val (devices, error, load) = rememberSmartDevices()
+    val data = rememberSmartDevices()
+    val devices = data.devices
+    val error = data.error
+    val load = data.load
     // Optimistic state while an action runs, so switches and sliders don't jump back.
     var pending by remember { mutableStateOf<Map<String, SmartDeviceState>>(emptyMap()) }
 
     fun exec(device: SmartDevice, type: String, label: String, optimistic: SmartDeviceState?, vararg params: Pair<String, Any?>) = scope.launch {
         if (optimistic != null) pending = pending + (device.id to optimistic)
-        val r = c.engine.execute(Actions.of(type, label, "device" to device.id, *params))
-        if (!r.isSuccess) snackbar.showSnackbar(r.message.ifBlank { "Operazione non riuscita" })
+        val cloudId = SmartHome.cloudId(device, data.cloud)
+        if (cloudId != null) {
+            // Smart Life straight from the phone: no PC needed.
+            try {
+                val p = params.toMap()
+                when (type) {
+                    "smarthome.power" -> c.smartLife.cloud.setPower(cloudId, p["on"] as Boolean)
+                    "smarthome.brightness" -> c.smartLife.cloud.setBrightness(cloudId, p["level"] as Int)
+                    "smarthome.color" -> c.smartLife.cloud.setColor(cloudId, p["color"] as String)
+                    "smarthome.color_temp" -> c.smartLife.cloud.setColorTemp(cloudId, p["kelvin"] as Int)
+                }
+                kotlinx.coroutines.delay(800) // the cloud reports the new values a moment later
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { snackbar.showSnackbar(e.message ?: "Operazione non riuscita") }
+        } else {
+            val r = c.engine.execute(Actions.of(type, label, "device" to device.id, *params))
+            if (!r.isSuccess) snackbar.showSnackbar(SmartSetup.explain(r.message.ifBlank { "Operazione non riuscita" }))
+        }
         load()
         pending = pending - device.id
     }
@@ -127,6 +171,11 @@ internal fun SmartHomeWidget(large: Boolean, onManage: () -> Unit) {
             list == null -> repeat(3) { SkeletonLine(Modifier.fillMaxWidth(0.85f).padding(vertical = 10.dp)) }
             list.isEmpty() -> EmptySmartHome("Nessuna luce o presa. Cercale in rete o aggiungile a mano.", onManage)
             else -> Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!data.phoneLinked && list.any { it.provider == "tuya" && it.state?.online != true }) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Collega Smart Life su questo telefono: funziona anche fuori casa e col PC spento.",
+                        style = MaterialTheme.typography.labelSmall, color = Tokens.warn, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onManage) { Text("Collega") }
+                }
                 list.forEach { d ->
                     val s = pending[d.id] ?: d.state
                     DeviceTile(d, s, large,
@@ -219,7 +268,10 @@ internal fun RemoteWidget(onManage: () -> Unit) {
     val c = LocalContainer.current
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
-    val (devices, error, load) = rememberSmartDevices()
+    val data = rememberSmartDevices()
+    val devices = data.devices
+    val error = data.error
+    val load = data.load
     val remotes = devices?.filter { it.kind == SmartHome.REMOTE }.orEmpty()
     var selected by remember { mutableStateOf<String?>(null) }
     val remote = remotes.firstOrNull { it.id == selected } ?: remotes.firstOrNull()
@@ -233,6 +285,7 @@ internal fun RemoteWidget(onManage: () -> Unit) {
         when {
             devices == null && error != null -> Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             devices == null -> repeat(2) { SkeletonLine(Modifier.fillMaxWidth(0.8f).padding(vertical = 10.dp)) }
+            remote == null && !data.pcConnected -> Text("I telecomandi Broadlink passano dal PC: accendilo o collegalo per usarli.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             remote == null -> EmptySmartHome("Nessun Broadlink. Cercalo in rete dalla gestione casa smart.", onManage)
             else -> Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 if (remotes.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
