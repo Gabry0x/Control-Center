@@ -44,7 +44,7 @@ import java.util.Locale
 fun ClockCard(place: String?, modifier: Modifier = Modifier) {
     val now by rememberMinuteClock()
     val date = now.format(DateTimeFormatter.ofPattern("EEEE d MMM", Locale.ITALIAN)).replaceFirstChar { it.titlecase(Locale.ITALIAN) }
-    GlassCard(modifier) {
+    GlassCard(modifier, aura = Tokens.cyan) {
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
             val big = maxHeight >= 150.dp && maxWidth >= 200.dp
             val timeSize = (minOf(maxWidth.value / 3.4f, maxHeight.value / (if (big) 3.2f else 2.0f))).coerceIn(30f, 84f).sp

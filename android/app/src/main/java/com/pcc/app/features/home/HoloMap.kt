@@ -64,6 +64,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,8 +120,7 @@ private fun MapStatus.color() = when (this) {
 }
 
 /**
- * The holographic map widget: the outline of the country, glowing, with a wireframe mesh, contour lines, a slow
- * scan line and the current position. [large] puts the details on a side panel; otherwise they float over the map.
+ * The map widget: the country in relief (a tilted slab with the real outline) and the current position as a pin. [large] puts the details on a side panel; otherwise they float over the map.
  * [onAutomatic] is shown while the country is set by hand, [onGrant] while the location permission is missing.
  */
 @Composable
@@ -135,11 +136,11 @@ fun HoloMapCard(
 ) {
     val clock = rememberHudClock()
     val title = state.countryName ?: "Nessun paese"
-    GlassCard(modifier.flowingEdge(clock), neonBorder = true, glow = Tokens.violet, contentPadding = PaddingValues(14.dp)) {
+    GlassCard(modifier, aura = Tokens.violetLight, contentPadding = PaddingValues(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                HudLabel("Mappa olografica // " + (state.countryCode ?: "—"), color = Tokens.cyan)
-                Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                HudLabel("Mappa · " + (state.countryCode ?: "—"), color = Tokens.violetLight)
+                Text(title, style = MaterialTheme.typography.titleLarge.copy(fontFamily = com.pcc.app.ui.theme.HudType.family), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             StatusChip(state.status)
         }
@@ -260,12 +261,13 @@ private fun LocalTime(modifier: Modifier, compact: Boolean = false) {
 }
 
 /**
- * The map drawing. Geometry (outline, mesh, contour lines, grid) is built once per size and country; each tick
- * of [clock] only redraws the scan line and the position pulse.
+ * The map drawing: the real outline of the country as a 3D relief, tilted. Geometry is built once per size and
+ * country; each tick of [clock] only redraws the pin's pulse.
  */
 @Composable
 fun HoloMap(shape: CountryShape?, latitude: Double?, longitude: Double?, clock: State<Long>, modifier: Modifier = Modifier) {
-    Box(modifier.clipToBounds().semantics { contentDescription = "Mappa di " + (shape?.iso?.let(GeoPolicy::countryName) ?: "nessun paese") }
+    // Tilted like a model on a table: a real 3D rotation of the whole drawing (no per-frame cost).
+    Box(modifier.clipToBounds().graphicsLayer { if (shape != null) { rotationX = 38f; rotationZ = -8f; cameraDistance = 14f * density } }.semantics { contentDescription = "Mappa di " + (shape?.iso?.let(GeoPolicy::countryName) ?: "nessun paese") }
         .drawWithCache {
             val grid = gridPath(size, 22.dp.toPx())
             val hair = Stroke(1f)
@@ -284,92 +286,49 @@ fun HoloMap(shape: CountryShape?, latitude: Double?, longitude: Double?, clock: 
                     }
                 }
             }
-            val view = shape.focus.expanded(0.05f)
-            val proj = MapProjection(view, size.width, size.height, 10.dp.toPx())
+            val view = shape.focus.expanded(0.08f)
+            val proj = MapProjection(view, size.width, size.height, 14.dp.toPx())
             val rings = shape.ringsIn(view.expanded(0.6f))
-            var minX = Float.MAX_VALUE; var minY = Float.MAX_VALUE; var maxX = -Float.MAX_VALUE; var maxY = -Float.MAX_VALUE
-            fun outline(k: Float, cx: Float, cy: Float) = Path().apply {
+            val path = Path().apply {
                 rings.forEach { r ->
-                    for (i in r.indices step 2) {
-                        val x = cx + (proj.x(r[i]) - cx) * k; val y = cy + (proj.y(r[i + 1]) - cy) * k
-                        if (i == 0) moveTo(x, y) else lineTo(x, y)
-                    }
+                    for (i in r.indices step 2) { val x = proj.x(r[i]); val y = proj.y(r[i + 1]); if (i == 0) moveTo(x, y) else lineTo(x, y) }
                     close()
                 }
             }
-            val path = outline(1f, 0f, 0f)
-            rings.forEach { r -> for (i in r.indices step 2) { val x = proj.x(r[i]); val y = proj.y(r[i + 1]); if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y } }
-            val bounds = Rect(minX.coerceAtLeast(0f), minY.coerceAtLeast(0f), maxX.coerceAtMost(size.width), maxY.coerceAtMost(size.height))
-            val cx = bounds.center.x; val cy = bounds.center.y
-            // Topographic look: the outline shrunk toward its center, clipped to the country.
-            val contours = listOf(0.84f, 0.68f, 0.52f, 0.36f).map { outline(it, cx, cy) }
-            val mesh = gridPath(size, 7.dp.toPx(), bounds)
-            val fill = Brush.linearGradient(listOf(Tokens.violet.copy(alpha = 0.42f), Tokens.violet.copy(alpha = 0.22f), Tokens.cyan.copy(alpha = 0.30f)), bounds.topLeft, bounds.bottomRight)
-            val edge = Brush.linearGradient(listOf(Palette.VioletLight, Tokens.cyanLight), bounds.topLeft, bounds.bottomRight)
-            val depth = 2.dp.toPx()
-            val glowWide = Stroke(7.dp.toPx(), join = StrokeJoin.Round)
-            val glowMid = Stroke(3.dp.toPx(), join = StrokeJoin.Round)
-            val line = Stroke(1.3.dp.toPx(), join = StrokeJoin.Round)
+            val bounds = path.getBounds()
+            // Relief: the country as a slab, its sides stacked below the top face, darker toward the base.
+            val layers = 8
+            val step = 1.1.dp.toPx()
+            val sides = List(layers) { k -> lerp(Color(0xFF3E2F86), Color(0xFF0F0A26), k / (layers - 1f)) }
+            val top = Brush.verticalGradient(listOf(Color(0xFF8B7BFF), Color(0xFF5B47D6)), bounds.top, bounds.bottom)
+            val shadow = Brush.radialGradient(listOf(Tokens.violet.copy(alpha = 0.35f), Color.Transparent),
+                Offset(bounds.center.x, bounds.bottom + step * layers), bounds.width * 0.6f)
+            val edge = Stroke(1.dp.toPx(), join = StrokeJoin.Round)
             val marker = if (latitude != null && longitude != null) Offset(proj.x(longitude.toFloat()), proj.y(latitude.toFloat()))
                 .takeIf { it.x in 0f..size.width && it.y in 0f..size.height } else null
-            val band = 34.dp.toPx()
-            val rulers = rulerPath(size, 11.dp.toPx(), 4.dp.toPx(), 9.dp.toPx())
-            val lock = bracketPath(bounds.inflate(6.dp.toPx()), 14.dp.toPx())
-            val compassR = 15.dp.toPx()
-            val compass = Offset(size.width - compassR - 10.dp.toPx(), size.height - compassR - 10.dp.toPx())
-            val dash = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx()))
             onDrawBehind {
-                drawPath(grid, Tokens.cyan.copy(alpha = 0.06f), style = hair)
-                // HUD furniture: rulers on two edges, target brackets around the country, a compass.
-                drawPath(rulers, Tokens.cyan.copy(alpha = 0.35f), style = hair)
-                drawPath(lock, Tokens.cyan.copy(alpha = 0.55f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
-                drawCompass(compass, compassR)
-                marker?.let {
-                    // Faint dashed crosshair through the position, from edge to edge.
-                    drawLine(Tokens.cyan.copy(alpha = 0.22f), Offset(0f, it.y), Offset(size.width, it.y), 1f, pathEffect = dash)
-                    drawLine(Tokens.cyan.copy(alpha = 0.22f), Offset(it.x, 0f), Offset(it.x, size.height), 1f, pathEffect = dash)
-                }
-                // Depth: the outline repeated below itself, fading.
-                for (k in 3 downTo 1) translate(0f, depth * k) { drawPath(path, Tokens.violet.copy(alpha = 0.10f)) }
-                drawPath(path, fill)
-                val t = clock.value
-                clipPath(path) {
-                    drawPath(mesh, Tokens.cyan.copy(alpha = 0.10f), style = hair)
-                    contours.forEachIndexed { i, c -> drawPath(c, Tokens.cyanLight.copy(alpha = 0.30f - i * 0.05f), style = hair) }
-                    if (t > 0) {
-                        val y = bounds.top + ((t % 7000) / 7000f) * (bounds.height + band)
-                        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Tokens.cyan.copy(alpha = 0.32f)), y - band, y), Offset(0f, y - band), Size(size.width, band))
-                        drawLine(Tokens.cyanLight.copy(alpha = 0.9f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
-                    }
-                }
-                drawPath(path, Tokens.violet.copy(alpha = 0.22f), style = glowWide)
-                drawPath(path, Palette.VioletLight.copy(alpha = 0.40f), style = glowMid)
-                drawPath(path, edge, style = line)
-                marker?.let { drawMarker(it, t) }
+                drawOval(shadow, Offset(bounds.left, bounds.bottom - bounds.height * 0.08f), Size(bounds.width, bounds.height * 0.22f + step * layers))
+                for (k in layers downTo 1) translate(0f, step * k) { drawPath(path, sides[k - 1]) }
+                drawPath(path, top)
+                drawPath(path, Palette.VioletLight.copy(alpha = 0.85f), style = edge)
+                marker?.let { drawMarker(it, clock.value) }
             }
         })
 }
 
+/** Position pin standing on the relief: a pulse at its foot, a thin stem and a glowing cyan head. */
 private fun DrawScope.drawMarker(p: Offset, t: Long) {
-    val ring = 9.dp.toPx()
+    val stem = 26.dp.toPx()
     if (t > 0) {
         val phase = (t % 2400) / 2400f
-        drawCircle(Tokens.cyan.copy(alpha = (1f - phase) * 0.8f), ring * 0.6f + 20.dp.toPx() * phase, p, style = Stroke(1.5.dp.toPx()))
+        drawCircle(Color.White.copy(alpha = (1f - phase) * 0.8f), 4.dp.toPx() + 14.dp.toPx() * phase, p, style = Stroke(1.2.dp.toPx()))
     }
-    // Slow orbit: two arcs turning around the position.
-    val orbit = 17.dp.toPx()
-    val turn = if (t > 0) (t % 12000) / 12000f * 360f else 0f
-    rotate(turn, p) {
-        for (start in listOf(20f, 200f)) drawArc(Palette.VioletLight.copy(alpha = 0.7f), start, 70f, false, p - Offset(orbit, orbit), Size(orbit * 2, orbit * 2), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
-    }
-    drawCircle(Tokens.cyan.copy(alpha = 0.18f), ring, p)
-    drawCircle(Tokens.cyan, ring, p, style = Stroke(1.5.dp.toPx()))
-    drawCircle(Color.White, 3.dp.toPx(), p)
-    val gap = ring + 3.dp.toPx(); val len = 8.dp.toPx(); val w = 1.dp.toPx()
-    drawLine(Tokens.cyan, p - Offset(gap + len, 0f), p - Offset(gap, 0f), w, StrokeCap.Round)
-    drawLine(Tokens.cyan, p + Offset(gap, 0f), p + Offset(gap + len, 0f), w, StrokeCap.Round)
-    drawLine(Tokens.cyan, p - Offset(0f, gap + len), p - Offset(0f, gap), w, StrokeCap.Round)
-    drawLine(Tokens.cyan, p + Offset(0f, gap), p + Offset(0f, gap + len), w, StrokeCap.Round)
+    drawCircle(Color.White, 2.2.dp.toPx(), p)
+    val head = p - Offset(0f, stem)
+    drawLine(Color.White.copy(alpha = 0.9f), p, head, 1.2.dp.toPx(), StrokeCap.Round)
+    drawCircle(Tokens.cyan.copy(alpha = 0.25f), 9.dp.toPx(), head)
+    drawCircle(Tokens.cyanLight, 4.5.dp.toPx(), head)
+    drawCircle(Color.White, 1.8.dp.toPx(), head - Offset(1.dp.toPx(), 1.dp.toPx()))
 }
 
 /** Small compass: ring, cardinal ticks and a needle pointing north (north is up on this projection). */

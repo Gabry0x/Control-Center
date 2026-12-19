@@ -3,7 +3,24 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+
+## [3.0.0] - 2026-12-19
 ### Changed
+- **Nuovo look dei widget della Home** (anteprima fatta con Claude Design): ogni scheda ha la stessa luce di Aurora, un
+  velo di luce nel colore del widget nell'angolo in alto, il bordo dello stesso colore e il titolo in maiuscolo con la
+  sua icona. Via gli angolini HUD. Le funzioni sono quelle di prima.
+- **Widget di Aurora**: al posto della stellina c'è la sua piccola aura che gira, con i colori della schermata di
+  Aurora per ogni stato (in attesa, ascolto, elaborazione, voce, errore), l'etichetta dello stato e una riga che cambia
+  (la frase che sente, cosa sta facendo, la risposta). Il **microfono** parla con Aurora senza aprirla (durante
+  l'ascolto diventa *stop*). A due righe mostra anche l'ultima domanda con la risposta, alcune richieste pronte
+  (*Buongiorno*, *Che abbiamo oggi?*…) e il tasto per scrivere. Toccando la scheda si apre Aurora come prima.
+- **CPU, GPU, RAM e Disco**: indicatore ad arco al posto dell'anello e della barra; **temperature** con una barra dal
+  freddo al caldo.
+- **Mappa in rilievo 3D**: il paese (sempre con la sua sagoma vera) è un blocco inclinato, con uno spillo sulla tua
+  posizione. Via griglia, righelli, bussola e linea di scansione.
+- **Spotify** nei suoi colori verdi, con un alone dietro la copertina; **Casa smart**: le luci accese brillano del
+  loro colore; **Applicazioni attive** e **Processi** con una barra per riga; **Info sistema** a griglia con icone;
+  **Controlli rapidi** con le icone in un cerchio.
 - **Meno minuti di GitHub Actions** (circa -45%): i rami vengono controllati solo dalla loro pull request (niente
   secondo giro sul push), `main` dopo il merge; le modifiche solo di documentazione saltano la CI; nelle pull request
   i test dell'agent e la sua build Windows girano su Linux (Windows conta il doppio), la build su Windows vera resta

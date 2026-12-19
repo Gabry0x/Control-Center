@@ -235,7 +235,7 @@ private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (St
         "processes" -> ProcessesWidget(limit = (item.h * 2 - 2).coerceIn(3, 14))
         "smarthome" -> SmartHomeWidget(large = item.w >= 6, onManage = onSmartHome)
         "remote" -> RemoteWidget(onManage = onSmartHome)
-        "jarvis" -> JarvisWidget(onJarvis)
+        "jarvis" -> JarvisWidget(onJarvis, tall = item.h >= 2)
     }
 }
 
