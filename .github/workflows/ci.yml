@@ -3,7 +3,8 @@ name: CI
 # Minutes budget (private repo, 3000 min/month, Windows runners count x2):
 # - branches are checked by their pull request only (no second run on push), main on push after the merge;
 # - documentation-only changes skip CI;
-# - the agent tests run on Linux (they target net8.0); Windows only compiles/publishes the desktop agent (tray + SMTC);
+# - the agent tests run on Linux (they target net8.0), and the Windows desktop agent (tray + SMTC) is cross-compiled
+#   there too; the real Windows publish runs only on main after the merge (and in the release);
 # - a newer push to the same PR/branch cancels the older run; every job has a timeout.
 # Branch without a PR: run it by hand from Actions → CI → Run workflow.
 on:
@@ -23,7 +24,7 @@ concurrency:
 
 jobs:
   agent-tests:
-    name: Windows Agent (tests on Linux)
+    name: Windows Agent (tests + desktop build on Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,7 +35,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('windows-agent/**/*.csproj', 'windows-agent/Directory.Build.props') }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('windows-agent/**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
       - name: Test
         working-directory: windows-agent
@@ -45,9 +46,13 @@ jobs:
         run: |
           dotnet list package --vulnerable --include-transitive | Tee-Object -Variable out
           if ($out -match "has the following vulnerable packages") { Write-Error "Vulnerable packages found"; exit 1 }
+      - name: Publish desktop agent (tray + SMTC), cross-compiled
+        working-directory: windows-agent
+        run: dotnet publish src/PcControlCenter.Agent -c Release -r win-x64 --self-contained true -p:WindowsDesktop=true -p:PublishSingleFile=true -p:EnableWindowsTargeting=true -o ../publish/agent
 
   windows-agent:
-    name: Windows Agent (desktop publish)
+    name: Windows Agent (desktop publish on Windows)
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -58,7 +63,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('windows-agent/**/*.csproj', 'windows-agent/Directory.Build.props') }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('windows-agent/**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
       - name: Publish desktop agent (tray + SMTC)
         working-directory: windows-agent
