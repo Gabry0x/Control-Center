@@ -50,7 +50,17 @@ Se Spotify non è aperto le azioni lo dicono: nessun dato simulato.
 
 ## Hardware
 Vedi conflitto C11 in ARCHITECTURE.md. Ogni sensore ha `value` oppure `unavailable` con il motivo e `source`.
-Per temperature, frequenze e ventole avviare LibreHardwareMonitor (il suo provider WMI viene letto automaticamente).
+Per temperature, ventole, consumi e tensioni serve [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases):
+
+1. scaricalo, estrai lo zip e avvia `LibreHardwareMonitor.exe` **come amministratore** (senza, la CPU non dà la temperatura);
+2. *Options → Remote Web Server → Run* (porta 8085, lasciala così);
+3. per averlo sempre: *Options → Run On Windows Startup*, *Start Minimized* e *Minimize To Tray*.
+
+L'agent legge `http://localhost:8085/data.json` (cambiabile con `Agent:LibreHardwareMonitorUrl` in `appsettings.json`).
+Se non risponde ripiega sul provider WMI di LibreHardwareMonitor, su `nvidia-smi` e su ACPI, e mette in `sensors.hint`
+cosa manca (non avviato, server web spento, password, non amministratore); riprova ogni 30 secondi.
+L'evento `hardware` contiene `sensors`: `temperatures`, `fans`, `fanControls`, `voltages`, `power` (senza le righe per
+singolo core) e `summary`. Widget: *Temperature PC* e *Ventole*.
 
 ## Git
 Configurare `repositoryPath`. `git` viene eseguito con argomenti separati (nessuna shell), con

@@ -14,7 +14,7 @@ public sealed class HardwarePlugin(IHardwareMonitor monitor, IApplicationService
         yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "hardware.status", Title = "Hardware status", Category = "hardware", ReadOnly = true,
-            Description = "CPU/GPU usage and temperature, RAM usage. Sensors that cannot be read are reported with 'unavailable' and a reason — never guessed.",
+            Description = "CPU/GPU usage and temperature, RAM, and via LibreHardwareMonitor every temperature (CPU, GPU, disks, motherboard), fan speed, voltage and power. Missing sensors come with 'unavailable' and a reason; if sensors.hint is set, tell the user how to enable them.",
             RequiredPermissions = new[] { P.HardwareRead }, AiToolName = "get_hardware_status",
         }, async (_, ct) =>
         {
@@ -64,8 +64,45 @@ public sealed class HardwarePlugin(IHardwareMonitor monitor, IApplicationService
             ["cpu"] = new JsonObject { ["name"] = s.CpuName, ["usage"] = R(s.CpuUsage), ["temperature"] = R(s.CpuTemperature) },
             ["gpu"] = new JsonObject { ["name"] = s.GpuName, ["usage"] = R(s.GpuUsage), ["temperature"] = R(s.GpuTemperature), ["memoryUsed"] = R(s.GpuMemoryUsed) },
             ["ram"] = new JsonObject { ["used"] = R(s.RamUsed), ["total"] = R(s.RamTotal), ["usage"] = R(s.RamUsage) },
+            ["sensors"] = SensorsJson(s.Sensors),
         };
     }
+
+    // Per-core/per-thread rows would multiply the event size for little value: the dashboard and Aurora get the
+    // package/average values, every fan, every disk and board temperature, the main voltages and power draws.
+    private static readonly System.Text.RegularExpressions.Regex PerCore = new(@"(Core|Thread|CCD\d*)\s*#\d+|#\d+\s*Thread", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    private const int MaxRows = 24;
+
+    public static JsonObject SensorsJson(LhmResult? r)
+    {
+        var json = new JsonObject { ["source"] = "LibreHardwareMonitor", ["status"] = r?.Status ?? "unsupported" };
+        if (r?.Hint is { } hint) json["hint"] = hint;
+        if (r?.Report is not { } rep)
+        {
+            if (r is null) json["hint"] = "Sensori avanzati disponibili solo su Windows con LibreHardwareMonitor.";
+            return json;
+        }
+        static double Round(double v) => Math.Round(v, v < 10 ? 2 : 1);
+        JsonArray Rows(string type, Func<LhmHardware, LhmSensor, bool>? keep = null) => new(rep.Hardware
+            .SelectMany(h => h.OfType(type).Where(x => !PerCore.IsMatch(x.Name) && (keep?.Invoke(h, x) ?? true))
+                .Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["hardware"] = h.Name, ["kind"] = h.Kind, ["value"] = Round(x.Value) }))
+            .Take(MaxRows).ToArray());
+        json["temperatures"] = Rows("Temperature", (_, x) => x.Value is > -40 and < 150);
+        json["fans"] = Rows("Fan");
+        json["fanControls"] = Rows("Control");
+        json["voltages"] = Rows("Voltage", (h, _) => h.Kind is "motherboard" or "cpu" or "gpu" or "psu");
+        json["power"] = Rows("Power");
+        json["summary"] = new JsonObject
+        {
+            ["cpuTemperature"] = Nullable(rep.CpuTemperature), ["cpuPower"] = Nullable(rep.CpuPower),
+            ["gpuTemperature"] = Nullable(rep.GpuTemperature), ["gpuHotSpot"] = Nullable(rep.GpuHotSpot), ["gpuPower"] = Nullable(rep.GpuPower),
+            ["hottestDisk"] = Nullable(rep.OfKind("storage").SelectMany(h => h.OfType("Temperature")).Select(x => (double?)x.Value).Max()),
+            ["fastestFanRpm"] = Nullable(rep.Hardware.SelectMany(h => h.OfType("Fan")).Select(x => (double?)x.Value).Max()),
+        };
+        return json;
+    }
+
+    private static JsonNode? Nullable(double? v) => v is double d && double.IsFinite(d) ? JsonValue.Create(Math.Round(d, 1)) : null;
 
     public static JsonObject ToJson(SystemInfo i) => new()
     {
@@ -90,6 +127,15 @@ public sealed class HardwarePlugin(IHardwareMonitor monitor, IApplicationService
     private static string Summary(HardwareSnapshot s)
     {
         static string F(SensorReading r) => r.Value is double v ? $"{v:0.#}{r.Unit}" : "n/a";
-        return $"CPU {F(s.CpuUsage)} ({F(s.CpuTemperature)}), GPU {F(s.GpuUsage)} ({F(s.GpuTemperature)}), RAM {F(s.RamUsage)}";
+        var text = $"CPU {F(s.CpuUsage)} ({F(s.CpuTemperature)}), GPU {F(s.GpuUsage)} ({F(s.GpuTemperature)}), RAM {F(s.RamUsage)}";
+        if (s.Sensors?.Report is { } r)
+        {
+            var fans = r.Hardware.SelectMany(h => h.OfType("Fan")).Where(f => f.Value > 0).ToList();
+            if (fans.Count > 0) text += $", fans {string.Join(", ", fans.Take(4).Select(f => $"{f.Name} {f.Value:0} RPM"))}";
+            var disk = r.OfKind("storage").SelectMany(h => h.OfType("Temperature")).Select(x => (double?)x.Value).Max();
+            if (disk is double d) text += $", hottest disk {d:0.#}°C";
+        }
+        else if (s.Sensors?.Hint is { } hint) text += $". {hint}";
+        return text;
     }
 }

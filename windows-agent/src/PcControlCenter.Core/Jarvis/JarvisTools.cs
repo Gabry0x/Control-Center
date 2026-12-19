@@ -36,7 +36,7 @@ public static class ToolSelector
             new[] { "whatsapp_open", "whatsapp_send_message", "whatsapp_status", "whatsapp_save_contact" }),
         (Rx(@"app\b|applicazion|programm|install|finestr|aperte|aperti"), Array.Empty<string>(), new[] { "list_applications", "list_windows" }),
         (Rx(@"muto|silenz|audio"), Array.Empty<string>(), new[] { "set_mute" }),
-        (Rx(@"stato del pc|come sta il pc|temperatur|cpu|gpu|ram|hardware|ventol|disco"), Array.Empty<string>(), new[] { "get_hardware_status" }),
+        (Rx(@"stato del pc|come sta il pc|temperatur|cpu|gpu|ram|hardware|ventol|disco|sensor|tension|voltag|watt|consum|scald|surriscald|rpm"), Array.Empty<string>(), new[] { "get_hardware_status" }),
         (Rx(@"spegn|riavvi|ibern|sospend|blocca|bloccare|disconnett|shutdown|restart"), new[] { "system" }, Array.Empty<string>()),
         (Rx(@"cartell|file|document|apri .*\\|desktop|download"), new[] { "files" }, Array.Empty<string>()),
         (Rx(@"process|memoria|ram|cpu|gpu|temperatur|ventol|prestazion|lento|carico"), new[] { "hardware" }, new[] { "get_running_processes", "get_pc_context", "get_system_info" }),

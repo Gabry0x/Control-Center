@@ -231,6 +231,8 @@ private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (St
         "sonar" -> SonarWidget(large)
         "shortcuts" -> ShortcutsWidget(onOpenSection, onOpenMacros, compact = !large)
         "storage" -> StorageWidget()
+        "pc_temps" -> PcTemperaturesWidget(rows = (item.h * 2 - 1).coerceIn(3, 16))
+        "fans" -> FansWidget(rows = (item.h * 2 - 1).coerceIn(3, 16), large = large)
         "system" -> SystemWidget()
         "processes" -> ProcessesWidget(limit = (item.h * 2 - 2).coerceIn(3, 14))
         "smarthome" -> SmartHomeWidget(large = item.w >= 6, onManage = onSmartHome)

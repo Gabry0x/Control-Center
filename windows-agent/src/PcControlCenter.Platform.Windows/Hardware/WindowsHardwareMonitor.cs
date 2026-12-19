@@ -10,14 +10,17 @@ namespace PcControlCenter.Platform.Windows.Hardware;
 
 /// <summary>
 /// Sensor sources, in order of preference:
-///  1. LibreHardwareMonitor / OpenHardwareMonitor WMI provider (if the user runs it) — CPU/GPU temps and loads for any vendor.
-///  2. nvidia-smi for NVIDIA GPUs.
-///  3. ACPI thermal zone (needs admin, often not the real CPU temperature → flagged as approximate).
+///  1. LibreHardwareMonitor's web server (http://localhost:8085/data.json) — every temperature, fan, voltage, power and load.
+///     When it answers, the heavier sources below are not queried at all (no WMI query, no nvidia-smi process).
+///  2. LibreHardwareMonitor / OpenHardwareMonitor WMI provider (if the user runs it) — CPU/GPU temps and loads for any vendor.
+///  3. nvidia-smi for NVIDIA GPUs.
+///  4. ACPI thermal zone (needs admin, often not the real CPU temperature → flagged as approximate).
 /// CPU usage and RAM always come from Win32 APIs. Anything else is reported as unavailable with the reason.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class WindowsHardwareMonitor : IHardwareMonitor
+public sealed class WindowsHardwareMonitor(LibreHardwareMonitorClient? lhmWeb = null) : IHardwareMonitor
 {
+    private readonly LibreHardwareMonitorClient _lhmWeb = lhmWeb ?? new LibreHardwareMonitorClient();
     private (ulong Idle, ulong Total)? _lastCpu;
     private readonly Lazy<string?> _cpuName = new(() =>
         Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString", null)?.ToString()?.Trim());
@@ -45,6 +48,8 @@ public sealed class WindowsHardwareMonitor : IHardwareMonitor
         var now = DateTimeOffset.UtcNow;
         var cpuUsage = await CpuUsageAsync(ct);
         var (ramUsed, ramTotal, ramUsage) = Memory();
+        var web = await _lhmWeb.ReadAsync(TimeSpan.FromSeconds(1.5), ct);
+        if (web.Report is { } rep) return FromWeb(rep, web, cpuUsage, ramUsed, ramTotal, ramUsage);
         if (now - _lhmAt > (_lhmCache.Source is null ? TimeSpan.FromSeconds(60) : TimeSpan.FromSeconds(2)))
         {
             _lhmCache = Try(ReadHardwareMonitorWmi, new HwmValues(null, null, null, null, null));
@@ -67,7 +72,7 @@ public sealed class WindowsHardwareMonitor : IHardwareMonitor
 
         var cpuTemp = lhm.CpuTemp is double ct1 ? new SensorReading(ct1, "°C", Source: lhm.Source)
             : _acpiCache is double acpi ? new SensorReading(acpi, "°C", Source: "ACPI thermal zone (approximate)")
-            : SensorReading.Missing("°C", "Windows exposes no CPU temperature API. Run LibreHardwareMonitor to enable this sensor.");
+            : SensorReading.Missing("°C", web.Hint ?? "Windows exposes no CPU temperature API. Run LibreHardwareMonitor to enable this sensor.");
 
         SensorReading gpuUsage, gpuTemp, gpuMem;
         string? gpuName = nvidia?.Name ?? lhm.GpuName ?? Try(() => _videoController.Value, null);
@@ -81,13 +86,26 @@ public sealed class WindowsHardwareMonitor : IHardwareMonitor
         }
         else
         {
-            const string reason = "No GPU sensor source (nvidia-smi not found, LibreHardwareMonitor not running)";
+            var reason = web.Hint ?? "No GPU sensor source (nvidia-smi not found, LibreHardwareMonitor not running)";
             gpuUsage = lhm.GpuLoad is double gl ? new(gl, "%", Source: lhm.Source) : SensorReading.Missing("%", reason);
             gpuTemp = lhm.GpuTemp is double gt ? new(gt, "°C", Source: lhm.Source) : SensorReading.Missing("°C", reason);
             gpuMem = SensorReading.Missing("MB", reason);
         }
 
-        return new HardwareSnapshot(DateTimeOffset.UtcNow, cpuUsage, cpuTemp, gpuUsage, gpuTemp, gpuMem, ramUsed, ramTotal, ramUsage, _cpuName.Value, gpuName);
+        return new HardwareSnapshot(DateTimeOffset.UtcNow, cpuUsage, cpuTemp, gpuUsage, gpuTemp, gpuMem, ramUsed, ramTotal, ramUsage, _cpuName.Value, gpuName, web);
+    }
+
+    private HardwareSnapshot FromWeb(LhmReport r, LhmResult web, SensorReading cpuUsage, SensorReading ramUsed, SensorReading ramTotal, SensorReading ramUsage)
+    {
+        const string src = "LibreHardwareMonitor";
+        SensorReading Or(double? v, string unit, string reason) => v is double d && double.IsFinite(d) ? new(d, unit, Source: src) : SensorReading.Missing(unit, reason);
+        var gpu = r.MainGpu;
+        var noGpu = gpu is null ? "LibreHardwareMonitor non vede nessuna scheda video" : "LibreHardwareMonitor non riporta questo valore per la scheda video";
+        return new HardwareSnapshot(DateTimeOffset.UtcNow, cpuUsage,
+            Or(r.CpuTemperature, "°C", web.Hint ?? "LibreHardwareMonitor non riporta la temperatura della CPU"),
+            Or(r.GpuLoad, "%", noGpu), Or(r.GpuTemperature, "°C", noGpu), Or(r.GpuMemoryUsedMb, "MB", noGpu),
+            ramUsed, ramTotal, ramUsage,
+            _cpuName.Value ?? r.OfKind("cpu").FirstOrDefault()?.Name, gpu?.Name ?? Try(() => _videoController.Value, null), web);
     }
 
     private static T Try<T>(Func<T> read, T fallback)
