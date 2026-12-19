@@ -225,4 +225,18 @@ public class WorkspaceTests
         Assert.Equal(CommandRunStatus.Succeeded, run.Status);
         Assert.Contains("discord", host.Apps.Launched);
     }
+
+    [Theory]
+    [InlineData("Aurora, attiva l'ambiente lavoro", "activate_workspace")]
+    [InlineData("salvami le finestre come ambiente studio", "save_workspace")]
+    [InlineData("metti chrome a destra sul secondo monitor", "place_window")]
+    [InlineData("apri le impostazioni del bluetooth", "open_windows_settings")]
+    [InlineData("chiudimi tutti i giochi", "close_application_group")]
+    [InlineData("esegui la macro serata", "run_macro")]
+    public void Aurora_is_offered_the_module_tools_from_plain_words(string request, string tool)
+    {
+        var host = new TestHost();
+        var all = PcControlCenter.Core.Ai.ToolCatalog.Build(host.Engine.GetDescriptors());
+        Assert.Contains(PcControlCenter.Core.Jarvis.ToolSelector.Select(all, request, Array.Empty<string>()), t => t.Name == tool);
+    }
 }

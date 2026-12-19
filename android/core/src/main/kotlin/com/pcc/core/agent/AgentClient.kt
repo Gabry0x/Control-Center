@@ -305,6 +305,16 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
             call("GET", "/commands/suggest?q=${java.net.URLEncoder.encode(text, "UTF-8")}&max=$max", ListSerializer(com.pcc.core.commands.CommandSuggestion.serializer()), timeoutMs = 10_000)
     }
 
+    /** The PC's ambienti (Aurora OS workspaces) and monitors. */
+    val ambienti: com.pcc.core.commands.AmbientiApi get() = object : com.pcc.core.commands.AmbientiApi {
+        override suspend fun list() = call("GET", "/workspaces", ListSerializer(com.pcc.core.commands.Ambiente.serializer()), timeoutMs = 10_000)
+        override suspend fun save(a: com.pcc.core.commands.Ambiente) =
+            call("PUT", "/workspaces", com.pcc.core.commands.Ambiente.serializer(), json.encodeToString(com.pcc.core.commands.Ambiente.serializer(), a), timeoutMs = 15_000)
+        override suspend fun delete(id: String) { call("DELETE", "/workspaces/${java.net.URLEncoder.encode(id, "UTF-8")}", JsonElement.serializer(), timeoutMs = 10_000) }
+        override suspend fun displays() = call("GET", "/displays", ListSerializer(com.pcc.core.commands.DisplayInfo.serializer()), timeoutMs = 10_000)
+        override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = this@AgentClient.execute(action, ActionSource.USER, confirmationToken)
+    }
+
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
     val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }

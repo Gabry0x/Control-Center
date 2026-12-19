@@ -47,6 +47,11 @@ public static class ToolSelector
         (Rx(@"volume|audio|muto"), new[] { "audio" }, Array.Empty<string>()),
         (Rx(@"finestr|schermo|minimizz|massimizz|primo piano"), new[] { "windows" }, Array.Empty<string>()),
         (Rx(@"dashboard|macro|pulsant|widget"), new[] { "dashboard", "macro" }, Array.Empty<string>()),
+        // Aurora OS modules: everything the command center does is also said to Aurora in plain words.
+        (Rx(@"ambient|workspace|postazion|monitor|disposizion|layout|sinistra|destra|meta (?:dello |del )?schermo|schermo intero|sposta .*finestr|metti .*(?:sopra|sotto)"), new[] { "workspaces" }, Array.Empty<string>()),
+        (Rx(@"impostazion|settings|bluetooth|wi ?fi|wireless|display|risoluzion|notific|aggiornament|windows update|privacy|stampant|mouse|tastier|sfondo|tema scuro|tema chiaro|risparmio energ|batteria|accessibilit|lingua|data e ora|account"), Array.Empty<string>(),
+            new[] { "find_windows_settings", "open_windows_settings" }),
+        (Rx(@"chiudi tutt|grupp|gaming|giochi|videogiochi|launcher"), Array.Empty<string>(), new[] { "close_application_group", "list_application_groups" }),
         (MailWords, new[] { "gmail" }, Array.Empty<string>()),
         (CalendarWords, new[] { "calendar" }, Array.Empty<string>()),
         (Rx(@"organizz\w* (?:la |la mia )?(?:giornata|mattina|settimana)|prepar\w* (?:alla|per la|la) (?:riunion|call|lezion|incontr)|cosa (?:ho|c e) (?:di nuovo|oggi)"), new[] { "gmail", "calendar" }, Array.Empty<string>()),

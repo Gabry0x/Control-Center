@@ -131,6 +131,8 @@ class AppContainer(context: Context) {
     private val macroSync = com.pcc.core.macros.MacroSync { diagnostics.info("macros", it) }
     /** Aurora OS command center: the PC plans, checks and runs each command; the app shows plan, confirmation and result. */
     val commands = com.pcc.core.commands.CommandCenterController { agent()?.commands }
+    /** The PC's ambienti (Aurora OS tab → Ambienti). */
+    val ambienti = com.pcc.core.commands.AmbientiController { agent()?.ambienti }
 
     private val _profileImported = MutableStateFlow<String?>(null)
     /** Name of the device whose settings were just copied here (shown once by the root composable), else null. */

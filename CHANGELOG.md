@@ -43,6 +43,12 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
     monitor manca la finestra va su quello principale;
   - «metti VS Code a sinistra sul monitor 2» sposta una finestra su metà, quarto o schermo intero;
   - le finestre aperte come amministratore Windows non lascia spostarle: il risultato lo dice invece di fingere.
+- **Aurora OS, fase 4 (Ambienti nell'app).** Nella scheda Aurora OS, accanto a Comandi, c'è Ambienti: l'elenco degli
+  ambienti salvati sul PC con «Attiva», l'esito vero di ogni passo (con «Riprova» se qualcosa non è andato), «Salva le
+  finestre aperte come ambiente» e l'editor (nome, app con cartella e posizione per monitor, gruppi da chiudere prima,
+  volume e macro dopo). Tutto resta sul PC; l'app mostra solo quello che il PC dice.
+- **Aurora capisce i moduli parlando normalmente.** A voce o in chat, senza entrare nella sezione: «attiva l'ambiente
+  Lavoro», «metti Chrome a destra sul monitor 2», «apri le impostazioni del Bluetooth», «chiudi tutti i giochi».
 ### Fixed
 - I moduli che hanno un loro testo di conferma (es. «Attivare l'ambiente …?») mostravano quello generico.
 

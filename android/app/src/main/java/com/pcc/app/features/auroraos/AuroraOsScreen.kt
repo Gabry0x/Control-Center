@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,12 +46,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -69,9 +74,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The "Aurora OS" tab: the modules of Aurora's personal operating system. For now the command center: write or say a
- * command, see what the PC will do, run it, see the real result. More modules (Ambienti, file search, documents,
- * memory, projects) join this tab as they are built.
+ * The "Aurora OS" tab: the modules of Aurora's personal operating system. Comandi: write or say a command, see what
+ * the PC will do, run it, see the real result. Ambienti: saved work environments activated with one tap. More modules
+ * (file search, documents, memory, projects) join this tab as they are built.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -84,6 +89,7 @@ fun AuroraOsScreen() {
     val context = LocalContext.current
     val online = connection == ConnectionState.CONNECTED
     val canDictate = remember { SpeechRecognizer.isRecognitionAvailable(context) }
+    var module by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(online) { if (online) cc.loadHistory() }
     LaunchedEffect(state.text, online) { if (online) { delay(250); cc.refreshSuggestions() } }
@@ -102,57 +108,60 @@ fun AuroraOsScreen() {
                 Text("Aurora OS", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
                 StatusPill(if (online) "PC online" else "PC non collegato", if (online) Tokens.ok else Tokens.muted)
             }
-            HudLabel("Comandi")
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = state.text, onValueChange = cc::setText, modifier = Modifier.weight(1f),
-                    placeholder = { Text("Es. «apri Discord e Spotify, volume al 25%»") },
-                    singleLine = true, enabled = !state.busy,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { scope.launch { cc.plan() } }),
-                    shape = RoundedCornerShape(Tokens.radiusM),
-                )
-                if (canDictate) IconButton(
-                    onClick = {
-                        dictate.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
-                            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Di' un comando per il PC"))
-                    },
-                    enabled = !state.busy, modifier = Modifier.padding(start = 6.dp),
-                ) { Icon(Icons.Rounded.Mic, "Detta il comando", tint = MaterialTheme.colorScheme.primary) }
-            }
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            state.error?.let { Text(it, color = Tokens.warn, style = MaterialTheme.typography.bodyMedium) }
+            ModuleSwitch(listOf("Comandi", "Ambienti"), module) { module = it }
+            if (module == 1) AmbientiSection(online) else {
+                HudLabel("Comandi")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = state.text, onValueChange = cc::setText, modifier = Modifier.weight(1f),
+                        placeholder = { Text("Es. «apri Discord e Spotify, volume al 25%»") },
+                        singleLine = true, enabled = !state.busy,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { scope.launch { cc.plan() } }),
+                        shape = RoundedCornerShape(Tokens.radiusM),
+                    )
+                    if (canDictate) IconButton(
+                        onClick = {
+                            dictate.launch(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
+                                .putExtra(RecognizerIntent.EXTRA_PROMPT, "Di' un comando per il PC"))
+                        },
+                        enabled = !state.busy, modifier = Modifier.padding(start = 6.dp),
+                    ) { Icon(Icons.Rounded.Mic, "Detta il comando", tint = MaterialTheme.colorScheme.primary) }
+                }
+                if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                state.error?.let { Text(it, color = Tokens.warn, style = MaterialTheme.typography.bodyMedium) }
 
-            state.plan?.takeIf { it.steps.isNotEmpty() }?.let { plan ->
-                PlanCard(plan, state.busy, onEdit = { cc.setText(plan.text) }, onRun = { scope.launch { cc.run() } })
-            }
-            state.run?.let { run -> RunCard(run) { cc.reset() } }
+                state.plan?.takeIf { it.steps.isNotEmpty() }?.let { plan ->
+                    PlanCard(plan, state.busy, onEdit = { cc.setText(plan.text) }, onRun = { scope.launch { cc.run() } })
+                }
+                state.run?.let { run -> RunCard(run) { cc.reset() } }
 
-            if (state.plan == null && state.run == null && state.suggestions.isNotEmpty()) {
-                HudLabel("Suggerimenti")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    state.suggestions.forEach { s ->
-                        AssistChip(onClick = { cc.setText(s.command); scope.launch { cc.plan(s.command) } }, label = { Text("${s.category} · ${s.title}") })
+                if (state.plan == null && state.run == null && state.suggestions.isNotEmpty()) {
+                    HudLabel("Suggerimenti")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        state.suggestions.forEach { s ->
+                            AssistChip(onClick = { cc.setText(s.command); scope.launch { cc.plan(s.command) } }, label = { Text("${s.category} · ${s.title}") })
+                        }
                     }
                 }
-            }
-            if (state.history.isNotEmpty()) {
-                HudLabel("Recenti")
-                state.history.take(8).forEach { h ->
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !state.busy) { cc.setText(h.text); scope.launch { cc.plan(h.text) } }
-                            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Tokens.radiusS)).padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(h.text, modifier = Modifier.weight(1f), maxLines = 1)
-                        val (label, color) = statusLabel(h.status)
-                        Text(label, color = color, style = MaterialTheme.typography.labelMedium)
+                if (state.history.isNotEmpty()) {
+                    HudLabel("Recenti")
+                    state.history.take(8).forEach { h ->
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !state.busy) { cc.setText(h.text); scope.launch { cc.plan(h.text) } }
+                                .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Tokens.radiusS)).padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(h.text, modifier = Modifier.weight(1f), maxLines = 1)
+                            val (label, color) = statusLabel(h.status)
+                            Text(label, color = color, style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
+                if (!online) Text("Collega il PC per usare i comandi: li capisce e li esegue lui.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (!online) Text("Collega il PC per usare i comandi: li capisce e li esegue lui.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.size(Tokens.pad))
         }
     }
@@ -165,6 +174,28 @@ fun AuroraOsScreen() {
             confirmButton = { Button(onClick = { scope.launch { cc.confirm(true) } }) { Text("Esegui") } },
             dismissButton = { TextButton(onClick = { scope.launch { cc.confirm(false) } }) { Text("Annulla") } },
         )
+    }
+}
+
+/** Comandi | Ambienti (later also the other modules): one pill per module, the chosen one lit. */
+@Composable
+private fun ModuleSwitch(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Tokens.radiusM)).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        labels.forEachIndexed { i, label ->
+            val on = i == selected
+            Box(
+                Modifier.weight(1f).heightIn(min = 44.dp)
+                    .background(if (on) Tokens.violet.copy(alpha = 0.28f) else Color.Transparent, RoundedCornerShape(Tokens.radiusS))
+                    .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, color = if (on) Tokens.violetLight else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+            }
+        }
     }
 }
 
