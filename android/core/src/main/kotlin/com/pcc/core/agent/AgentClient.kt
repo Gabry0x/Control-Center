@@ -282,6 +282,15 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         if (e.status == 404 || e.status == 405) null else throw e
     }
 
+    // ---- Macros made in the app, copied to the PC (Aurora and the command center run them there) ----
+    /** Replaces the PC's copy of the macros. False when the agent is older and has no place for them. */
+    suspend fun uploadMacros(macros: List<com.pcc.core.model.Macro>): Boolean = try {
+        call("PUT", "/macros", JsonElement.serializer(), com.pcc.core.macros.MacroSync.payload(macros).toString(), timeoutMs = 20_000)
+        true
+    } catch (e: HttpException) {
+        if (e.status == 404 || e.status == 405) false else throw e
+    }
+
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
     val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }

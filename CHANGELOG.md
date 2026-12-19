@@ -3,6 +3,20 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+### Added
+- **Aurora OS, fase 2 (fondamenta).** Prima parte del piano a sei moduli (Command Center, Ambienti, ricerca file,
+  Knowledge Base, documenti, progetti), senza ancora schermate nuove:
+  - **le macro arrivano anche sul PC**: l'app manda al PC una copia delle macro quando si collega e quando cambiano, così
+    Aurora può eseguirle ("Aurora, esegui la macro Gaming") con le stesse regole dei pulsanti (permessi, conferma se un
+    passo la richiede, registro). Le macro si creano e si modificano sempre e solo nell'app. Una macro con passi che
+    esistono solo nell'app (modifica della dashboard, richiesta all'AI) viene rifiutata prima di partire, con il motivo;
+  - **dati locali visibili e cancellabili** per modulo (`/api/v1/storage`), a partire dalla copia delle macro;
+  - **database locale SQLite** con ricerca full-text (FTS5) e aggiornamenti dello schema per versione, per gli indici
+    dei prossimi moduli: contiene solo dati ricostruibili, mai nella cartella di memoria su Drive;
+  - **archivi JSON versionati** (scrittura atomica, migrazioni, copia giornaliera, file illeggibili messi da parte);
+  - **permessi** per i moduli in arrivo (ambienti, indicizzazione e lettura file, operazioni sui file, Knowledge Base,
+    documenti, invio di documenti all'AI online, progetti), ciascuno descritto.
+- Provato con test automatici sull'agent; la copia delle macro dall'app si prova in CI.
 
 ## [3.0.2] - 2026-12-19
 ### Fixed

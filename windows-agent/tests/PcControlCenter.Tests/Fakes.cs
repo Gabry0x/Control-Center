@@ -142,7 +142,13 @@ public sealed class TestHost
                          new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending }, DataDir))
                 Plugins.AddBuiltIn(p);
         Plugins.Initialize();
+        Macros = new PcControlCenter.Core.Macros.PcMacroStore(Path.Combine(DataDir, "macros", "macros.json"), time);
+        Engine.Register(new PcControlCenter.Core.Macros.MacroRunHandler(Macros));
+        Engine.Register(new PcControlCenter.Core.Macros.MacroListHandler(Macros));
     }
+
+    /// <summary>The PC's copy of the app's macros.</summary>
+    public PcControlCenter.Core.Macros.PcMacroStore Macros { get; }
 
     public Task<ActionResult> Run(string type, JsonObject? parameters = null, ActionSource source = ActionSource.User, string? token = null) =>
         Engine.ExecuteAsync(new ActionRequest { Action = new ActionDefinition { Type = type, Parameters = parameters ?? new() }, Source = source, ConfirmationToken = token });

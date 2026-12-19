@@ -56,12 +56,21 @@ builder.Services.AddSingleton<ISourcePolicy>(new DefaultSourcePolicy(security));
 builder.Services.AddSingleton(new ConfirmationService());
 builder.Services.AddSingleton<IAuditLog>(new JsonlAuditLog(Path.Combine(options.DataDirectory, "logs", "audit.jsonl")));
 builder.Services.AddSingleton<ActionEngine>();
+var macros = new PcControlCenter.Core.Macros.PcMacroStore(Path.Combine(options.DataDirectory, "macros", "macros.json"));
+var localData = new PcControlCenter.Core.Storage.LocalDataRegistry();
+localData.Register(macros);
+builder.Services.AddSingleton(macros);
+builder.Services.AddSingleton(localData);
 builder.Services.AddSingleton<IPluginStateStore>(new FilePluginStateStore(Path.Combine(options.DataDirectory, "plugins")));
 builder.Services.AddSingleton(sp =>
 {
     var pm = new PluginManager(sp.GetRequiredService<ActionEngine>(), sp.GetRequiredService<IPluginStateStore>(), sp.GetRequiredService<ILogger<PluginManager>>());
     foreach (var plugin in builtins) pm.AddBuiltIn(plugin);
     pm.Initialize();
+    // Macros made in the app, copied here so Aurora and the command center can run them on the PC.
+    var engine = sp.GetRequiredService<ActionEngine>();
+    engine.Register(new PcControlCenter.Core.Macros.MacroRunHandler(macros));
+    engine.Register(new PcControlCenter.Core.Macros.MacroListHandler(macros));
     return pm;
 });
 builder.Services.AddSingleton(new AutoCommitter(builtins.OfType<GitPlugin>().Single()));

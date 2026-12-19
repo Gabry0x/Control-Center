@@ -148,6 +148,7 @@ public static class Endpoints
         SmartHomeEndpoints.Map(secured);
         SpotifyEndpoints.Map(secured);
         GoogleEndpoints.Map(secured);
+        LocalDataEndpoints.Map(secured);
         secured.MapPost("/update/agent/install", (UpdateService updates) => Guard(() => new { installing = updates.InstallAgentUpdate() }));
     }
 

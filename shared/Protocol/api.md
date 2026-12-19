@@ -53,6 +53,19 @@ After the user confirms, the client re-sends the **same** action with that token
 
 `secrets` holds only the app's own AI keys (`ai_key_*`): never pairing tokens, never Spotify phone tokens.
 
+## Macros on the PC and local data (Aurora OS, phase 2)
+
+| Method | Path | Notes |
+|---|---|---|
+| PUT | `/macros` | body `{macros: [{id, name, icon?, steps: [ActionDefinition]}]}` (`shared/Contracts/pc-macros.schema.json`). Replaces the PC's copy; sent by the app at each connection and when its macros change (last device wins). 400 with the problems when invalid (duplicate ids, > 200 macros, > 50 steps). Older agents answer 404: the app stops asking until the next connection. |
+| GET | `/macros` | `{updatedAt, fromDevice, macros: [{id, name, icon, steps: <count>}]}` (steps are not returned). |
+| GET | `/storage` | data kept on this PC by the modules: `[{id, title, effect, sizeBytes}]`. |
+| DELETE | `/storage/{id}` | deletes one module's data (e.g. `macros`); 404 for an unknown id. |
+
+Actions: `macro.run` (`{macro}`: name or id; runs the steps as `action.sequence` with the highest risk of its steps,
+refused before starting if a step exists only in the app) and `macro.list` (read-only). In the app the local
+`macro.run` keeps precedence; the agent's one serves Aurora and the command center.
+
 ## Smart home (`com.pcc.smarthome`)
 
 Device and account management (control goes through the `smarthome.*` actions). Secrets are write-only: no
