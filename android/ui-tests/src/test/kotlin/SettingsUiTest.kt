@@ -137,7 +137,7 @@ class SettingsUiTest {
         var opened: SettingsEntry? = null
         setContent { Frame { Home(query, { query = it }, { opened = it }) } }
         onNodeWithText("Cerca: voce, Spotify, chiave…").performTextInput("chiave")
-        onNodeWithText("Risultati", substring = true).assertExists()
+        onNodeWithText("RISULTATI", substring = true).assertExists()
         onNodeWithText("Aurora › Cervello", substring = true).assertExists()
         shot("41-settings-search")
         onAllNodesWithText("Chiave API")[0].performClick()
