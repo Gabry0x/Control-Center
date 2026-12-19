@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Summarize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,6 +68,7 @@ import com.pcc.app.LocalContainer
 import com.pcc.app.ui.components.HudLabel
 import com.pcc.app.ui.components.PccCard
 import com.pcc.app.ui.theme.Tokens
+import com.pcc.core.commands.DocumentsController
 import com.pcc.core.commands.FileChangeKind
 import com.pcc.core.commands.FileKind
 import com.pcc.core.commands.FileSearchController
@@ -82,7 +84,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun FilesSection(online: Boolean) {
+fun FilesSection(online: Boolean, onAnalyze: (FoundFile) -> Unit = {}) {
     val c = LocalContainer.current
     val fc = c.files
     val state by fc.state.collectAsStateWithLifecycle()
@@ -148,7 +150,7 @@ fun FilesSection(online: Boolean) {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
-    state.selected?.let { f -> FileActions(f, folders, onDismiss = { fc.select(null) }) }
+    state.selected?.let { f -> FileActions(f, folders, onDismiss = { fc.select(null) }, onAnalyze = { fc.select(null); onAnalyze(f) }) }
 
     state.confirm?.let { message ->
         AlertDialog(
@@ -188,7 +190,7 @@ private fun ResultCard(f: FoundFile, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FileActions(f: FoundFile, folders: SearchFolders?, onDismiss: () -> Unit) {
+private fun FileActions(f: FoundFile, folders: SearchFolders?, onDismiss: () -> Unit, onAnalyze: () -> Unit) {
     val fc = LocalContainer.current.files
     val scope = rememberCoroutineScope()
     val changes = folders?.options?.allowChanges == true
@@ -201,6 +203,7 @@ private fun FileActions(f: FoundFile, folders: SearchFolders?, onDismiss: () -> 
             Text(f.place, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
             ActionRow(Icons.AutoMirrored.Rounded.OpenInNew, "Apri sul PC", null) { scope.launch { fc.open(f) } }
             ActionRow(Icons.Rounded.FolderOpen, "Mostra nella cartella", null) { scope.launch { fc.showInFolder(f) } }
+            if (f.extension.lowercase() in DocumentsController.READABLE) ActionRow(Icons.Rounded.Summarize, "Riassumi, dati e scadenze, domande", null, onClick = onAnalyze)
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             listOf(FileChangeKind.RENAME to Icons.Rounded.Edit, FileChangeKind.MOVE to Icons.AutoMirrored.Rounded.DriveFileMove,
                 FileChangeKind.COPY to Icons.Rounded.ContentCopy, FileChangeKind.RECYCLE to Icons.Rounded.Delete).forEach { (k, icon) ->

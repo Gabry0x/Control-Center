@@ -335,6 +335,19 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = this@AgentClient.execute(action, ActionSource.USER, confirmationToken)
     }
 
+    /** Documents on the PC: the local model (Ollama) and the actions documents.* (results come back only to the app). */
+    val documents: com.pcc.core.commands.DocumentsApi get() = object : com.pcc.core.commands.DocumentsApi {
+        private val info = com.pcc.core.commands.LocalModelInfo.serializer()
+        override suspend fun model() = call("GET", "/documents/model", info, timeoutMs = 10_000)
+        override suspend fun setModel(name: String) = call("PUT", "/documents/model", info,
+            json.encodeToString(JsonObject.serializer(), buildJsonObject { put("localModel", name) }), timeoutMs = 10_000)
+        override suspend fun pull() = call("POST", "/documents/model/pull", info, "{}", timeoutMs = 15_000)
+        override suspend fun installOllama() { call("POST", "/documents/model/install", JsonElement.serializer(), "{}", timeoutMs = 10_000) }
+        /** A long document on a small local model can take minutes: wait longer than for other actions. */
+        override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = call("POST", "/actions/execute", ActionResult.serializer(),
+            json.encodeToString(ExecuteBody.serializer(), ExecuteBody(action, ActionSource.USER, confirmationToken)), timeoutMs = 300_000)
+    }
+
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
     val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }

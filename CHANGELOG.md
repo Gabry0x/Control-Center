@@ -67,6 +67,14 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   tuo sì, chiesto ogni volta con il nome del documento e del servizio. Riassunti e risposte arrivano a te parola per
   parola ma non al modello online della chat; il testo dei documenti non finisce nei registri. Nuovi documenti in Word,
   PDF o Markdown, senza sovrascrivere mai.
+- **Aurora OS, fase 6 (documenti nell'app).** Nella scheda Aurora OS c'è Documenti. Analizza: scegli il documento
+  (cercandolo, o da File → «Riassumi, dati e scadenze, domande»), poi Riassunto, Dati e scadenze (con «Aggiungi le
+  scadenze al calendario», eventi di tutto il giorno nel tuo Google Calendar) e Domanda; sotto c'è sempre scritto se è
+  stato elaborato su questo PC o online. Se manca il modello locale il documento resta sul PC e puoi scegliere di
+  usare il servizio online solo per quella richiesta, dopo la conferma del PC. Crea: scrivi cosa ti serve (anche
+  basandoti sul documento scelto), correggi la bozza, scegli Word, PDF o Markdown e la cartella autorizzata. La scheda
+  del modello locale apre il download di Ollama sul PC, fa scegliere tra modelli piccoli (Gemma 3 4B, Qwen 3 4B,
+  Gemma 3 1B) e mostra il download.
 ### Fixed
 - I moduli che hanno un loro testo di conferma (es. «Attivare l'ambiente …?») mostravano quello generico.
 
