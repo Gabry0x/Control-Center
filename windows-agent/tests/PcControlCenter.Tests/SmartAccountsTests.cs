@@ -161,9 +161,10 @@ public class SmartAccountsTests
 
         var r = await svc.SyncAsync(CancellationToken.None);
         var added = r["added"]!.AsArray().Select(n => n!.ToString()).ToList();
-        Assert.Equal(new[] { "Lampada salotto", "Presa PC", "Lampada", "RM4 mini" }, added);
+        // "Presa garage" is not on the LAN: with the Smart Life account it is added anyway, reached through the cloud.
+        Assert.Equal(new[] { "Lampada salotto", "Presa garage", "Presa PC", "Lampada", "RM4 mini" }, added);
         Assert.Equal(new[] { "Striscia LED" }, r["updated"]!.AsArray().Select(n => n!.ToString()));
-        Assert.Equal(new[] { "Presa garage", "Spenta" }, r["notOnLan"]!.AsArray().Select(n => n!.ToString()));
+        Assert.Equal(new[] { "Spenta" }, r["notOnLan"]!.AsArray().Select(n => n!.ToString()));
         Assert.Single(r["needs"]!.AsArray()); // the Tuya device of another account, without a key
         Assert.Empty(r["errors"]!.AsArray());
         Assert.Equal(new[] { "A0:B1:C2:D3:E4:F7", "A0:B1:C2:D3:E4:F9" }, resolved);
@@ -172,6 +173,7 @@ public class SmartAccountsTests
         Assert.Equal(("192.168.1.30", "3.4", DeviceKinds.Light, "20", "1000"), (tuya.Host, tuya.TuyaVersion, tuya.Kind, tuya.Dps!["power"], tuya.Dps["scale"]));
         Assert.Equal("0123456789abcdef", vault.Get(SecretKeys.TuyaLocalKey("bf01")));
         Assert.Equal("fedcba9876543210", vault.Get(SecretKeys.TuyaLocalKey("bf02"))); // ready when it shows up on the LAN
+        Assert.Equal("", svc.Devices.Single(d => d.Name == "Presa garage").Host);
         Assert.Equal(("192.168.1.41", DeviceKinds.Light), svc.Devices.Single(d => d.Name == "Lampada") is var l ? (l.Host, l.Kind) : default);
         Assert.Equal("192.168.1.50", svc.Devices.Single(d => d.Name == "Striscia LED").Host);
         Assert.Equal(0x520B, svc.Devices.Single(d => d.Name == "RM4 mini").DevType);
@@ -180,7 +182,7 @@ public class SmartAccountsTests
         var again = await svc.SyncAsync(CancellationToken.None);
         Assert.Empty(again["added"]!.AsArray());
         Assert.Empty(again["updated"]!.AsArray());
-        Assert.Equal(5, svc.Devices.Count);
+        Assert.Equal(6, svc.Devices.Count);
 
         svc.ClearAccount("smartlife");
         Assert.False(svc.Accounts()["smartLife"]!["configured"]!.GetValue<bool>());

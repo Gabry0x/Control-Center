@@ -26,7 +26,9 @@ public class SmartLifeLiveTests
               "status":[{"code":"va_temperature","value":203},{"code":"va_humidity","value":55},{"code":"battery_percentage","value":80}]},
              {"id":"de1","name":"Deumidificatore","category":"cs","online":true,"local_key":"0123456789abcded",
               "status":[{"code":"switch","value":true},{"code":"colour_data","value":"0000000000000000000000000000000000000000000000"}]},
-             {"id":"bf01","name":"Lampada salotto","category":"dj","online":true,"local_key":"0123456789abcdec","status":[{"code":"switch_led","value":false}]}]
+             {"id":"bf01","name":"Lampada salotto","category":"dj","online":true,"local_key":"0123456789abcdec","status":[{"code":"switch_led","value":false},
+              {"code":"work_mode","value":"white"},{"code":"bright_value_v2","value":1000},{"code":"temp_value_v2","value":0},{"code":"colour_data_v2","value":"{\"h\":0,\"s\":1000,\"v\":1000}"}]},
+             {"id":"off1","name":"Presa cantina","category":"cz","online":false,"local_key":"0123456789abcdeb","status":[{"code":"switch_1","value":false}]}]
             """;
 
         private static string Spec(string id) => id switch
@@ -86,9 +88,9 @@ public class SmartLifeLiveTests
         public string Provider => Providers.Tuya;
         public Task<DeviceState> GetStateAsync(SmartDevice d, CancellationToken ct) => throw new IOException("timeout");
         public Task SetPowerAsync(SmartDevice d, bool on, CancellationToken ct) => throw new SmartHomeException("Il dispositivo Tuya non ha risposto");
-        public Task SetBrightnessAsync(SmartDevice d, int percent, CancellationToken ct) => Task.CompletedTask;
-        public Task SetColorAsync(SmartDevice d, Rgb color, CancellationToken ct) => Task.CompletedTask;
-        public Task SetColorTempAsync(SmartDevice d, int kelvin, CancellationToken ct) => Task.CompletedTask;
+        public Task SetBrightnessAsync(SmartDevice d, int percent, CancellationToken ct) => Task.Delay(Timeout.Infinite, ct); // hangs until the timeout
+        public Task SetColorAsync(SmartDevice d, Rgb color, CancellationToken ct) => throw new IOException("unreachable");
+        public Task SetColorTempAsync(SmartDevice d, int kelvin, CancellationToken ct) => throw new IOException("unreachable");
         public Task<IReadOnlyList<DiscoveredDevice>> DiscoverAsync(TimeSpan window, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<DiscoveredDevice>>(Array.Empty<DiscoveredDevice>());
     }
@@ -112,7 +114,7 @@ public class SmartLifeLiveTests
         var r = await h.Run("smarthome.smartlife_status");
         Assert.True(r.IsSuccess, r.Message);
         var list = r.Data!.AsArray();
-        Assert.Equal(4, list.Count);
+        Assert.Equal(5, list.Count);
         var th = list.Single(d => d!["name"]!.ToString() == "Termostato")!;
         Assert.Equal("termostato", th["kind"]!.ToString());
         Assert.Equal("19,5 °C", th["values"]!["temp_current"]!.ToString());
@@ -196,6 +198,51 @@ public class SmartLifeLiveTests
         Assert.True(r.IsSuccess, r.Message);
         Assert.Equal(("/v1.0/m/scene/ha/trigger", """{"homeId":"42","sceneId":"sc1"}"""), (cloud.Posts[^1].Path, cloud.Posts[^1].Body!.ToJsonString()));
         Assert.Contains("Scenari: Buonanotte", (await h.Run("smarthome.smartlife_scene", O(("scene", "festa")))).Message);
+    }
+
+    [Fact]
+    public async Task Smart_life_lights_off_the_lan_show_their_real_state_and_take_every_command_through_the_account()
+    {
+        var (h, svc, cloud) = Setup();
+        svc.Save(new SmartDeviceInput { Name = "Lampada", Provider = Providers.Tuya, Host = "192.168.1.30", TuyaId = "bf01" });
+        svc.Save(new SmartDeviceInput { Name = "Cantina", Provider = Providers.Tuya, Host = "", TuyaId = "off1" }); // account only, no LAN address
+
+        // The LAN doesn't answer, the account does: no more "non risponde" for a lamp Smart Life sees online.
+        var list = (await h.Run("smarthome.devices")).Data!.AsArray();
+        var lamp = list.Single(d => d!["name"]!.ToString() == "Lampada")!["state"]!;
+        Assert.True(lamp["online"]!.GetValue<bool>());
+        Assert.False(lamp["on"]!.GetValue<bool>());
+        Assert.Equal(100, lamp["brightness"]!.GetValue<int>());
+        Assert.Equal(2700, lamp["colorTemp"]!.GetValue<int>());
+        Assert.Contains("color", lamp["capabilities"]!.AsArray().Select(n => n!.ToString()));
+        var cellar = list.Single(d => d!["name"]!.ToString() == "Cantina")!["state"]!;
+        Assert.False(cellar["online"]!.GetValue<bool>());
+        Assert.Contains("offline in Smart Life", cellar["error"]!.ToString());
+
+        // Toggle reads the state from the account, then switches on through it.
+        var r = await h.Run("smarthome.power", O(("device", "Lampada")));
+        Assert.True(r.IsSuccess, r.Message);
+        Assert.Equal("""{"commands":[{"code":"switch_led","value":true}]}""", cloud.Posts[^1].Body!.ToJsonString());
+
+        r = await h.Run("smarthome.brightness", O(("device", "Lampada"), ("level", 1)));
+        Assert.True(r.IsSuccess, r.Message);
+        Assert.Equal("""{"commands":[{"code":"switch_led","value":true},{"code":"bright_value_v2","value":10}]}""", cloud.Posts[^1].Body!.ToJsonString());
+
+        r = await h.Run("smarthome.color", O(("device", "Lampada"), ("color", "#0000FF")));
+        Assert.True(r.IsSuccess, r.Message);
+        Assert.Contains("\"work_mode\",\"value\":\"colour\"", cloud.Posts[^1].Body!.ToJsonString());
+        Assert.Contains("{\\u0022h\\u0022:240", cloud.Posts[^1].Body!.ToJsonString());
+
+        r = await h.Run("smarthome.color_temp", O(("device", "Lampada"), ("kelvin", 6500)));
+        Assert.True(r.IsSuccess, r.Message);
+        Assert.Equal("""{"commands":[{"code":"switch_led","value":true},{"code":"work_mode","value":"white"},{"code":"temp_value_v2","value":1000}]}""", cloud.Posts[^1].Body!.ToJsonString());
+
+        // A device Smart Life sees offline gets a clear reason, and nothing is sent.
+        var posts = cloud.Posts.Count;
+        r = await h.Run("smarthome.power", O(("device", "Cantina"), ("on", true)));
+        Assert.False(r.IsSuccess);
+        Assert.Contains("interruttore", r.Message);
+        Assert.Equal(posts, cloud.Posts.Count);
     }
 
     [Fact]

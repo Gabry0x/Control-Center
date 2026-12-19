@@ -8,6 +8,7 @@ namespace PcControlCenter.Agent.Api;
 /// Secrets are write-only: responses never contain them.
 /// </summary>
 public sealed record SmartLifeQrInput(string? UserCode, bool? ShowOnPc);
+public sealed record PhoneQrInput(string? Qr);
 
 public static class SmartHomeEndpoints
 {
@@ -38,6 +39,19 @@ public static class SmartHomeEndpoints
                 if (done) desktop.DismissQr();
                 return new { done, accounts = s.Accounts() };
             }));
+        // The phone links Smart Life by itself (works with the PC off): the PC only shows the phone's QR on screen,
+        // so the Smart Life app on that same phone can scan it. Only Smart Life login QR texts are accepted.
+        g.MapPost("/accounts/smartlife/show-phone-qr", (PhoneQrInput input, PcControlCenter.Agent.Services.DesktopPrompts desktop) =>
+        {
+            var qr = input.Qr?.Trim() ?? "";
+            if (!System.Text.RegularExpressions.Regex.IsMatch(qr, "^tuyaSmart--qrLogin\\?token=[A-Za-z0-9_-]{1,128}$"))
+                return Results.BadRequest(new { error = "QR Smart Life non valido" });
+            var shown = desktop.ShowQr(qr, "Collega Smart Life al telefono",
+                "Apri l'app Smart Life → icona di scansione in alto a destra e inquadra questo codice, poi conferma l'accesso.\n\nCosì il telefono comanda le luci anche con il PC spento.");
+            using var data = new QRCoder.QRCodeGenerator().CreateQrCode(qr, QRCoder.QRCodeGenerator.ECCLevel.M);
+            return Results.Ok(new { qr, png = Convert.ToBase64String(new QRCoder.PngByteQRCode(data).GetGraphic(8)), shownOnPc = shown });
+        });
+        g.MapPost("/accounts/smartlife/hide-phone-qr", (PcControlCenter.Agent.Services.DesktopPrompts desktop) => { desktop.DismissQr(); return Results.Ok(new { hidden = true }); });
         // Accounts + LAN search → devices. "/tuya/import" is the 2.7.0 name, kept for older apps.
         g.MapPost("/sync", async (SmartHomeService s, CancellationToken ct) => await Cloud(() => s.SyncAsync(ct)));
         g.MapPost("/tuya/import", async (SmartHomeService s, CancellationToken ct) => await Cloud(() => s.SyncAsync(ct)));
