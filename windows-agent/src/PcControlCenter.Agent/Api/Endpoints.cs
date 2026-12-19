@@ -150,6 +150,7 @@ public static class Endpoints
         GoogleEndpoints.Map(secured);
         LocalDataEndpoints.Map(secured);
         CommandEndpoints.Map(secured);
+        WorkspaceEndpoints.Map(secured);
         secured.MapPost("/update/agent/install", (UpdateService updates) => Guard(() => new { installing = updates.InstallAgentUpdate() }));
     }
 

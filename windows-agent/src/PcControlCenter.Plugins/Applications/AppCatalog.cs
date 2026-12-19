@@ -106,6 +106,22 @@ public sealed class AppCatalog(IApplicationService apps)
         return Path.IsPathFullyQualified(t) && File.Exists(t) && !string.IsNullOrEmpty(a.Arguments);
     }
 
+    /// <summary>
+    /// The name to open a running process again ("Code" → "vscode", "chrome" → "chrome"): a built-in app with that
+    /// process, an installed app whose program has that name, else the process name itself.
+    /// </summary>
+    public string NameForProcess(string processName, JsonObject config)
+    {
+        var key = Normalize(processName);
+        var builtin = WellKnown.FirstOrDefault(a => a.ProcessName is { } p && Normalize(p) == key);
+        if (builtin is not null) return builtin.Id;
+        var custom = Custom(config).FirstOrDefault(a => Normalize(Path.GetFileNameWithoutExtension(Environment.ExpandEnvironmentVariables(a.Target))) == key);
+        if (custom is not null) return custom.Name;
+        var installed = apps.GetInstalledApplications().FirstOrDefault(a => (a.ProcessName is { } p && Normalize(p) == key)
+            || Normalize(Path.GetFileNameWithoutExtension(a.Target)) == key);
+        return installed?.Name ?? processName;
+    }
+
     public IReadOnlyList<AppEntry> Search(string? query, JsonObject config, int limit)
     {
         var all = All(config);

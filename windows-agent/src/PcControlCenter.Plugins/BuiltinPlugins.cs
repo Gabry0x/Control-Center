@@ -21,6 +21,10 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     /// <summary>Executable icons for the phone (desktop build).</summary>
     public IAppIconService AppIcons { get; init; } = new UnsupportedAppIcons();
     public IWindowService Windows { get; init; } = new UnsupportedWindows();
+    /// <summary>Monitors and window positions (workspaces).</summary>
+    public IDisplayService Displays { get; init; } = new UnsupportedDisplays();
+    /// <summary>Saved ambienti; null = created in the data directory.</summary>
+    public PcControlCenter.Core.Workspaces.AmbienteStore? Ambienti { get; init; }
     /// <summary>Keyboard input (WhatsApp send after confirmation).</summary>
     public IInputService Input { get; init; } = new UnsupportedInput();
     /// <summary>Reads web pages as text for get_page_content; null = not available.</summary>
@@ -54,6 +58,8 @@ public static class BuiltinPlugins
         new WindowsPlugin(p.Windows),
         new FilesPlugin(p.Shell),
         new WindowsSettings.SettingsPagesPlugin(p.Shell),
+        new Workspaces.WorkspacesPlugin(p.Ambienti ?? new PcControlCenter.Core.Workspaces.AmbienteStore(Path.Combine(dataDirectory, "workspaces", "ambienti.json"), p.Time),
+            p.Displays, p.Windows, p.Apps),
         new AudioPlugin(p.Audio, p.Mixer),
         new SonarPlugin(p.Mixer, p.Sonar),
         new EqualizerPlugin(p.Equalizer, new EqualizerPresetStore(Path.Combine(dataDirectory, "equalizer-presets.json"))),

@@ -34,6 +34,17 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   - **nell'app una nuova scheda «Aurora OS»** al posto di «Plugin» (che si trova ora in Impostazioni → Strumenti →
     Moduli e plugin): scrivi o detta un comando, vedi i passi, premi Esegui, leggi il risultato vero di ogni passo;
     suggerimenti e comandi recenti con un tocco. Gli altri moduli arriveranno nella stessa scheda.
+- **Aurora OS, fase 4 (Ambienti, parte PC).** Un ambiente è un insieme di app pronte per un'attività:
+  - «attiva l'ambiente Lavoro» chiude i gruppi di app scelti (es. gaming), apre le app con la loro cartella o file,
+    aspetta le finestre e le mette sul loro monitor e nella loro posizione, poi esegue le azioni in più (volume, luci,
+    una macro). Ogni passo passa dal motore delle azioni, con permessi, conferme e registro;
+  - «salva le finestre come ambiente Studio» salva le app aperte e dove sono le finestre (mai i titoli, che possono
+    contenere nomi di documenti); le posizioni sono relative al monitor, così reggono un cambio di risoluzione, e se un
+    monitor manca la finestra va su quello principale;
+  - «metti VS Code a sinistra sul monitor 2» sposta una finestra su metà, quarto o schermo intero;
+  - le finestre aperte come amministratore Windows non lascia spostarle: il risultato lo dice invece di fingere.
+### Fixed
+- I moduli che hanno un loro testo di conferma (es. «Attivare l'ambiente …?») mostravano quello generico.
 
 ## [3.0.3] - 2026-12-19
 ### Added

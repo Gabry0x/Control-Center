@@ -12,7 +12,7 @@ public sealed record LaunchOutcome(LaunchState State, AppEntry? Entry, WindowInf
     {
         var data = new JsonObject
         {
-            ["id"] = Entry?.Id, ["name"] = Name, ["source"] = Entry?.Source, ["window"] = Window?.Title,
+            ["id"] = Entry?.Id, ["name"] = Name, ["source"] = Entry?.Source, ["window"] = Window?.Title, ["process"] = Window?.ProcessName ?? Entry?.ProcessName,
             ["state"] = State switch { LaunchState.Focused => "focused", LaunchState.Launched => "launched", LaunchState.Unverified => "unverified", _ => State.ToString().ToLowerInvariant() },
             ["verified"] = State is LaunchState.Focused or LaunchState.Launched,
         };

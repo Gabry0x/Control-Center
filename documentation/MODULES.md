@@ -6,6 +6,7 @@ L'elenco aggiornato è sempre disponibile a runtime da `GET /api/v1/actions/type
 | Modulo | Azioni |
 |---|---|
 | `com.pcc.applications` | `application.launch`, `application.close`, `application.restart`, `application.close_launched`, `application.list`, `process.list`, `application.groups`, `application.close_group` |
+| `com.pcc.workspaces` | `workspace.list`, `workspace.activate`, `workspace.capture`, `workspace.delete`, `display.monitors`, `window.place` (Ambienti: app, cartelle e finestre sui monitor) |
 | `com.pcc.settings` | `windows.find_settings`, `windows.open_settings` (pagine `ms-settings:` da un elenco fisso) |
 | `com.pcc.web` | `web.open` |
 | `com.pcc.files` | `files.open_folder`, `files.open_file` (eseguibili e script rifiutati) |

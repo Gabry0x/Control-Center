@@ -159,6 +159,42 @@ public interface IWindowService
     bool Apply(long handle, WindowCommand command);
 }
 
+/// <summary>A rectangle in physical screen pixels (virtual-desktop coordinates).</summary>
+public sealed record PixelRect(int X, int Y, int Width, int Height)
+{
+    public int Right => X + Width;
+    public int Bottom => Y + Height;
+    public bool Contains(int x, int y) => x >= X && x < Right && y >= Y && y < Bottom;
+}
+
+/// <summary>One monitor: its device name (\\.\DISPLAY1), whole area, area without the taskbar, scale.</summary>
+public sealed record MonitorInfo(string DeviceName, PixelRect Bounds, PixelRect WorkArea, bool Primary, int Dpi = 96)
+{
+    public int ScalePercent => (int)Math.Round(Dpi * 100.0 / 96);
+}
+
+public enum WindowShowState { Normal, Maximized, Minimized }
+
+/// <summary>Monitors and window positions (user32/dwmapi on Windows), for workspaces.</summary>
+public interface IDisplayService
+{
+    bool IsSupported { get; }
+    /// <summary>Monitors, primary first, then left to right.</summary>
+    IReadOnlyList<MonitorInfo> Monitors();
+    /// <summary>The visible frame of a window (without the invisible resize borders), or null when it is gone.</summary>
+    PixelRect? WindowBounds(long handle);
+    /// <summary>Moves a window to <paramref name="frame"/> (visible frame) with the given state. False when Windows refused (e.g. an elevated window).</summary>
+    bool Place(long handle, PixelRect frame, WindowShowState state);
+}
+
+public sealed class UnsupportedDisplays : IDisplayService
+{
+    public bool IsSupported => false;
+    public IReadOnlyList<MonitorInfo> Monitors() => Array.Empty<MonitorInfo>();
+    public PixelRect? WindowBounds(long handle) => null;
+    public bool Place(long handle, PixelRect frame, WindowShowState state) => false;
+}
+
 /// <summary>Synthetic keyboard input to the foreground window (user32 SendInput). Used only after a confirmed action.</summary>
 public interface IInputService
 {

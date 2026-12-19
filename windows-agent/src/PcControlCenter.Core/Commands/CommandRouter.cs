@@ -56,6 +56,19 @@ public static class CommandRouter
         var m = Regex.Match(n, @"^(?:esegui|avvia|lancia|fai partire|attiva)(?: la| il)? macro\s+(?<m>.+)$", O);
         if (m.Success) return One("run_macro", ("macro", m.Groups["m"].Value));
 
+        m = Regex.Match(n, @"^(?:attiva|avvia|apri|prepara|carica|passa a)(?: l| il| lo| la)? ambiente\s+(?<w>.+)$", O);
+        if (m.Success) return One("activate_workspace", ("workspace", m.Groups["w"].Value));
+        m = Regex.Match(n, @"^(?:salva|memorizza|ricorda)(?: le finestre| la disposizione| queste finestre| tutto)?(?: come| nell| nel| in)?(?: l| un| il)? ?ambiente\s+(?<w>.+)$", O);
+        if (m.Success) return One("save_workspace", ("name", m.Groups["w"].Value));
+        m = Regex.Match(n, @"^(?:metti|sposta|porta)\s+(?<a>.+?)\s+(?<p>a sinistra|a destra|in alto a sinistra|in alto a destra|in basso a sinistra|in basso a destra|in alto|in basso|a schermo intero)(?:\s+(?:sul|nel|nello)\s+(?:monitor|schermo)\s+(?<m>\d))?$", O);
+        if (m.Success)
+        {
+            var pos = m.Groups["p"].Value switch { "a sinistra" => "sinistra", "a destra" => "destra", "in alto" => "sopra", "in basso" => "sotto", "a schermo intero" => "schermo intero", var v => v };
+            var args = new List<(string, JsonNode?)> { ("application", m.Groups["a"].Value), ("position", pos) };
+            if (m.Groups["m"].Success) args.Add(("monitor", int.Parse(m.Groups["m"].Value, System.Globalization.CultureInfo.InvariantCulture)));
+            return One("place_window", args.ToArray());
+        }
+
         m = Regex.Match(n, @"^(?:apri|cerca|mostra|mostrami|vai)(?: nelle| le| alle| in)? impostazioni(?: di windows)?(?:\s+(?:del|della|dello|dei|delle|di|per|sul|sulla|su))?\s+(?<p>.+)$", O);
         if (m.Success) return One("open_windows_settings", ("page", m.Groups["p"].Value));
 

@@ -59,6 +59,10 @@ builder.Services.AddSingleton<ActionEngine>();
 var macros = new PcControlCenter.Core.Macros.PcMacroStore(Path.Combine(options.DataDirectory, "macros", "macros.json"));
 var localData = new PcControlCenter.Core.Storage.LocalDataRegistry();
 localData.Register(macros);
+var workspaces = builtins.OfType<PcControlCenter.Plugins.Workspaces.WorkspacesPlugin>().Single();
+localData.Register(workspaces.Store);
+builder.Services.AddSingleton(workspaces.Store);
+builder.Services.AddSingleton(platform.Displays);
 builder.Services.AddSingleton(macros);
 builder.Services.AddSingleton(localData);
 builder.Services.AddSingleton<IPluginStateStore>(new FilePluginStateStore(Path.Combine(options.DataDirectory, "plugins")));
@@ -71,6 +75,7 @@ builder.Services.AddSingleton(sp =>
     var engine = sp.GetRequiredService<ActionEngine>();
     engine.Register(new PcControlCenter.Core.Macros.MacroRunHandler(macros));
     engine.Register(new PcControlCenter.Core.Macros.MacroListHandler(macros));
+    workspaces.AppsConfig = () => pm.GetConfiguration(PcControlCenter.Plugins.Applications.ApplicationsPlugin.PluginId);
     return pm;
 });
 builder.Services.AddSingleton(new AutoCommitter(builtins.OfType<GitPlugin>().Single()));
@@ -124,7 +129,7 @@ builder.Services.AddSingleton(sp =>
     var center = new PcControlCenter.Core.Commands.CommandCenter(sp.GetRequiredService<ActionEngine>(),
         () => llmClient, commandHistory); // without a working AI only direct commands are understood
     PcControlCenter.Plugins.Commands.CommandSuggestionSources.AddAll(center, platform.Apps,
-        () => pm.GetConfiguration(PcControlCenter.Plugins.Applications.ApplicationsPlugin.PluginId), macros);
+        () => pm.GetConfiguration(PcControlCenter.Plugins.Applications.ApplicationsPlugin.PluginId), macros, workspaces.Store);
     return center;
 });
 builder.Services.AddSingleton(sp =>

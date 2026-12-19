@@ -83,6 +83,22 @@ closes the running apps of a group, built-in `gaming`, `browser`, `chat`, `offic
 
 On the PC, **Ctrl+Alt+Space** opens the same command center as a small bar (desktop agent only).
 
+## Ambienti / workspaces (Aurora OS, phase 4, module `com.pcc.workspaces`)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/workspaces` | `[{id, name, icon?, apps: [{application, path?, window?: {monitor: {deviceName, width, height, x, y, primary}, x, y, width, height, state: normal\|maximized\|minimized}}], closeGroups: [..], actions: [ActionDefinition], updatedAt}]`. Window `x/y/width/height` are fractions (0-1) of the monitor's work area. Window titles are never stored. |
+| PUT | `/workspaces` | body: one ambiente; creates it (empty `id`: made from the name) or replaces the one with the same id. 400 with the problems (no name, no apps or actions, > 20 apps, duplicate name, position outside the monitor). |
+| DELETE | `/workspaces/{id}` | deletes one; the whole store is also deletable via `DELETE /storage/workspaces`. |
+| GET | `/displays` | `[{number, deviceName, primary, bounds, workArea, scale}]` in physical pixels, primary first. |
+
+Actions: `workspace.activate` (`{workspace}`; closes `closeGroups`, opens each app through `application.launch`, waits up
+to 15 s for the windows and places them on the saved monitor, falling back to a monitor of the same size/position, then
+the primary; then runs `actions` as a sequence; risk and confirmation are those of all its steps), `workspace.list`,
+`workspace.capture` (`{name}`: saves the open apps and their window spots), `workspace.delete` (sensitive),
+`display.monitors`, `window.place` (`{application, position: sinistra|destra|sopra|sotto|in alto a sinistra|…|schermo intero, monitor?}`).
+Command center phrases: «attiva l'ambiente Lavoro», «salva le finestre come ambiente Studio», «metti VS Code a sinistra sul monitor 2».
+
 ## Smart home (`com.pcc.smarthome`)
 
 Device and account management (control goes through the `smarthome.*` actions). Secrets are write-only: no

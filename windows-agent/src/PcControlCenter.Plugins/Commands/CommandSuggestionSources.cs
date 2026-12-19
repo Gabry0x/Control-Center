@@ -12,7 +12,7 @@ namespace PcControlCenter.Plugins.Commands;
 /// </summary>
 public static class CommandSuggestionSources
 {
-    private static readonly string[] Verbs = { "apri ", "avvia ", "lancia ", "esegui ", "fai partire ", "chiudi ", "impostazioni ", "macro " };
+    private static readonly string[] Verbs = { "apri ", "avvia ", "lancia ", "esegui ", "fai partire ", "chiudi ", "impostazioni ", "macro ", "attiva ", "prepara " };
 
     /// <summary>The words after the verb ("apri disc" → "disc") and the verb itself ("" when none).</summary>
     public static (string Verb, string Words) SplitVerb(string text)
@@ -23,13 +23,24 @@ public static class CommandSuggestionSources
         return ("", t);
     }
 
-    public static void AddAll(CommandCenter center, IApplicationService apps, Func<System.Text.Json.Nodes.JsonObject> appsConfig, PcMacroStore macros)
+    public static void AddAll(CommandCenter center, IApplicationService apps, Func<System.Text.Json.Nodes.JsonObject> appsConfig, PcMacroStore macros, PcControlCenter.Core.Workspaces.AmbienteStore? ambienti = null)
     {
         var catalog = new AppCatalog(apps);
         center.AddSuggestions((text, max) => Apps(catalog, appsConfig(), text, max));
         center.AddSuggestions((text, max) => Macros(macros, text, max));
         center.AddSuggestions((text, max) => Groups(appsConfig(), text));
         center.AddSuggestions((text, max) => Settings(text, max));
+        if (ambienti is not null) center.AddSuggestions((text, max) => Ambienti(ambienti, text, max));
+    }
+
+    public static IEnumerable<CommandSuggestion> Ambienti(PcControlCenter.Core.Workspaces.AmbienteStore store, string text, int max)
+    {
+        var (verb, rest) = SplitVerb(text);
+        if (verb is not ("" or "apri" or "avvia" or "attiva" or "prepara")) return Array.Empty<CommandSuggestion>();
+        rest = rest.Replace("l ambiente", "").Replace("ambiente", "").Trim();
+        if (verb == "" && rest.Length < 2) return Array.Empty<CommandSuggestion>();
+        return store.All.Where(a => rest.Length == 0 || IntentRouter.Norm(a.Name).Contains(rest, StringComparison.Ordinal))
+            .Take(max).Select(a => new CommandSuggestion("ambienti", a.Name, "attiva l'ambiente " + a.Name, $"{a.Apps.Count} app"));
     }
 
     public static IEnumerable<CommandSuggestion> Apps(AppCatalog catalog, System.Text.Json.Nodes.JsonObject config, string text, int max)

@@ -40,6 +40,28 @@ public sealed class FakeWindows : IWindowService
     public void Add(string process, string title) { lock (Windows) Windows.Add(new WindowInfo(Windows.Count + 100, Windows.Count + 1000, process, title, false, false)); }
 }
 
+public sealed class FakeDisplays : IDisplayService
+{
+    public List<MonitorInfo> List { get; } = new()
+    {
+        new MonitorInfo(@"\\.\DISPLAY1", new PixelRect(0, 0, 2560, 1440), new PixelRect(0, 0, 2560, 1392), true, 120),
+        new MonitorInfo(@"\\.\DISPLAY2", new PixelRect(2560, 0, 1920, 1080), new PixelRect(2560, 0, 1920, 1040), false, 96),
+    };
+    public Dictionary<long, PixelRect> Frames { get; } = new();
+    public List<(long Handle, PixelRect Frame, WindowShowState State)> Placed { get; } = new();
+    public HashSet<long> Elevated { get; } = new();
+    public bool IsSupported => true;
+    public IReadOnlyList<MonitorInfo> Monitors() => List.ToList();
+    public PixelRect? WindowBounds(long handle) => Frames.TryGetValue(handle, out var f) ? f : null;
+    public bool Place(long handle, PixelRect frame, WindowShowState state)
+    {
+        if (Elevated.Contains(handle)) return false;
+        Placed.Add((handle, frame, state));
+        Frames[handle] = frame;
+        return true;
+    }
+}
+
 public sealed class FakeInput(FakeWindows windows) : IInputService
 {
     public int Enters { get; private set; }
@@ -132,20 +154,26 @@ public sealed class TestHost
         PcControlCenter.Plugins.Web.IWebSearch? webSearch = null, IWindowService? windows = null, IInputService? input = null, PcControlCenter.Plugins.Web.IPageReader? pageReader = null,
         PcControlCenter.Plugins.SmartHome.SmartHomeService? smartHome = null, Func<IShellOpener, PcControlCenter.Plugins.Media.SpotifyAccount>? spotify = null,
         Func<IShellOpener, PcControlCenter.Plugins.Google.GoogleAccount>? google = null, PcControlCenter.Plugins.Google.GoogleContext? googleContext = null, TimeProvider? time = null,
-        PcControlCenter.Core.Jarvis.PendingActions? pending = null)
+        PcControlCenter.Core.Jarvis.PendingActions? pending = null, IDisplayService? displays = null)
     {
         EqDir = Directory.CreateDirectory(Path.Combine(DataDir, "eqapo")).FullName;
         Engine = new ActionEngine(new DefaultSourcePolicy(Security), new ConfirmationService(), Audit);
         Plugins = new PluginManager(Engine, Store, platform: "windows");
         if (builtins)
             foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git,
-                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending }, DataDir))
+                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays() }, DataDir))
+            {
+                if (p is PcControlCenter.Plugins.Workspaces.WorkspacesPlugin w) { Workspaces = w; w.PlaceTimeout = TimeSpan.FromMilliseconds(300); w.PollInterval = TimeSpan.FromMilliseconds(20); }
                 Plugins.AddBuiltIn(p);
+            }
         Plugins.Initialize();
         Macros = new PcControlCenter.Core.Macros.PcMacroStore(Path.Combine(DataDir, "macros", "macros.json"), time);
         Engine.Register(new PcControlCenter.Core.Macros.MacroRunHandler(Macros));
         Engine.Register(new PcControlCenter.Core.Macros.MacroListHandler(Macros));
     }
+
+    /// <summary>The ambienti module (null without built-ins).</summary>
+    public PcControlCenter.Plugins.Workspaces.WorkspacesPlugin? Workspaces { get; private set; }
 
     /// <summary>The PC's copy of the app's macros.</summary>
     public PcControlCenter.Core.Macros.PcMacroStore Macros { get; }
