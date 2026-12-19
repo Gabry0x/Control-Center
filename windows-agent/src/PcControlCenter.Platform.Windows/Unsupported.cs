@@ -49,9 +49,9 @@ public sealed class BasicHardwareMonitor : IHardwareMonitor
 
 public static class PlatformFactory
 {
-    public static PcControlCenter.Plugins.PlatformBundle Create() => OperatingSystem.IsWindows()
+    public static PcControlCenter.Plugins.PlatformBundle Create(string? libreHardwareMonitorUrl = null) => OperatingSystem.IsWindows()
         ? new(new WindowsApplicationService(), new ShellOpener(), new Audio.WindowsAudioService(), new WindowsMediaKeyService(),
-            new WindowsPowerService(), new Hardware.WindowsHardwareMonitor(), new GitRunner(),
+            new WindowsPowerService(), new Hardware.WindowsHardwareMonitor(new LibreHardwareMonitorClient(libreHardwareMonitorUrl)), new GitRunner(),
             new Info.SystemInfoProvider(), new Audio.WindowsAudioMixer(), new Audio.EqualizerApoBackend()) { Windows = new WindowsWindowService(), Input = new WindowsInputService() }
         : new(new CrossPlatformApplicationService(), new ShellOpener(), new UnsupportedAudioService(), new UnsupportedMediaKeys(),
             new UnsupportedPower(), new BasicHardwareMonitor(), new GitRunner(),

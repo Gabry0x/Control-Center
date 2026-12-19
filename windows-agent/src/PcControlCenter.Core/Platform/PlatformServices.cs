@@ -63,7 +63,8 @@ public sealed record HardwareSnapshot(
     SensorReading CpuUsage, SensorReading CpuTemperature,
     SensorReading GpuUsage, SensorReading GpuTemperature, SensorReading GpuMemoryUsed,
     SensorReading RamUsed, SensorReading RamTotal, SensorReading RamUsage,
-    string? CpuName, string? GpuName);
+    string? CpuName, string? GpuName,
+    LhmResult? Sensors = null);
 
 public interface IHardwareMonitor
 {

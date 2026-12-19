@@ -4,6 +4,23 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [3.0.3] - 2026-12-19
+### Added
+- **Sensori del PC da LibreHardwareMonitor.** L'agent legge il server web di LibreHardwareMonitor
+  (`http://localhost:8085/data.json`): temperatura di CPU, scheda video (anche hot spot), dischi e scheda madre,
+  ventole (RPM), consumi in watt e tensioni principali. Quando LibreHardwareMonitor risponde, l'agent non lancia più
+  `nvidia-smi` né interroga WMI (meno lavoro e RAM). Funziona con le versioni nuove (valori grezzi) e con quelle vecchie
+  (valori scritti in italiano, «45,0 °C», anche in °F).
+- Due widget nuovi nella Home: **Temperature PC** (tutte le temperature, la più calda in alto) e **Ventole** (giri al
+  minuto; nei formati larghi anche watt di CPU/GPU e tensioni).
+- **Aurora** risponde anche a «come vanno le ventole», «quanto scalda il disco», «quanti watt consuma».
+### Changed
+- Se i sensori mancano, l'app e Aurora dicono esattamente cosa fare: LibreHardwareMonitor non avviato (con link per
+  scaricarlo), server web spento (Options → Remote Web Server → Run), password sul server web, oppure non avviato come
+  amministratore (niente temperatura CPU). L'agent riprova da solo ogni 30 secondi.
+- Indirizzo configurabile in `appsettings.json` (`Agent:LibreHardwareMonitorUrl`) se si cambia la porta.
+- Provato su dati di LibreHardwareMonitor simulati, non ancora su un PC vero.
+
 ## [3.0.2] - 2026-12-19
 ### Fixed
 - **Smart Life fuori casa e con il PC spento.** Prima l'app chiedeva tutto al PC e il PC cercava le lampadine solo in

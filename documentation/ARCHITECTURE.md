@@ -17,7 +17,7 @@ contratti e roadmap. Va aggiornato insieme al codice.
 | C8 | Android 8.0 (API 26) | Compose richiede API 21+, Keystore AES-GCM API 23+. | `minSdk 26` compatibile con tutto lo stack. |
 | C9 | GitHub "dall'app" | Creare repo richiede credenziali GitHub. | Autenticazione delegata a **GitHub CLI** (`gh auth login`, OAuth device flow, token nel keyring di sistema). Script `scripts/setup-github.(ps1|sh)` per la prima configurazione; operazioni quotidiane (status, commit, branch, tag, push) tramite il modulo agent `com.pcc.git`. Push sempre disabilitato finché l'utente non abilita `allowPush`, e sempre con conferma. |
 | C10 | AI che "crea dashboard" | L'AI non deve modificare file o codice. | L'AI usa solo tool derivati dai descriptor dell'Action Engine (`dashboard.*`, `macro.*`), validati prima di salvare, con anteprima e conferma. |
-| C11 | Temperature CPU su Windows | Non esiste un'API Windows documentata per la temperatura CPU. | Ordine fonti: provider WMI di **LibreHardwareMonitor** (se in esecuzione) → `nvidia-smi` (GPU NVIDIA) → ACPI thermal zone (marcata "approssimativa"). Altrimenti `unavailable` con motivo, mai valori inventati. |
+| C11 | Temperature CPU su Windows | Non esiste un'API Windows documentata per la temperatura CPU. | Ordine fonti: server web di **LibreHardwareMonitor** (`localhost:8085/data.json`) → provider WMI di LibreHardwareMonitor (se in esecuzione) → `nvidia-smi` (GPU NVIDIA) → ACPI thermal zone (marcata "approssimativa"). Altrimenti `unavailable` con motivo, mai valori inventati. |
 
 ## 2. Architettura
 

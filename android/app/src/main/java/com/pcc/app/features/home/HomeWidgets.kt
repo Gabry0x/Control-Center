@@ -119,7 +119,8 @@ internal fun MetricWidget(id: String, large: Boolean, sparklines: Boolean, tempe
     fun reason(vararg path: String) = reading(*path).at("unavailable").str()
     // CPU/GPU cards: temperature on the first line (or why it is missing), the model on the second.
     fun temp(part: String) = if (!temperatures) null else value(part, "temperature")?.let { "%.0f°C".format(it) }
-        ?: if (large) "Temp. non disponibile: avvia LibreHardwareMonitor sul PC" else "Temp. n/d"
+        ?: if (large) "Temp. n/d: ${shortSensorReason(hw) ?: "avvia LibreHardwareMonitor sul PC"}" else "Temp. n/d"
+    fun tempReason(part: String) = if (value(part, "temperature") != null) null else shortSensorReason(hw) ?: reason(part, "temperature")
 
     val m = when (id) {
         "cpu" -> Metric("CPU", Icons.Rounded.Memory, colors.cpu, value("cpu", "usage"), "%", 100.0,
@@ -131,8 +132,8 @@ internal fun MetricWidget(id: String, large: Boolean, sparklines: Boolean, tempe
             Metric("RAM", Icons.Rounded.Speed, colors.ram, value("ram", "usage"), "%", 100.0,
                 if (used != null && total != null) "%.1f / %.0f GB".format(used, total) else null, reason("ram", "usage"), "ram")
         }
-        "cpu_temp" -> Metric("Temp. CPU", Icons.Rounded.Thermostat, Tokens.violetLight, value("cpu", "temperature"), "°C", 100.0, hw.at("cpu", "name").str(), reason("cpu", "temperature"), "cpuTemp")
-        else -> Metric("Temp. GPU", Icons.Rounded.Thermostat, Tokens.violetLight, value("gpu", "temperature"), "°C", 100.0, hw.at("gpu", "name").str(), reason("gpu", "temperature"), "gpuTemp")
+        "cpu_temp" -> Metric("Temp. CPU", Icons.Rounded.Thermostat, Tokens.violetLight, value("cpu", "temperature"), "°C", 100.0, hw.at("cpu", "name").str(), tempReason("cpu"), "cpuTemp")
+        else -> Metric("Temp. GPU", Icons.Rounded.Thermostat, Tokens.violetLight, value("gpu", "temperature"), "°C", 100.0, hw.at("gpu", "name").str(), tempReason("gpu"), "gpuTemp")
     }
     val color = when {
         m.value == null || stale -> Tokens.muted

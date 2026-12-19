@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Toys
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Wifi
@@ -106,6 +107,8 @@ internal fun widgetIcon(id: String): Pair<ImageVector, Color> = when (id) {
     "equalizer" -> Icons.Rounded.Equalizer to Tokens.cyan
     "cpu_temp", "gpu_temp" -> Icons.Rounded.Thermostat to Tokens.violetLight
     "storage" -> Icons.Rounded.Storage to Tokens.violetLight
+    "pc_temps" -> Icons.Rounded.Thermostat to Tokens.warn
+    "fans" -> Icons.Rounded.Toys to Tokens.cyan
     "system" -> Icons.Rounded.Computer to Tokens.cyan
     "processes" -> Icons.Rounded.Insights to Tokens.cyan
     "smarthome" -> Icons.Rounded.Lightbulb to Tokens.cyan
