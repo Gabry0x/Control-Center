@@ -4,6 +4,12 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-19
+### Changed
+- **SteelSeries Sonar** nel nuovo look: canali più sottili senza riquadro, cursore largo che si riempie del colore del
+  canale con un tappo bianco, livelli a LED accanto, tasto muto che diventa rosso quando il canale è silenziato, preset
+  con bordo arrotondato. Funzioni invariate (volume, muto, preset, livelli in tempo reale).
+
 ## [3.0.0] - 2026-12-19
 ### Changed
 - **Nuovo look dei widget della Home** (anteprima fatta con Claude Design): ogni scheda ha la stessa luce di Aurora, un
