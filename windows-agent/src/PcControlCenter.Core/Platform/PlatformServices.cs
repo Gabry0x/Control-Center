@@ -239,3 +239,17 @@ public sealed class UnsupportedNowPlaying : INowPlayingService
     public Task<NowPlaying?> GetAsync(string? appFilter, CancellationToken ct, bool includeThumbnail = true) => Task.FromResult<NowPlaying?>(null);
     public Task<bool> CommandAsync(string? appFilter, string command, string? value, CancellationToken ct) => Task.FromResult(false);
 }
+
+/// <summary>The Windows Recycle Bin, for "cestina questo file" (recoverable, unlike a delete).</summary>
+public interface IRecycleBin
+{
+    bool IsSupported { get; }
+    /// <summary>Sends one file to the Recycle Bin, without any Windows dialog. Throws when it could not.</summary>
+    void Recycle(string path);
+}
+
+public sealed class UnsupportedRecycleBin : IRecycleBin
+{
+    public bool IsSupported => false;
+    public void Recycle(string path) => throw new PlatformNotSupportedException("The Recycle Bin exists only on Windows");
+}

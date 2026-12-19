@@ -25,6 +25,10 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public IDisplayService Displays { get; init; } = new UnsupportedDisplays();
     /// <summary>Saved ambienti; null = created in the data directory.</summary>
     public PcControlCenter.Core.Workspaces.AmbienteStore? Ambienti { get; init; }
+    /// <summary>Windows Recycle Bin for "cestina il file".</summary>
+    public IRecycleBin RecycleBin { get; init; } = new UnsupportedRecycleBin();
+    /// <summary>File search (authorised folders + local index); null = created in the data directory.</summary>
+    public PcControlCenter.Core.FileSearch.FileSearchService? FileSearch { get; init; }
     /// <summary>Keyboard input (WhatsApp send after confirmation).</summary>
     public IInputService Input { get; init; } = new UnsupportedInput();
     /// <summary>Reads web pages as text for get_page_content; null = not available.</summary>
@@ -58,6 +62,9 @@ public static class BuiltinPlugins
         new WindowsPlugin(p.Windows),
         new FilesPlugin(p.Shell),
         new WindowsSettings.SettingsPagesPlugin(p.Shell),
+        new FileSearch.FileSearchPlugin(p.FileSearch ?? new PcControlCenter.Core.FileSearch.FileSearchService(
+            new PcControlCenter.Core.FileSearch.SearchFolderStore(Path.Combine(dataDirectory, "files", "folders.json"), p.Time),
+            new PcControlCenter.Core.FileSearch.FileIndex(Path.Combine(dataDirectory, "files", "index.db")), p.RecycleBin, time: p.Time), p.Shell),
         new Workspaces.WorkspacesPlugin(p.Ambienti ?? new PcControlCenter.Core.Workspaces.AmbienteStore(Path.Combine(dataDirectory, "workspaces", "ambienti.json"), p.Time),
             p.Displays, p.Windows, p.Apps),
         new AudioPlugin(p.Audio, p.Mixer),

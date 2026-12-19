@@ -49,6 +49,12 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   volume e macro dopo). Tutto resta sul PC; l'app mostra solo quello che il PC dice.
 - **Aurora capisce i moduli parlando normalmente.** A voce o in chat, senza entrare nella sezione: «attiva l'ambiente
   Lavoro», «metti Chrome a destra sul monitor 2», «apri le impostazioni del Bluetooth», «chiudi tutti i giochi».
+- **Aurora OS, fase 5 (ricerca file, parte PC).** Aurora trova i tuoi file per nome, cartella e contenuto, ma solo
+  nelle cartelle che autorizzi (mai l'intero disco, mai cartelle di sistema). L'indice sta sul PC ed è cancellabile; il
+  testo di PDF, Word, Excel, PowerPoint, OpenDocument, testi e codice viene letto sul PC e non va mai all'AI, che vede
+  solo nomi e cartelle. «cercami la bolletta della luce», «aprimi il contratto», «spostalo in Documenti/Casa/2026»,
+  «rinominalo», «mettilo nel cestino», «annulla l'ultima modifica»: rinomina, sposta, copia e cestino sono spenti
+  finché non li accendi e chiedono sempre conferma; il cestino è quello di Windows, quindi recuperabile.
 ### Fixed
 - I moduli che hanno un loro testo di conferma (es. «Attivare l'ambiente …?») mostravano quello generico.
 

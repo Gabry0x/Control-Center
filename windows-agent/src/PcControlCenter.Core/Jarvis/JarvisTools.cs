@@ -52,6 +52,9 @@ public static class ToolSelector
         (Rx(@"impostazion|settings|bluetooth|wi ?fi|wireless|display|risoluzion|notific|aggiornament|windows update|privacy|stampant|mouse|tastier|sfondo|tema scuro|tema chiaro|risparmio energ|batteria|accessibilit|lingua|data e ora|account"), Array.Empty<string>(),
             new[] { "find_windows_settings", "open_windows_settings" }),
         (Rx(@"chiudi tutt|grupp|gaming|giochi|videogiochi|launcher"), Array.Empty<string>(), new[] { "close_application_group", "list_application_groups" }),
+        // File search: "cercami la bolletta della luce", "dove ho messo il contratto", "spostalo in Documenti/Casa".
+        (Rx(@"cerca|trova|ritrov|dove (?:ho messo|sta|e finit)|rinomin|cestin|sposta\w* .*(?:in |nella |nel )|copia\w* .*(?:in |nella |nel )|annulla l ultima|bollett|fattur|contratt|ricevut|preventiv|pdf|foto|immagin|scansion|cartelle autorizzat|autorizz\w* .*cartell"),
+            new[] { "files" }, Array.Empty<string>()),
         (MailWords, new[] { "gmail" }, Array.Empty<string>()),
         (CalendarWords, new[] { "calendar" }, Array.Empty<string>()),
         (Rx(@"organizz\w* (?:la |la mia )?(?:giornata|mattina|settimana)|prepar\w* (?:alla|per la|la) (?:riunion|call|lezion|incontr)|cosa (?:ho|c e) (?:di nuovo|oggi)"), new[] { "gmail", "calendar" }, Array.Empty<string>()),

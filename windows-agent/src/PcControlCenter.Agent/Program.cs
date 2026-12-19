@@ -63,6 +63,11 @@ var workspaces = builtins.OfType<PcControlCenter.Plugins.Workspaces.WorkspacesPl
 localData.Register(workspaces.Store);
 builder.Services.AddSingleton(workspaces.Store);
 builder.Services.AddSingleton(platform.Displays);
+// File search: only the folders the user authorises, indexed on this PC (deletable from the app like every local data).
+var fileSearch = builtins.OfType<PcControlCenter.Plugins.FileSearch.FileSearchPlugin>().Single().Service;
+localData.Register(fileSearch);
+builder.Services.AddSingleton(fileSearch);
+builder.Services.AddHostedService(_ => new PcControlCenter.Agent.Services.FileSearchIndexer(fileSearch));
 builder.Services.AddSingleton(macros);
 builder.Services.AddSingleton(localData);
 builder.Services.AddSingleton<IPluginStateStore>(new FilePluginStateStore(Path.Combine(options.DataDirectory, "plugins")));

@@ -70,6 +70,19 @@ public sealed class FakeInput(FakeWindows windows) : IInputService
     public long ForegroundWindow() => windows.Foreground;
 }
 
+/// <summary>Moves "recycled" files to a temp folder, like the Recycle Bin keeps them.</summary>
+public sealed class FakeRecycleBin : IRecycleBin
+{
+    public List<string> Recycled { get; } = new();
+    private readonly string _bin = Directory.CreateTempSubdirectory("pcc-bin-").FullName;
+    public bool IsSupported => true;
+    public void Recycle(string path)
+    {
+        Recycled.Add(path);
+        File.Move(path, Path.Combine(_bin, Guid.NewGuid().ToString("N") + Path.GetExtension(path)));
+    }
+}
+
 public sealed class FakeShell : IShellOpener { public List<string> Opened { get; } = new(); public void Open(string target) => Opened.Add(target); }
 
 public sealed class FakeAudio : IAudioService
@@ -161,9 +174,10 @@ public sealed class TestHost
         Plugins = new PluginManager(Engine, Store, platform: "windows");
         if (builtins)
             foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git,
-                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays() }, DataDir))
+                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays(), RecycleBin = Recycle }, DataDir))
             {
                 if (p is PcControlCenter.Plugins.Workspaces.WorkspacesPlugin w) { Workspaces = w; w.PlaceTimeout = TimeSpan.FromMilliseconds(300); w.PollInterval = TimeSpan.FromMilliseconds(20); }
+                if (p is PcControlCenter.Plugins.FileSearch.FileSearchPlugin f) FileSearch = f.Service;
                 Plugins.AddBuiltIn(p);
             }
         Plugins.Initialize();
@@ -171,6 +185,10 @@ public sealed class TestHost
         Engine.Register(new PcControlCenter.Core.Macros.MacroRunHandler(Macros));
         Engine.Register(new PcControlCenter.Core.Macros.MacroListHandler(Macros));
     }
+
+    /// <summary>File search (null without built-ins).</summary>
+    public PcControlCenter.Core.FileSearch.FileSearchService? FileSearch { get; private set; }
+    public FakeRecycleBin Recycle { get; } = new();
 
     /// <summary>The ambienti module (null without built-ins).</summary>
     public PcControlCenter.Plugins.Workspaces.WorkspacesPlugin? Workspaces { get; private set; }

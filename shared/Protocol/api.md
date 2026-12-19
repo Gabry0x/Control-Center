@@ -99,6 +99,30 @@ the primary; then runs `actions` as a sequence; risk and confirmation are those 
 `display.monitors`, `window.place` (`{application, position: sinistra|destra|sopra|sotto|in alto a sinistra|…|schermo intero, monitor?}`).
 Command center phrases: «attiva l'ambiente Lavoro», «salva le finestre come ambiente Studio», «metti VS Code a sinistra sul monitor 2».
 
+## File search (Aurora OS, phase 5, module `com.pcc.filesearch`)
+
+Only folders the user authorises are read (never a drive root, the whole user folder, system/program folders or
+credential folders). The index (SQLite FTS5) is local, in the agent's data folder, and deletable
+(`DELETE /storage/file-index`). Hidden/system items, links, `.`-folders, `node_modules`, `bin`, `obj` and similar are skipped.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/files/folders` | `{folders: [{id, name, path, addedAt, state: waiting\|indexing\|ready\|missing\|error, files, processed, lastIndexed?, problem?}], options: {readContents, autoUpdate, allowChanges}, indexBytes}` |
+| POST | `/files/folders` | `{path, name?}` authorises a folder (400 with the reason when refused). |
+| DELETE | `/files/folders/{id}` | stops searching it and drops its part of the index; files are not touched. |
+| PUT | `/files/options` | `{readContents, autoUpdate, allowChanges}`. `allowChanges` (rename/move/copy/recycle) starts off and is never changed by an action. Turning `readContents` on or off rebuilds the index. |
+| POST | `/files/reindex` | rescans every folder (only changed files are read again). |
+| GET | `/files/search?q=&kind=&days=&max=` | `[{id, name, place: "Documenti › Casa", extension, size, modified, foundIn: name\|text\|name+text, snippet?}]`. The snippet (matching words in «») is for the paired app only. |
+| GET | `/files/browse?path=` | folder picker: no `path` → usual folders and drives; else `{path, parent, refusal?, dirs: [{name, path}]}`. |
+
+Actions (category `files`; they take the `id` from a search, so no disk path reaches the AI or the audit log; the AI gets
+names and places, never document text): `files.search` (`{query, kind?: documenti|pdf|fogli|presentazioni|immagini|video|audio|codice|archivi, days?, max?}`),
+`files.open_found`, `files.show_found`, `files.rename` (`{id, name}`), `files.move` / `files.copy` (`{id, to: "Documenti/Casa/2026"}`),
+`files.recycle` (Windows Recycle Bin), `files.undo` (last rename/move/copy, kept in memory only) — all changes are **critical**
+(always confirmed) and refused while `allowChanges` is off — `files.search_folders`, `files.authorize_folder`
+(`{folder}`: Documenti, Desktop, Download, Immagini, Musica, Video or a folder inside the user folder; critical),
+`files.forget_folder` (sensitive).
+
 ## Smart home (`com.pcc.smarthome`)
 
 Device and account management (control goes through the `smarthome.*` actions). Secrets are write-only: no
