@@ -2,12 +2,10 @@ name: README screenshots
 
 # Renders the app screens with the Compose UI tests (android/ui-tests) and commits them to docs/screenshots,
 # so the README always shows the real interface. No artifacts are uploaded (no Actions storage used).
-# Runs when this file or the UI tests change on a branch, or by hand from Actions → README screenshots → Run workflow.
+# Runs only by hand (to save Actions minutes): Actions → README screenshots → Run workflow, pick the branch.
+# The CI already runs the same UI tests on every pull request; this only refreshes the README images.
 on:
   workflow_dispatch:
-  push:
-    branches-ignore: [main]
-    paths: [".github/workflows/screenshots.yml", "android/ui-tests/**"]
 
 permissions:
   contents: write
@@ -18,6 +16,7 @@ concurrency:
 
 jobs:
   screenshots:
+    if: github.ref != 'refs/heads/main' # commits to the chosen branch, never straight to main
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

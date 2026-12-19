@@ -9,9 +9,69 @@ on:
 permissions:
   contents: write
 
+# Minutes budget: Windows runners count x2, so the Android APK (and the agent tests, which target net8.0) are built
+# on Linux; the Windows job only makes the agent, the installer and the release, and picks up the APK.
 jobs:
+  android:
+    name: Agent tests + Android APK (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version from tag
+        id: v
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then echo "::error::Tag is not semver: $v"; exit 1; fi
+          IFS=. read -r major minor patch <<< "${v%%-*}"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "code=$((10#$major * 10000 + 10#$minor * 100 + 10#$patch))" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Test agent
+        working-directory: windows-agent
+        run: dotnet test -c Release
+
+      - name: Decode signing key
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "path=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # The app's build only signs with the release key when ANDROID_KEYSTORE_PATH is set (not empty).
+          [ -n "$ANDROID_KEYSTORE_PATH" ] || unset ANDROID_KEYSTORE_PATH
+          ./gradlew :core:test :app:assembleRelease "-PversionName=${{ steps.v.outputs.version }}" "-PversionCode=${{ steps.v.outputs.code }}" --no-daemon
+          mkdir -p ../publish
+          cp app/build/outputs/apk/release/*.apk "../publish/PcControlCenter-${{ steps.v.outputs.version }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: publish/*.apk
+          if-no-files-found: error
+          retention-days: 1
+
   build:
+    needs: android
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Version from tag
@@ -26,15 +86,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
 
-      - name: Test agent
-        working-directory: windows-agent
-        run: dotnet test -c Release
       - name: Publish agent
         working-directory: windows-agent
         run: dotnet publish src/PcControlCenter.Agent -c Release -r win-x64 --self-contained true -p:WindowsDesktop=true -p:PublishSingleFile=true "-p:Version=${{ steps.v.outputs.version }}" -o ../publish/agent
@@ -49,29 +101,11 @@ jobs:
         shell: pwsh
         run: Compress-Archive -Path publish/agent/* -DestinationPath publish/PcControlCenter-Agent-${{ steps.v.outputs.version }}-win-x64.zip
 
-      - name: Decode signing key
-        id: keystore
-        shell: pwsh
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if ($env:KEYSTORE_BASE64) {
-            [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\release.jks", [Convert]::FromBase64String($env:KEYSTORE_BASE64))
-            "path=$env:RUNNER_TEMP\release.jks" >> $env:GITHUB_OUTPUT
-          }
-      - name: Build APK
-        working-directory: android
-        shell: pwsh
-        env:
-          ANDROID_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if (-not $env:ANDROID_KEYSTORE_PATH) { Remove-Item Env:ANDROID_KEYSTORE_PATH -ErrorAction SilentlyContinue }
-          ./gradlew :core:test :app:assembleRelease "-PversionName=${{ steps.v.outputs.version }}" "-PversionCode=${{ steps.v.outputs.code }}" --no-daemon
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item app/build/outputs/apk/release/*.apk ../publish/PcControlCenter-${{ steps.v.outputs.version }}.apk
+      - name: Download APK (built on Linux)
+        uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: publish
 
       - name: Release notes from CHANGELOG
         shell: pwsh
