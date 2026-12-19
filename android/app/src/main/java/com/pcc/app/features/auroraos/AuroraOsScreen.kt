@@ -75,8 +75,8 @@ import kotlinx.coroutines.launch
 
 /**
  * The "Aurora OS" tab: the modules of Aurora's personal operating system. Comandi: write or say a command, see what
- * the PC will do, run it, see the real result. Ambienti: saved work environments activated with one tap. More modules
- * (file search, documents, memory, projects) join this tab as they are built.
+ * the PC will do, run it, see the real result. Ambienti: saved work environments activated with one tap. File: search
+ * in the authorised folders. More modules (documents, memory, projects) join this tab as they are built.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -108,8 +108,8 @@ fun AuroraOsScreen() {
                 Text("Aurora OS", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
                 StatusPill(if (online) "PC online" else "PC non collegato", if (online) Tokens.ok else Tokens.muted)
             }
-            ModuleSwitch(listOf("Comandi", "Ambienti"), module) { module = it }
-            if (module == 1) AmbientiSection(online) else {
+            ModuleSwitch(listOf("Comandi", "Ambienti", "File"), module) { module = it }
+            if (module == 2) FilesSection(online) else if (module == 1) AmbientiSection(online) else {
                 HudLabel("Comandi")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(

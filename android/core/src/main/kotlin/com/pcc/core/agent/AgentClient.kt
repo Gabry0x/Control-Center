@@ -315,6 +315,26 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = this@AgentClient.execute(action, ActionSource.USER, confirmationToken)
     }
 
+    /** File search in the folders authorised on the PC. */
+    val files: com.pcc.core.commands.FilesApi get() = object : com.pcc.core.commands.FilesApi {
+        private val folders = com.pcc.core.commands.SearchFolders.serializer()
+        private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        override suspend fun search(query: String, kind: String?, days: Int?) = call("GET",
+            "/files/search?q=${enc(query)}" + (kind?.let { "&kind=${enc(it)}" } ?: "") + (days?.let { "&days=$it" } ?: ""),
+            ListSerializer(com.pcc.core.commands.FoundFile.serializer()), timeoutMs = 15_000)
+        override suspend fun folders() = call("GET", "/files/folders", folders, timeoutMs = 10_000)
+        override suspend fun addFolder(path: String) = call("POST", "/files/folders", folders,
+            json.encodeToString(JsonObject.serializer(), buildJsonObject { put("path", path) }), timeoutMs = 15_000)
+        override suspend fun removeFolder(id: String) = call("DELETE", "/files/folders/${enc(id)}", folders, timeoutMs = 10_000)
+        override suspend fun setOptions(options: com.pcc.core.commands.FileSearchOptions) = call("PUT", "/files/options", folders,
+            json.encodeToString(com.pcc.core.commands.FileSearchOptions.serializer(), options), timeoutMs = 10_000)
+        override suspend fun reindex() = call("POST", "/files/reindex", folders, "{}", timeoutMs = 10_000)
+        override suspend fun browse(path: String?) = call("GET", "/files/browse" + (path?.let { "?path=${enc(it)}" } ?: ""),
+            com.pcc.core.commands.BrowseResult.serializer(), timeoutMs = 10_000)
+        override suspend fun clearIndex() { call("DELETE", "/storage/file-index", JsonElement.serializer(), timeoutMs = 15_000) }
+        override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = this@AgentClient.execute(action, ActionSource.USER, confirmationToken)
+    }
+
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
     val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }

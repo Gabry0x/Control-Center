@@ -55,6 +55,11 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   solo nomi e cartelle. «cercami la bolletta della luce», «aprimi il contratto», «spostalo in Documenti/Casa/2026»,
   «rinominalo», «mettilo nel cestino», «annulla l'ultima modifica»: rinomina, sposta, copia e cestino sono spenti
   finché non li accendi e chiedono sempre conferma; il cestino è quello di Windows, quindi recuperabile.
+- **Aurora OS, fase 5 (ricerca file nell'app).** Nella scheda Aurora OS c'è File: cerchi mentre scrivi, filtri per
+  tipo e ultimo mese, vedi dove è il file e la frase che corrisponde; toccando un risultato lo apri sul PC, apri la sua
+  cartella o (se le hai accese) lo rinomini, sposti, copi o cestini, sempre dopo la conferma del PC, con «Annulla
+  ultima». «Cartelle autorizzate»: aggiungi cartelle scegliendole tra quelle del PC, vedi l'indicizzazione, accendi o
+  spegni lettura del contenuto, modifiche e aggiornamento automatico, cancella l'indice.
 ### Fixed
 - I moduli che hanno un loro testo di conferma (es. «Attivare l'ambiente …?») mostravano quello generico.
 
