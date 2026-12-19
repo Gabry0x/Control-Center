@@ -43,12 +43,13 @@ import kotlinx.serialization.json.contentOrNull
  * Console, type "Desktop app"); the consent page opens in the PC's browser and the tokens stay on the PC.
  */
 @Composable
-internal fun GoogleAccountCard() {
+internal fun GoogleAccountCard(embedded: Boolean = false, onStatus: (JsonObject) -> Unit = {}) {
     val c = LocalContainer.current
     val snackbar = LocalSnackbar.current
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<JsonObject?>(null) }
+    LaunchedEffect(status) { status?.let(onStatus) }
     var clientId by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
     var watching by remember { mutableStateOf(false) }
@@ -77,11 +78,12 @@ internal fun GoogleAccountCard() {
         watching = false
     }
 
-    GlassCard {
+    CardOrInline(embedded, header = {
         CardHeader("Account Google", Icons.Rounded.Mail, Tokens.cyan) {
             StatusPill(if (connected) "Collegato" else "Non collegato", if (connected) Tokens.ok else Tokens.muted)
         }
         Spacer(Modifier.height(8.dp))
+    }) {
         Text(when {
             connected -> "Collegato" + (status?.s("email")?.let { " come $it" } ?: "") + ". Chiedi ad Aurora \"cosa ho oggi?\", \"leggimi le email di oggi\", " +
                 "\"rispondi che confermo\", \"aggiungi una riunione venerdì alle 15\". Prima di inviare, eliminare o invitare qualcuno ti chiede conferma. " +

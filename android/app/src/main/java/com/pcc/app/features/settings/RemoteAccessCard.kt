@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
  * The private network is Tailscale, installed by the user on the PC and on the phone (same account).
  */
 @Composable
-fun RemoteAccessCard() {
+fun RemoteAccessCard(embedded: Boolean = false) {
     val c = LocalContainer.current
     val context = LocalContext.current
     val snackbar = LocalSnackbar.current
@@ -46,8 +46,7 @@ fun RemoteAccessCard() {
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(connection) { if (connection == ConnectionState.CONNECTED) c.learnRemoteAccess() }
 
-    PccCard {
-        SectionTitle("Accesso da fuori casa")
+    CardOrInline(embedded, header = { SectionTitle("Accesso da fuori casa") }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Parla con Aurora e guarda il PC anche fuori casa, tramite Tailscale (gratis, privato).", style = MaterialTheme.typography.bodyMedium)

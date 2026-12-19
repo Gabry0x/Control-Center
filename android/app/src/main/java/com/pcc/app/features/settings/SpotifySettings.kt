@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
  * The user creates a free app on developer.spotify.com, registers the redirect URI and pastes the Client ID here.
  */
 @Composable
-internal fun SpotifySettingsCard() {
+internal fun SpotifySettingsCard(embedded: Boolean = false) {
     val c = LocalContainer.current
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val connected by c.spotify.connected.collectAsStateWithLifecycle()
@@ -51,11 +51,12 @@ internal fun SpotifySettingsCard() {
     val scope = rememberCoroutineScope()
     var clientId by remember(settings.spotifyClientId) { mutableStateOf(settings.spotifyClientId.orEmpty()) }
 
-    GlassCard {
+    CardOrInline(embedded, header = {
         CardHeader("Spotify", Icons.Rounded.MusicNote, Tokens.violet) {
             StatusPill(if (connected) "Collegato" else "Non collegato", if (connected) Tokens.ok else Tokens.muted)
         }
         Spacer(Modifier.height(8.dp))
+    }) {
         Text("Collega il tuo account per sincronizzare il volume con l'app Spotify e spostarti nel brano. Richiede Spotify Premium.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(8.dp))
