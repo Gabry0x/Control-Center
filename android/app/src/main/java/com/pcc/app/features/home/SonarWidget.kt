@@ -69,6 +69,7 @@ import com.pcc.app.ui.theme.Tokens
 import com.pcc.app.ui.theme.readableAccent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -140,7 +141,8 @@ internal fun SonarWidget(large: Boolean) {
 
     GlassCard(tint = Tokens.violetLight) {
         CardHeader("SteelSeries Sonar", Icons.Rounded.GraphicEq, Tokens.violetLight) {
-            status?.mode?.let { Text(if (it == "stream") "Streamer" else "Classica", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            status?.mode?.let { Text(if (it == "stream") "Streamer" else "Classica", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)).padding(horizontal = 8.dp, vertical = 3.dp)) }
             IconButton(onClick = { load() }, modifier = Modifier.size(32.dp)) { Icon(Icons.Rounded.Refresh, "Aggiorna", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Spacer(Modifier.height(8.dp))
@@ -181,28 +183,28 @@ private fun ChannelFader(ch: SonarChannel, volume: Int, muted: Boolean, levels: 
     var local by remember(volume) { mutableStateOf<Float?>(null) }
     val value = local ?: (volume / 100f)
     val color = if (muted) Tokens.muted else ch.color
-    // Each channel is a small glass strip with its color on the top edge, as on a hardware mixer.
-    val strip = RoundedCornerShape(12.dp)
-    Column(
-        Modifier.fillMaxHeight().width(66.dp).clip(strip)
-            .background(Brush.verticalGradient(listOf(color.copy(alpha = 0.14f), MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f))))
-            .border(1.dp, Brush.verticalGradient(listOf(color.copy(alpha = 0.7f), color.copy(alpha = 0.12f))), strip)
-            .padding(top = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text("${(value * 100).roundToInt()}", style = MaterialTheme.typography.labelLarge,
+    // A slim mixer strip: value on top, fader with its LED meter beside it, icon, name and the mute button.
+    Column(Modifier.fillMaxHeight().width(56.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("${(value * 100).roundToInt()}", style = MaterialTheme.typography.labelLarge.copy(fontFamily = com.pcc.app.ui.theme.HudType.family),
             color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else readableAccent(ch.color))
-        Row(Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            MixerMeter(levels, ch.id, ch.color, muted, Modifier.width(6.dp).fillMaxHeight().padding(vertical = 6.dp))
+        Row(Modifier.weight(1f).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             NeonFader(
                 value = value, onValueChange = { local = it }, onValueChangeFinished = { local?.let { onVolume((it * 100).roundToInt()) } },
-                label = "Volume ${ch.label}", color = ch.color, muted = muted, modifier = Modifier.weight(1f).fillMaxHeight(),
+                label = "Volume ${ch.label}", color = ch.color, muted = muted, wide = true, modifier = Modifier.fillMaxHeight(),
             )
+            MixerMeter(levels, ch.id, Tokens.ok, muted, Modifier.width(4.dp).fillMaxHeight().padding(vertical = 10.dp))
         }
-        WaveMeter(levels, ch.id, ch.color, muted, Modifier.fillMaxWidth().height(20.dp).padding(horizontal = 6.dp))
-        Icon(ch.icon, null, tint = color, modifier = Modifier.size(18.dp))
+        Icon(ch.icon, null, tint = color, modifier = Modifier.size(16.dp))
         Text(ch.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        IconButton(onClick = onMute, modifier = Modifier.size(32.dp)) {
+        Spacer(Modifier.height(4.dp))
+        val muteShape = RoundedCornerShape(10.dp)
+        Box(
+            Modifier.size(width = 48.dp, height = 32.dp).clip(muteShape)
+                .background(if (muted) Tokens.danger.copy(alpha = 0.16f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                .border(1.dp, if (muted) Tokens.danger.copy(alpha = 0.5f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f), muteShape)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onMute),
+            contentAlignment = Alignment.Center,
+        ) {
             val icon = if (ch.id == "microphone") (if (muted) Icons.Rounded.MicOff else Icons.Rounded.Mic) else (if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp)
             Icon(icon, if (muted) "Riattiva ${ch.label}" else "Silenzia ${ch.label}", tint = if (muted) Tokens.danger else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
@@ -223,7 +225,8 @@ private fun PresetPicker(channel: String, label: String, current: String?, modif
                 val r = c.engine.execute(Actions.of("sonar.list_presets", "Preset Sonar", "channel" to channel))
                 names = (r.data as? JsonArray)?.mapNotNull { it.at("name").str() }.orEmpty()
             }
-        }, modifier = Modifier.fillMaxWidth()) {
+        }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Tokens.violetLight.copy(alpha = 0.3f))) {
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(current ?: "—", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)

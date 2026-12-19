@@ -103,6 +103,8 @@ fun NeonSlider(
 fun NeonFader(
     value: Float, onValueChange: (Float) -> Unit, onValueChangeFinished: () -> Unit, label: String,
     modifier: Modifier = Modifier, color: Color = Tokens.violet, muted: Boolean = false,
+    /** Mixer look (Home Sonar widget): a wide track that fills with the channel's colour and a flat white cap. */
+    wide: Boolean = false,
 ) {
     val track = MaterialTheme.colorScheme.surfaceVariant
     val change by rememberUpdatedState(onValueChange)
@@ -133,6 +135,16 @@ fun NeonFader(
         val top = pad; val bottom = size.height - pad
         val y = bottom - (bottom - top) * value.coerceIn(0f, 1f)
         val c = if (muted) Tokens.muted else color
+        if (wide) {
+            val tw = 10.dp.toPx(); val r = androidx.compose.ui.geometry.CornerRadius(tw / 2)
+            drawRoundRect(Color.White.copy(alpha = 0.08f), Offset(x - tw / 2, top), androidx.compose.ui.geometry.Size(tw, bottom - top), r)
+            drawRoundRect(Brush.verticalGradient(listOf(c.copy(alpha = 0.5f), c), startY = bottom, endY = y), Offset(x - tw / 2, y),
+                androidx.compose.ui.geometry.Size(tw, bottom - y), r, alpha = if (muted) 0.35f else 1f)
+            val kw = 20.dp.toPx(); val kh = 10.dp.toPx()
+            drawRoundRect(c.copy(alpha = 0.35f), Offset(x - kw / 2 - 2.dp.toPx(), y - kh / 2 - 2.dp.toPx()), androidx.compose.ui.geometry.Size(kw + 4.dp.toPx(), kh + 4.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()))
+            drawRoundRect(Color.White, Offset(x - kw / 2, y - kh / 2), androidx.compose.ui.geometry.Size(kw, kh), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+            return@Canvas
+        }
         val brush = if (muted) Brush.verticalGradient(listOf(c, c)) else Brush.verticalGradient(listOf(c, Tokens.cyan), startY = bottom, endY = top)
         neonTrack(Offset(x, bottom), Offset(x, top), Offset(x, y), brush, track, w)
         knob(Offset(x, y), c, 6.dp.toPx())

@@ -3,6 +3,10 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+### Changed
+- **SteelSeries Sonar** nel nuovo look: canali più sottili senza riquadro, cursore largo che si riempie del colore del
+  canale con un tappo bianco, livelli a LED accanto, tasto muto che diventa rosso quando il canale è silenziato, preset
+  con bordo arrotondato. Funzioni invariate (volume, muto, preset, livelli in tempo reale).
 
 ## [3.0.0] - 2026-12-19
 ### Changed
