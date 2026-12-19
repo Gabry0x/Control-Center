@@ -30,7 +30,10 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
     pagine delle impostazioni di Windows e comandi recenti;
   - gruppi di app (gaming, browser, chat, office, modificabili), apertura di VS Code / Esplora file / Blocco note /
     Terminale su una cartella o un file, oltre 40 pagine delle impostazioni di Windows in italiano;
-  - sul PC la barra comandi si apre con **Ctrl+Alt+Spazio**. Nell'app arriva dopo la scelta della navigazione.
+  - sul PC la barra comandi si apre con **Ctrl+Alt+Spazio**;
+  - **nell'app una nuova scheda «Aurora OS»** al posto di «Plugin» (che si trova ora in Impostazioni → Strumenti →
+    Moduli e plugin): scrivi o detta un comando, vedi i passi, premi Esegui, leggi il risultato vero di ogni passo;
+    suggerimenti e comandi recenti con un tocco. Gli altri moduli arriveranno nella stessa scheda.
 
 ## [3.0.3] - 2026-12-19
 ### Added

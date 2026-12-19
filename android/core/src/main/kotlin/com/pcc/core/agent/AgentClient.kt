@@ -291,6 +291,20 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         if (e.status == 404 || e.status == 405) false else throw e
     }
 
+    // ---- Command center (Aurora OS): the PC plans, checks and runs; the app shows ----
+    /** The PC's command center over this connection. */
+    val commands: com.pcc.core.commands.CommandApi get() = object : com.pcc.core.commands.CommandApi {
+        override suspend fun plan(text: String) =
+            call("POST", "/commands/plan", com.pcc.core.commands.CommandPlan.serializer(), buildJsonObject { put("text", text) }.toString(), timeoutMs = 40_000)
+        override suspend fun run(planId: String, confirmationToken: String?) =
+            call("POST", "/commands/run", com.pcc.core.commands.CommandRun.serializer(),
+                buildJsonObject { put("planId", planId); confirmationToken?.let { put("confirmationToken", it) } }.toString(), timeoutMs = 120_000)
+        override suspend fun history(limit: Int) =
+            call("GET", "/commands/history?limit=$limit", ListSerializer(com.pcc.core.commands.CommandRun.serializer()), timeoutMs = 10_000)
+        override suspend fun suggest(text: String, max: Int) =
+            call("GET", "/commands/suggest?q=${java.net.URLEncoder.encode(text, "UTF-8")}&max=$max", ListSerializer(com.pcc.core.commands.CommandSuggestion.serializer()), timeoutMs = 10_000)
+    }
+
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
     val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }

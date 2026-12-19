@@ -28,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -99,7 +98,8 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 private val hudTabs get() = tabs.map { com.pcc.app.ui.components.HudTab(it.route, it.label, it.icon) }
 private val tabs = listOf(
     Tab("home", "Home", Icons.Rounded.Home), Tab("workspace", "Sezioni", Icons.Rounded.Dashboard),
-    Tab("plugins", "Plugin", Icons.Rounded.Extension), Tab("settings", "Impostazioni", Icons.Rounded.Settings),
+    // Aurora OS: the command center and, as they arrive, the other modules. Plugins moved into Settings → Strumenti.
+    Tab("auroraos", "Aurora OS", Icons.Rounded.AutoAwesome), Tab("settings", "Impostazioni", Icons.Rounded.Settings),
 )
 
 class MainActivity : ComponentActivity() {
@@ -298,12 +298,14 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             composable("macros") { MacrosScreen { nav.popBackStack() } }
             composable("ai") { AiScreen() }
             composable("jarvis") { com.pcc.app.features.jarvis.JarvisScreen(onBack = { nav.popBackStack() }, onSettings = { nav.navigate("aurora-settings") }) }
-            composable("plugins") { PluginsScreen() }
-            composable("settings") { SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") }, onSmartHome = { nav.navigate("smarthome") }, onJarvis = { nav.navigate("jarvis") }) }
+            composable("auroraos") { com.pcc.app.features.auroraos.AuroraOsScreen() }
+            composable("plugins") { PluginsScreen(onBack = { nav.popBackStack() }) }
+            composable("settings") { SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") }, onSmartHome = { nav.navigate("smarthome") }, onJarvis = { nav.navigate("jarvis") },
+                onPlugins = { nav.navigate("plugins") }) }
             // Aurora's gear: the same Settings, opened on Aurora → Cervello; its back arrow returns to Aurora.
             composable("aurora-settings") {
                 SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") },
-                    onSmartHome = { nav.navigate("smarthome") }, start = com.pcc.app.features.settings.SettingsPage.BRAIN, onClose = { nav.popBackStack() })
+                    onSmartHome = { nav.navigate("smarthome") }, onPlugins = { nav.navigate("plugins") }, start = com.pcc.app.features.settings.SettingsPage.BRAIN, onClose = { nav.popBackStack() })
             }
             composable("pair?link={link}", arguments = listOf(navArgument("link") { type = NavType.StringType; nullable = true; defaultValue = null })) { e -> PairingScreen(e.arguments?.getString("link")) { nav.popBackStack() } }
             composable("diagnostics") { DiagnosticsScreen { nav.popBackStack() } }

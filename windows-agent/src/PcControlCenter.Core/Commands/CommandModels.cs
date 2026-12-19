@@ -3,7 +3,6 @@ using PcControlCenter.Core.Actions;
 
 namespace PcControlCenter.Core.Commands;
 
-[JsonConverter(typeof(JsonStringEnumConverter<PlanOrigin>))]
 public enum PlanOrigin
 {
     /// <summary>Understood on the PC by fixed rules: works without any AI.</summary>
@@ -45,7 +44,6 @@ public sealed record CommandPlan
     [JsonIgnore] public bool CanRun => Steps.Count > 0 && Steps.All(s => s.Problem is null);
 }
 
-[JsonConverter(typeof(JsonStringEnumConverter<CommandRunStatus>))]
 public enum CommandRunStatus { Succeeded, Partial, Failed, ConfirmationRequired, Denied, Invalid }
 
 public sealed record StepOutcome(string Title, string Type, ActionStatus Status, string Message, System.Text.Json.Nodes.JsonNode? Data = null, bool UsedFallback = false);

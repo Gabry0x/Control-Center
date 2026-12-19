@@ -323,6 +323,18 @@ public class CommandCenterTests
     }
 
     [Fact]
+    public async Task Wire_format_is_camel_case_like_the_rest_of_the_api()
+    {
+        var (_, center) = Make();
+        var plan = await center.PlanAsync("volume al 30%");
+        var planJson = System.Text.Json.JsonSerializer.Serialize(plan, PcControlCenter.Core.Actions.JsonOptions.Default);
+        Assert.Contains("\"origin\":\"local\"", planJson);
+        Assert.Contains("\"risk\":\"safe\"", planJson);
+        var runJson = System.Text.Json.JsonSerializer.Serialize(await center.RunAsync(plan.Id), PcControlCenter.Core.Actions.JsonOptions.Default);
+        Assert.Contains("\"status\":\"succeeded\"", runJson);
+    }
+
+    [Fact]
     public void Settings_catalog_finds_pages_by_italian_words()
     {
         Assert.Equal("bluetooth", SettingsPagesPlugin.Find("bluetooth")[0].Id);

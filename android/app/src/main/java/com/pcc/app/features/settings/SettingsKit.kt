@@ -87,6 +87,7 @@ enum class SettingsPage(val title: String, val group: String, val subtitle: Stri
 /** Screens of their own, opened from the "Strumenti" group. */
 enum class SettingsTool(val title: String, val subtitle: String) {
     SMART_HOME("Casa smart", "Luci, prese, telecomandi"),
+    PLUGINS("Moduli e plugin", "Moduli del PC, permessi, importa"),
     DIAGNOSTICS("Diagnostica e log", "Se qualcosa non va"),
     GIT("Git e GitHub", "Repository del progetto"),
 }
@@ -154,6 +155,7 @@ object SettingsCatalog {
         e(SettingsPage.NEW_DEVICE, "Mostra il QR", "nuovo telefono tablet copia trasferisci"),
         e(SettingsPage.UPDATES, "Controlla aggiornamenti", "versione aggiorna release apk agent"),
         SettingsEntry("Casa smart", tool = SettingsTool.SMART_HOME, keywords = "dispositivi luci prese telecomandi stanze aggiungi"),
+        SettingsEntry("Moduli e plugin", tool = SettingsTool.PLUGINS, keywords = "plugin moduli permessi importa abilita disattiva"),
         SettingsEntry("Diagnostica e log", tool = SettingsTool.DIAGNOSTICS, keywords = "log errori problemi"),
         SettingsEntry("Git e GitHub", tool = SettingsTool.GIT, keywords = "repository commit"),
     )
