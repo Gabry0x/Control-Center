@@ -818,6 +818,8 @@ public sealed class JarvisAssistant
                 var toolMessage = new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.Id, ["content"] = result };
                 messages.Add(toolMessage);
                 Remember(toolMessage);
+                // Private results (a document's summary, an answer from its text) go to the user word for word, never to the model.
+                foreach (var text in TakeUserOnly()) write("\n\n" + text.Trim() + "\n\n");
             }
             if (invalid > MaxInvalidCallsPerTurn)
             {
@@ -1161,8 +1163,37 @@ public sealed class JarvisAssistant
             _recentTools.Enqueue(def.Name);
             while (_recentTools.Count > 6) _recentTools.Dequeue();
         }
+        var data = KeepPrivate(result.Data);
         var max = def.Name switch { "research_web" => MaxResearchResultChars, "gmail_read_thread" => MaxThreadResultChars, "gmail_read_email" or "gmail_get_attachment" => 7000, _ => MaxToolResultChars };
-        return (ToolResult(status, message, result.Data, max), status);
+        return (ToolResult(status, message, data, max), status);
+    }
+
+    private readonly List<string> _userOnly = new();
+
+    /// <summary>
+    /// A result marked private (<c>userOnly</c> text and <c>private</c> data, e.g. what a local model read in a document)
+    /// is shown to the user directly and removed from what the online model receives.
+    /// </summary>
+    private JsonNode? KeepPrivate(JsonNode? data)
+    {
+        if (data is not JsonObject o || (!o.ContainsKey("userOnly") && !o.ContainsKey("private"))) return data;
+        var copy = o.DeepClone().AsObject();
+        if (copy["userOnly"]?.ToString() is { Length: > 0 } text) lock (_userOnly) _userOnly.Add(text);
+        copy.Remove("userOnly");
+        copy.Remove("private");
+        copy["keptPrivate"] = "The result was already given to the user word for word and is private: you do not receive it. Do not repeat, " +
+                              "summarize or guess it; add at most one short sentence (e.g. offer to save it or to add the deadlines to the calendar).";
+        return copy;
+    }
+
+    private List<string> TakeUserOnly()
+    {
+        lock (_userOnly)
+        {
+            var list = _userOnly.ToList();
+            _userOnly.Clear();
+            return list;
+        }
     }
 
     private async Task<ActionResult> RunActionAsync(AiToolDefinition def, JsonObject args, string id, string origin, CancellationToken ct)
@@ -1195,9 +1226,18 @@ public sealed class JarvisAssistant
         }
         var status = result.Status.ToString().ToLowerInvariant();
         Emit("action", new JsonObject { ["tool"] = def.Name, ["status"] = status, ["message"] = result.Message, ["durationMs"] = Math.Round(sw.Elapsed.TotalMilliseconds) });
-        Trace(def.Name, args.ToJsonString(), status, result.Message, sw.Elapsed.TotalMilliseconds, origin);
+        Trace(def.Name, Redacted(def.ActionType, args), status, result.Message, sw.Elapsed.TotalMilliseconds, origin);
         Diagnostics.Stage("tool", sw.Elapsed.TotalMilliseconds, result.IsSuccess);
         return result;
+    }
+
+    /// <summary>Arguments for the diagnostics trace, without personal content (parameters marked private).</summary>
+    private string Redacted(string actionType, JsonObject args)
+    {
+        if (_engine.FindDescriptor(actionType) is not { } d || !d.Parameters.Any(p => p.Private)) return args.ToJsonString();
+        var copy = args.DeepClone().AsObject();
+        foreach (var p in d.Parameters.Where(p => p.Private)) if (copy[p.Name] is { } v) copy[p.Name] = $"[{v.ToString().Length} caratteri]";
+        return copy.ToJsonString();
     }
 
     private void Trace(string tool, string args, string status, string message, double ms, string origin) =>

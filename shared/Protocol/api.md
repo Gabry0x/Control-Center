@@ -123,6 +123,28 @@ names and places, never document text): `files.search` (`{query, kind?: document
 (`{folder}`: Documenti, Desktop, Download, Immagini, Musica, Video or a folder inside the user folder; critical),
 `files.forget_folder` (sensitive).
 
+## Documents (Aurora OS, phase 6, module `com.pcc.documents`)
+
+Analysis runs on a small local model through Ollama on this PC (default `gemma3:4b`, about 3.3 GB, fits 6 GB of VRAM;
+`keep_alive` 2 minutes so it is unloaded after use; 8k context, long documents in pieces). Only loopback Ollama
+addresses are accepted.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/documents/model` | `{state: ready\|modelMissing\|notInstalled, model, installed: [..], pulling?, pullPercent?, pullError?, ollamaUrl, suggested: [{name, label, size, note}]}` |
+| PUT | `/documents/model` | `{ollamaUrl?, localModel?}` (400 for a non-local address or a bad name) |
+| POST | `/documents/model/pull` | downloads the chosen model through Ollama in the background (progress in GET). |
+| POST | `/documents/model/install` | opens Ollama's download page on the PC. |
+
+Actions (category `documents`, take a file `id` from `files.search`): `documents.summarize`, `documents.extract`
+(`private: {fields: [{label, value}], dates: [{what, date: yyyy-MM-dd}]}`), `documents.ask` (`{id, question}`),
+`documents.draft` (`{request, source_id?}` → `private: {title, text}`), `documents.save_draft` (`{to, format?: word|pdf|markdown, title?}`, sensitive),
+`documents.create` (`{title, text, to, format?}`, sensitive, never overwrites), `documents.local_model`.
+With `cloud: true` the text goes to Aurora's online model: the call is **critical** (confirmed every time, with the
+document and the service named). Results carry `userOnly` (text) and `private` (data): the app shows them; Aurora writes
+`userOnly` to the user word for word and removes both from what her online model receives. Parameters marked private
+(`text`, `question`, `request`) are logged only as their length (audit and diagnostics).
+
 ## Smart home (`com.pcc.smarthome`)
 
 Device and account management (control goes through the `smarthome.*` actions). Secrets are write-only: no

@@ -29,6 +29,12 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public IRecycleBin RecycleBin { get; init; } = new UnsupportedRecycleBin();
     /// <summary>File search (authorised folders + local index); null = created in the data directory.</summary>
     public PcControlCenter.Core.FileSearch.FileSearchService? FileSearch { get; init; }
+    /// <summary>Documents module settings (local model); null = in the data directory.</summary>
+    public PcControlCenter.Core.Documents.DocumentSettingsStore? DocumentSettings { get; init; }
+    /// <summary>HTTP handler for Ollama (tests); null = real network to the local Ollama.</summary>
+    public HttpMessageHandler? OllamaHandler { get; init; }
+    /// <summary>Aurora's online model and its name, for documents the user agreed to send; null = none.</summary>
+    public Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? CloudModel { get; init; }
     /// <summary>Keyboard input (WhatsApp send after confirmation).</summary>
     public IInputService Input { get; init; } = new UnsupportedInput();
     /// <summary>Reads web pages as text for get_page_content; null = not available.</summary>
@@ -54,7 +60,13 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
 public static class BuiltinPlugins
 {
     /// <param name="dataDirectory">Where plugins that keep their own data (equalizer presets) store it.</param>
-    public static IReadOnlyList<IPlugin> Create(PlatformBundle p, string dataDirectory, LaunchTracker? tracker = null) => new IPlugin[]
+    public static IReadOnlyList<IPlugin> Create(PlatformBundle p, string dataDirectory, LaunchTracker? tracker = null)
+    {
+        var fileSearch = p.FileSearch ?? new PcControlCenter.Core.FileSearch.FileSearchService(
+            new PcControlCenter.Core.FileSearch.SearchFolderStore(Path.Combine(dataDirectory, "files", "folders.json"), p.Time),
+            new PcControlCenter.Core.FileSearch.FileIndex(Path.Combine(dataDirectory, "files", "index.db")), p.RecycleBin, time: p.Time);
+        var docSettings = p.DocumentSettings ?? new PcControlCenter.Core.Documents.DocumentSettingsStore(Path.Combine(dataDirectory, "documents", "settings.json"));
+        return new IPlugin[]
     {
         new ApplicationsPlugin(p.Apps, tracker ?? new LaunchTracker(), p.AppIcons, p.Windows),
         new Messaging.WhatsAppPlugin(p.Apps, p.Windows, p.Input, p.Shell),
@@ -62,9 +74,9 @@ public static class BuiltinPlugins
         new WindowsPlugin(p.Windows),
         new FilesPlugin(p.Shell),
         new WindowsSettings.SettingsPagesPlugin(p.Shell),
-        new FileSearch.FileSearchPlugin(p.FileSearch ?? new PcControlCenter.Core.FileSearch.FileSearchService(
-            new PcControlCenter.Core.FileSearch.SearchFolderStore(Path.Combine(dataDirectory, "files", "folders.json"), p.Time),
-            new PcControlCenter.Core.FileSearch.FileIndex(Path.Combine(dataDirectory, "files", "index.db")), p.RecycleBin, time: p.Time), p.Shell),
+        new FileSearch.FileSearchPlugin(fileSearch, p.Shell),
+        new Documents.DocumentsPlugin(new PcControlCenter.Core.Documents.DocumentService(fileSearch),
+            new PcControlCenter.Core.Documents.OllamaTextModel(() => docSettings.Current, p.OllamaHandler), p.CloudModel ?? (() => null)) { Settings = docSettings },
         new Workspaces.WorkspacesPlugin(p.Ambienti ?? new PcControlCenter.Core.Workspaces.AmbienteStore(Path.Combine(dataDirectory, "workspaces", "ambienti.json"), p.Time),
             p.Displays, p.Windows, p.Apps),
         new AudioPlugin(p.Audio, p.Mixer),
@@ -77,4 +89,5 @@ public static class BuiltinPlugins
         new SmartHomePlugin(p.SmartHome ?? SmartHomeService.CreateDefault(dataDirectory, new InMemorySecretVault())),
         new Google.GooglePlugin(p.Google ?? new Google.GoogleAccount(new InMemorySecretVault(), p.Shell), p.GoogleContext ?? new Google.GoogleContext(p.Time), p.Shell, p.Time, p.Downloads, p.Pending),
     };
+    }
 }

@@ -8,6 +8,7 @@ L'elenco aggiornato è sempre disponibile a runtime da `GET /api/v1/actions/type
 | `com.pcc.applications` | `application.launch`, `application.close`, `application.restart`, `application.close_launched`, `application.list`, `process.list`, `application.groups`, `application.close_group` |
 | `com.pcc.workspaces` | `workspace.list`, `workspace.activate`, `workspace.capture`, `workspace.delete`, `display.monitors`, `window.place` (Ambienti: app, cartelle e finestre sui monitor) |
 | `com.pcc.filesearch` | `files.search`, `files.open_found`, `files.show_found`, `files.rename`, `files.move`, `files.copy`, `files.recycle`, `files.undo`, `files.search_folders`, `files.authorize_folder`, `files.forget_folder` (Ricerca file solo nelle cartelle autorizzate; modifiche spente finché non le accendi, sempre con conferma) |
+| `com.pcc.documents` | `documents.summarize`, `documents.extract`, `documents.ask`, `documents.draft`, `documents.save_draft`, `documents.create`, `documents.local_model` (Documenti: analisi con modello locale Ollama, cloud solo con il tuo sì ogni volta; Word, PDF, Markdown) |
 | `com.pcc.settings` | `windows.find_settings`, `windows.open_settings` (pagine `ms-settings:` da un elenco fisso) |
 | `com.pcc.web` | `web.open` |
 | `com.pcc.files` | `files.open_folder`, `files.open_file` (eseguibili e script rifiutati) |

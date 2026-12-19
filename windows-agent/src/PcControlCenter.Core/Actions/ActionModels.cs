@@ -35,6 +35,8 @@ public sealed record ParameterSpec
     public int? MaxLength { get; init; }
     public IReadOnlyList<string>? EnumValues { get; init; }
     public JsonNode? Default { get; init; }
+    /// <summary>Personal content (a document's text): the audit log records only its length.</summary>
+    public bool Private { get; init; }
 }
 
 public sealed record ActionTypeDescriptor

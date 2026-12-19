@@ -70,6 +70,13 @@ public sealed class FakeInput(FakeWindows windows) : IInputService
     public long ForegroundWindow() => windows.Foreground;
 }
 
+/// <summary>No Ollama on the test machine: every request fails as "connection refused" would.</summary>
+public sealed class NoOllama : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        throw new HttpRequestException("Connection refused (test: no Ollama)");
+}
+
 /// <summary>Moves "recycled" files to a temp folder, like the Recycle Bin keeps them.</summary>
 public sealed class FakeRecycleBin : IRecycleBin
 {
@@ -167,17 +174,19 @@ public sealed class TestHost
         PcControlCenter.Plugins.Web.IWebSearch? webSearch = null, IWindowService? windows = null, IInputService? input = null, PcControlCenter.Plugins.Web.IPageReader? pageReader = null,
         PcControlCenter.Plugins.SmartHome.SmartHomeService? smartHome = null, Func<IShellOpener, PcControlCenter.Plugins.Media.SpotifyAccount>? spotify = null,
         Func<IShellOpener, PcControlCenter.Plugins.Google.GoogleAccount>? google = null, PcControlCenter.Plugins.Google.GoogleContext? googleContext = null, TimeProvider? time = null,
-        PcControlCenter.Core.Jarvis.PendingActions? pending = null, IDisplayService? displays = null)
+        PcControlCenter.Core.Jarvis.PendingActions? pending = null, IDisplayService? displays = null, HttpMessageHandler? ollama = null,
+        Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? cloud = null)
     {
         EqDir = Directory.CreateDirectory(Path.Combine(DataDir, "eqapo")).FullName;
         Engine = new ActionEngine(new DefaultSourcePolicy(Security), new ConfirmationService(), Audit);
         Plugins = new PluginManager(Engine, Store, platform: "windows");
         if (builtins)
             foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git,
-                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays(), RecycleBin = Recycle }, DataDir))
+                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays(), RecycleBin = Recycle, OllamaHandler = ollama ?? new NoOllama(), CloudModel = cloud }, DataDir))
             {
                 if (p is PcControlCenter.Plugins.Workspaces.WorkspacesPlugin w) { Workspaces = w; w.PlaceTimeout = TimeSpan.FromMilliseconds(300); w.PollInterval = TimeSpan.FromMilliseconds(20); }
                 if (p is PcControlCenter.Plugins.FileSearch.FileSearchPlugin f) FileSearch = f.Service;
+                if (p is PcControlCenter.Plugins.Documents.DocumentsPlugin d) Documents = d;
                 Plugins.AddBuiltIn(p);
             }
         Plugins.Initialize();
@@ -189,6 +198,7 @@ public sealed class TestHost
     /// <summary>File search (null without built-ins).</summary>
     public PcControlCenter.Core.FileSearch.FileSearchService? FileSearch { get; private set; }
     public FakeRecycleBin Recycle { get; } = new();
+    public PcControlCenter.Plugins.Documents.DocumentsPlugin? Documents { get; private set; }
 
     /// <summary>The ambienti module (null without built-ins).</summary>
     public PcControlCenter.Plugins.Workspaces.WorkspacesPlugin? Workspaces { get; private set; }

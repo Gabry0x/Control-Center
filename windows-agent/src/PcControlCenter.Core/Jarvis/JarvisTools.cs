@@ -55,6 +55,9 @@ public static class ToolSelector
         // File search: "cercami la bolletta della luce", "dove ho messo il contratto", "spostalo in Documenti/Casa".
         (Rx(@"cerca|trova|ritrov|dove (?:ho messo|sta|e finit)|rinomin|cestin|sposta\w* .*(?:in |nella |nel )|copia\w* .*(?:in |nella |nel )|annulla l ultima|bollett|fattur|contratt|ricevut|preventiv|pdf|foto|immagin|scansion|cartelle autorizzat|autorizz\w* .*cartell"),
             new[] { "files" }, Array.Empty<string>()),
+        // Documents: "riassumimi il contratto", "che scadenze ha la bolletta", "scrivimi una lettera di disdetta", "salvala come pdf".
+        (Rx(@"riassum|riassunt|sintesi|scadenz|cosa dice|di cosa parla|dati (?:del|della|dal)|estra[ie]|nel (?:contratto|documento|pdf)|lettera|bozza|verbale|relazione|document|salva\w* (?:come|in) |pdf|word\b|ollama|modello locale"),
+            new[] { "documents", "files" }, Array.Empty<string>()),
         (MailWords, new[] { "gmail" }, Array.Empty<string>()),
         (CalendarWords, new[] { "calendar" }, Array.Empty<string>()),
         (Rx(@"organizz\w* (?:la |la mia )?(?:giornata|mattina|settimana)|prepar\w* (?:alla|per la|la) (?:riunion|call|lezion|incontr)|cosa (?:ho|c e) (?:di nuovo|oggi)"), new[] { "gmail", "calendar" }, Array.Empty<string>()),

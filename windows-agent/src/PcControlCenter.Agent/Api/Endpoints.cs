@@ -152,6 +152,7 @@ public static class Endpoints
         CommandEndpoints.Map(secured);
         WorkspaceEndpoints.Map(secured);
         FileSearchEndpoints.Map(secured);
+        DocumentEndpoints.Map(secured);
         secured.MapPost("/update/agent/install", (UpdateService updates) => Guard(() => new { installing = updates.InstallAgentUpdate() }));
     }
 

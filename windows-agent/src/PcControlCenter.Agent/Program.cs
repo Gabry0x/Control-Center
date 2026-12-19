@@ -46,7 +46,10 @@ var google = new PcControlCenter.Plugins.Google.GoogleAccount(new ProtectedSecre
 var googleContext = new PcControlCenter.Plugins.Google.GoogleContext();
 // Sensitive operations prepared by Aurora (send, delete, invite) wait here for the user's own "sì".
 var pendingActions = new PcControlCenter.Core.Jarvis.PendingActions();
-platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions };
+// Documents: Aurora's online model is used for a document only after the user's yes for that request (set once it exists below).
+Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? documentsCloud = null;
+platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions,
+    CloudModel = () => documentsCloud?.Invoke() };
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory);
 
 builder.Services.AddSingleton(options);
@@ -63,6 +66,7 @@ var workspaces = builtins.OfType<PcControlCenter.Plugins.Workspaces.WorkspacesPl
 localData.Register(workspaces.Store);
 builder.Services.AddSingleton(workspaces.Store);
 builder.Services.AddSingleton(platform.Displays);
+builder.Services.AddSingleton<PcControlCenter.Core.Platform.IShellOpener>(platform.Shell);
 // File search: only the folders the user authorises, indexed on this PC (deletable from the app like every local data).
 var fileSearch = builtins.OfType<PcControlCenter.Plugins.FileSearch.FileSearchPlugin>().Single().Service;
 localData.Register(fileSearch);
@@ -123,6 +127,10 @@ var llmClient = new PcControlCenter.Core.Jarvis.OpenAiCompatibleClient(jarvisSet
     SensitiveOptions = () => (jarvisSettings.Options.SensitiveGuard ? jarvisSettings.Options.SensitiveLevel : PcControlCenter.Core.Jarvis.SensitiveData.Off, jarvisSettings.Options.SensitiveRemember),
 };
 builder.Services.AddSingleton(llmClient);
+documentsCloud = () => (llmClient, chatGptAccount.SignedIn ? "ChatGPT" : jarvisSettings.Llm().IsGemini ? "Google Gemini"
+    : Uri.TryCreate(jarvisSettings.Llm().BaseUrl, UriKind.Absolute, out var aiUri) ? aiUri.Host : "il servizio AI online");
+var documentsPlugin = builtins.OfType<PcControlCenter.Plugins.Documents.DocumentsPlugin>().Single();
+builder.Services.AddSingleton(documentsPlugin);
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.ILlmClient>(llmClient);
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.JarvisDiagnostics>();
 // Universal command center: typed or spoken commands → a plan of real actions, shown, then run by the Action Engine.

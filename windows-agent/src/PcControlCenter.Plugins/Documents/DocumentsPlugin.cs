@@ -1,0 +1,266 @@
+using PcControlCenter.Core.Documents;
+
+namespace PcControlCenter.Plugins.Documents;
+
+/// <summary>
+/// "Documenti": summary, key data and deadlines, questions and new documents, for files found by the file search.
+/// Analysis runs on the local model (Ollama). An online model is used only with <c>cloud=true</c>, which makes the call
+/// critical: the user confirms each time, with the document and the service named. Results are marked private: the app
+/// shows them, Aurora gives them to the user word for word, and they are not passed to the online model of the chat.
+/// </summary>
+public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local, Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?> cloud) : BuiltinPlugin
+{
+    public const string PluginId = "com.pcc.documents";
+    public DocumentService Service => docs;
+    public OllamaTextModel Local => local;
+    /// <summary>Local model settings (REST: /documents/model).</summary>
+    public DocumentSettingsStore? Settings { get; init; }
+    internal Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?> CloudModel => cloud;
+    private readonly object _draftLock = new();
+    private (string Title, string Text)? _lastDraft;
+
+    protected override string Id => PluginId;
+    protected override string Name => "Documenti";
+    protected override string Description => "Summaries, key data, deadlines and questions about your documents, and new letters or reports: on the PC with a local model; online only with your yes each time.";
+    protected override string Icon => "description";
+    protected override string[] RequestedPermissions => new[] { P.FilesRead, P.DocumentsCreate, P.AiCloudDocuments };
+    protected override string[] Platforms => new[] { "windows", "linux", "macos" };
+
+    private static readonly ParameterSpec DocId = new() { Name = "id", Kind = ParameterKind.Integer, Required = true, Min = 1, Description = "id of a file returned by search_files" };
+    private static readonly ParameterSpec Cloud = new()
+    {
+        Name = "cloud", Kind = ParameterKind.Boolean,
+        Description = "true ONLY after the user agreed to send this document to the online AI (the PC asks confirmation again); default: the local model on the PC",
+    };
+    private static readonly ParameterSpec Format = new() { Name = "format", Kind = ParameterKind.Enum, EnumValues = new[] { "word", "pdf", "markdown" }, Description = "default word" };
+    private static readonly ParameterSpec To = Builtin.Str("to", "Authorised folder, then subfolders, e.g. 'Documenti/Casa'", maxLength: 300);
+
+    protected override IEnumerable<IActionHandler> Build()
+    {
+        yield return new AnalysisHandler(this, new ActionTypeDescriptor
+        {
+            Type = "documents.summarize", Title = "Summarize document", Category = "documents", ReadOnly = true,
+            Description = "Summarizes a document found with search_files. The summary is shown to the user directly and kept private from you.",
+            RequiredPermissions = new[] { P.FilesRead }, AiToolName = "summarize_document", Parameters = new[] { DocId, Cloud },
+        }, async (doc, model, _, ct) =>
+        {
+            var summary = await docs.SummarizeAsync(doc, model, ct);
+            return (summary, new JsonObject { ["summary"] = summary });
+        }, "Riassunto");
+
+        yield return new AnalysisHandler(this, new ActionTypeDescriptor
+        {
+            Type = "documents.extract", Title = "Key data and deadlines", Category = "documents", ReadOnly = true,
+            Description = "Finds the key data (people, amounts, numbers) and the dates and deadlines in a document found with search_files. Shown to the user directly, private from you.",
+            RequiredPermissions = new[] { P.FilesRead }, AiToolName = "extract_document_data", Parameters = new[] { DocId, Cloud },
+        }, async (doc, model, _, ct) =>
+        {
+            var x = await docs.ExtractAsync(doc, model, ct);
+            var lines = x.Fields.Select(f => $"{f.Label}: {f.Value}").Concat(x.Dates.Select(d => $"{d.What}: {d.Date}")).ToList();
+            var text = lines.Count == 0 ? "Non ho trovato dati o scadenze chiari." : "Da controllare:\n" + string.Join("\n", lines);
+            return (text, new JsonObject
+            {
+                ["fields"] = new JsonArray(x.Fields.Select(f => (JsonNode)new JsonObject { ["label"] = f.Label, ["value"] = f.Value }).ToArray()),
+                ["dates"] = new JsonArray(x.Dates.Select(d => (JsonNode)new JsonObject { ["what"] = d.What, ["date"] = d.Date }).ToArray()),
+            });
+        }, "Dati e scadenze");
+
+        yield return new AnalysisHandler(this, new ActionTypeDescriptor
+        {
+            Type = "documents.ask", Title = "Ask a document", Category = "documents", ReadOnly = true,
+            Description = "Answers a question using only the text of a document found with search_files. The answer is shown to the user directly, private from you.",
+            RequiredPermissions = new[] { P.FilesRead }, AiToolName = "ask_document",
+            Parameters = new[] { DocId, Builtin.Str("question", "The user's question", maxLength: 500) with { Private = true }, Cloud },
+        }, async (doc, model, ctx, ct) =>
+        {
+            var answer = await docs.AskAsync(doc, ctx.RequireString("question"), model, ct);
+            return (answer, new JsonObject { ["answer"] = answer });
+        }, "Risposta");
+
+        yield return new DraftHandler(this);
+
+        yield return new SaveHandler(this, new ActionTypeDescriptor
+        {
+            Type = "documents.save_draft", Title = "Save the draft", Category = "documents", Risk = RiskLevel.Sensitive,
+            Description = "Saves the last draft written with draft_document as a Word, PDF or Markdown file in an authorised folder.",
+            RequiredPermissions = new[] { P.DocumentsCreate }, AiToolName = "save_document_draft",
+            Parameters = new[] { To, Format, Builtin.Str("title", "File name (default: the draft's title)", required: false, maxLength: 120) },
+        }, draft: true);
+
+        yield return new SaveHandler(this, new ActionTypeDescriptor
+        {
+            Type = "documents.create", Title = "Create document", Category = "documents", Risk = RiskLevel.Sensitive,
+            Description = "Creates a new Word, PDF or Markdown document with the given title and text in an authorised folder. Never overwrites.",
+            RequiredPermissions = new[] { P.DocumentsCreate }, AiToolName = "create_document",
+            Parameters = new[] { Builtin.Str("title", "Title, also the file name", maxLength: 120), Builtin.Str("text", "The text; blank lines separate paragraphs", maxLength: 40_000) with { Private = true }, To, Format },
+        }, draft: false);
+
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "documents.local_model", Title = "Local model status", Category = "documents", ReadOnly = true,
+            Description = "Says whether the local model for documents (Ollama on the PC) is installed and ready.",
+            RequiredPermissions = new[] { P.FilesRead }, AiToolName = "local_model_status",
+        }, async (_, ct) =>
+        {
+            var s = await local.StatusAsync(ct);
+            var msg = s.State switch
+            {
+                LocalModelState.Ready => $"Il modello locale {s.Model} è pronto: i documenti si analizzano sul PC",
+                LocalModelState.ModelMissing => $"Ollama c'è, ma manca il modello {s.Model}: scaricalo da Aurora OS → Documenti",
+                _ => "Ollama non è installato o non è avviato sul PC",
+            };
+            return ActionResult.Ok(msg, new JsonObject { ["state"] = s.State.ToString().ToLowerInvariant(), ["model"] = s.Model });
+        });
+    }
+
+    /// <summary>The model for this request: local when ready; the online one only when asked (and then the engine has asked the user).</summary>
+    private async Task<(ITextModel? Model, string? Problem)> PickAsync(bool wantCloud, DocumentText doc, CancellationToken ct)
+    {
+        if (wantCloud)
+            return cloud() is { } c ? (new CloudTextModel(c.Client, c.Name), null) : (null, "Il servizio AI online non è configurato");
+        if (await local.IsReadyAsync(ct)) return (local, null);
+        var service = cloud()?.Name ?? "il servizio AI online";
+        return (null, $"Sul PC non c'è il modello locale ({local.Name}). Il documento resta sul PC. Se l'utente vuole, posso mandare il testo di «{doc.Name}» " +
+                      $"(circa {doc.Pages} pagine) a {service}: chiediglielo, e se dice sì richiama lo strumento con cloud=true (il PC gli chiederà conferma).");
+    }
+
+    internal static bool WantsCloud(ActionDefinition a) => a.Parameters["cloud"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+    internal static long DocIdOf(ActionDefinition a) => a.Parameters["id"] is JsonValue v ? (long)Math.Round(ParameterValidator.ToDouble(v)) : 0;
+
+    internal string CloudConsent(ActionDefinition a, string what)
+    {
+        var doc = docs.Files.Resolve(DocIdOf(a));
+        var service = cloud()?.Name ?? "il servizio AI online";
+        return doc is null
+            ? $"Mandare il documento a {service}?"
+            : $"{what}: mandare il testo di «{doc.Value.File.Name}» a {service}? Vale solo per questa richiesta; senza il tuo sì il documento resta sul PC.";
+    }
+
+    /// <summary>Private result: <c>userOnly</c> (text for the user, word for word) and <c>private</c> (structured, for the app).</summary>
+    private static ActionResult Private(string message, DocumentText doc, ITextModel model, string userText, JsonObject data) => ActionResult.Ok(message, new JsonObject
+    {
+        ["document"] = doc.Name, ["place"] = doc.Place, ["model"] = model.Name, ["local"] = model.IsLocal,
+        ["userOnly"] = userText, ["private"] = data,
+    });
+
+    private sealed class AnalysisHandler(DocumentsPlugin plugin, ActionTypeDescriptor descriptor,
+        Func<DocumentText, ITextModel, ActionExecutionContext, CancellationToken, Task<(string Text, JsonObject Data)>> run, string what) : IActionHandler
+    {
+        public ActionTypeDescriptor Descriptor => descriptor;
+        public RiskLevel EvaluateRisk(ActionDefinition action, IActionDispatcher dispatcher) => WantsCloud(action) ? RiskLevel.Critical : RiskLevel.Safe;
+        public string? DescribeConfirmation(ActionDefinition action) => WantsCloud(action) ? plugin.CloudConsent(action, what) : null;
+
+        public async Task<ActionResult> ExecuteAsync(ActionExecutionContext context, CancellationToken ct)
+        {
+            if (plugin.Service.Read(DocIdOf(context.Action)) is not { } doc)
+                return ActionResult.Fail("Non riesco a leggere il testo di quel file (sparito, non autorizzato, immagine o protetto): rifai la ricerca");
+            var (model, problem) = await plugin.PickAsync(WantsCloud(context.Action), doc, ct);
+            if (model is null) return ActionResult.Fail(problem!);
+            try
+            {
+                var (text, data) = await run(doc, model, context, ct);
+                return Private($"{what} di «{doc.Name}» pronto ({model.Name}).", doc, model, text, data);
+            }
+            catch (Exception e) when (e is HttpRequestException or InvalidOperationException or TaskCanceledException or PcControlCenter.Core.Jarvis.LlmException)
+            {
+                return ActionResult.Fail(model.IsLocal ? "Il modello locale non ha risposto: Ollama è avviato?" : "Il servizio AI online non ha risposto");
+            }
+        }
+    }
+
+    private sealed class DraftHandler(DocumentsPlugin plugin) : IActionHandler
+    {
+        public ActionTypeDescriptor Descriptor { get; } = new()
+        {
+            Type = "documents.draft", Title = "Draft a document", Category = "documents", ReadOnly = true,
+            Description = "Writes a draft of a letter, report or similar from the user's request, optionally based on a document found with search_files " +
+                          "(source_id). The draft is shown to the user directly; save it with save_document_draft.",
+            RequiredPermissions = new[] { P.FilesRead }, AiToolName = "draft_document",
+            Parameters = new[]
+            {
+                Builtin.Str("request", "What to write, in the user's words", maxLength: 1000) with { Private = true },
+                new ParameterSpec { Name = "source_id", Kind = ParameterKind.Integer, Min = 1, Description = "Optional: id of a document to base it on" },
+                Cloud,
+            },
+        };
+
+        public RiskLevel EvaluateRisk(ActionDefinition action, IActionDispatcher dispatcher) => WantsCloud(action) && action.Parameters["source_id"] is not null ? RiskLevel.Critical : RiskLevel.Safe;
+
+        public string? DescribeConfirmation(ActionDefinition action)
+        {
+            if (!WantsCloud(action) || action.Parameters["source_id"] is null) return null;
+            var copy = new ActionDefinition { Type = action.Type, Parameters = new JsonObject { ["id"] = action.Parameters["source_id"]!.DeepClone() } };
+            return plugin.CloudConsent(copy, "Bozza");
+        }
+
+        public async Task<ActionResult> ExecuteAsync(ActionExecutionContext context, CancellationToken ct)
+        {
+            var request = context.RequireString("request");
+            DocumentText? source = null;
+            if (context.GetInt("source_id") is { } sid && (source = plugin.Service.Read(sid)) is null)
+                return ActionResult.Fail("Non riesco a leggere il documento di riferimento: rifai la ricerca");
+            ITextModel? model;
+            if (WantsCloud(context.Action)) model = plugin.CloudModel() is { } c ? new CloudTextModel(c.Client, c.Name) : null;
+            else model = await plugin.Local.IsReadyAsync(ct) ? plugin.Local : null;
+            if (model is null)
+                return ActionResult.Fail(source is null
+                    ? "Sul PC non c'è il modello locale: scrivi tu il testo e salvalo con create_document"
+                    : $"Sul PC non c'è il modello locale. Chiedi all'utente se posso mandare il testo di «{source.Name}» a {plugin.CloudModel()?.Name ?? "il servizio AI online"}; se sì, richiama con cloud=true.");
+            try
+            {
+                var (title, text) = await plugin.Service.DraftAsync(request, source, model, ct);
+                lock (plugin._draftLock) plugin._lastDraft = (title, text);
+                return ActionResult.Ok($"Bozza «{title}» pronta ({model.Name}).", new JsonObject
+                {
+                    ["model"] = model.Name, ["local"] = model.IsLocal, ["userOnly"] = $"{title}\n\n{text}",
+                    ["private"] = new JsonObject { ["title"] = title, ["text"] = text },
+                });
+            }
+            catch (Exception e) when (e is HttpRequestException or InvalidOperationException or TaskCanceledException or PcControlCenter.Core.Jarvis.LlmException)
+            {
+                return ActionResult.Fail(model.IsLocal ? "Il modello locale non ha risposto: Ollama è avviato?" : "Il servizio AI online non ha risposto");
+            }
+        }
+    }
+
+    private sealed class SaveHandler(DocumentsPlugin plugin, ActionTypeDescriptor descriptor, bool draft) : IActionHandler
+    {
+        public ActionTypeDescriptor Descriptor => descriptor;
+
+        public string? DescribeConfirmation(ActionDefinition action)
+        {
+            var title = action.Parameters["title"]?.ToString();
+            if (draft) lock (plugin._draftLock) title = string.IsNullOrWhiteSpace(title) ? plugin._lastDraft?.Title : title;
+            var format = ParseFormat(action.Parameters["format"]?.ToString());
+            var to = string.Join(" › ", (action.Parameters["to"]?.ToString() ?? "").Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            return $"Creare «{DocumentService.SafeName(title ?? "Documento")}{DocumentWriters.Extension(format)}» in {to}?";
+        }
+
+        public Task<ActionResult> ExecuteAsync(ActionExecutionContext context, CancellationToken ct)
+        {
+            string title, text;
+            if (draft)
+            {
+                (string Title, string Text)? last;
+                lock (plugin._draftLock) last = plugin._lastDraft;
+                if (last is null) return Task.FromResult(ActionResult.Fail("Non c'è nessuna bozza da salvare: prima scrivila con draft_document"));
+                title = context.GetString("title") is { Length: > 0 } t ? t : last.Value.Title;
+                text = last.Value.Text;
+            }
+            else
+            {
+                title = context.RequireString("title");
+                text = context.RequireString("text");
+            }
+            try
+            {
+                var (name, place, id) = plugin.Service.Create(title, text, ParseFormat(context.GetString("format")), context.RequireString("to"));
+                return Task.FromResult(ActionResult.Ok($"Creato «{name}» in {place}", new JsonObject { ["id"] = id, ["name"] = name, ["place"] = place }));
+            }
+            catch (ArgumentException e) { return Task.FromResult(ActionResult.Fail(e.Message)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Task.FromResult(ActionResult.Fail("Non riesco a scrivere il file in quella cartella")); }
+        }
+
+        private static DocumentFormat ParseFormat(string? f) => f switch { "pdf" => DocumentFormat.Pdf, "markdown" or "md" => DocumentFormat.Markdown, _ => DocumentFormat.Word };
+    }
+}

@@ -1,0 +1,186 @@
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json.Nodes;
+using PcControlCenter.Core.Jarvis;
+using PcControlCenter.Core.Storage;
+
+namespace PcControlCenter.Core.Documents;
+
+/// <summary>A model that reads a document's text and writes an answer. Local (Ollama) or, with consent, a cloud one.</summary>
+public interface ITextModel
+{
+    /// <summary>Shown to the user ("Gemma 3 4B sul PC", "Gemini").</summary>
+    string Name { get; }
+    bool IsLocal { get; }
+    Task<string> ChatAsync(string system, string user, bool json, CancellationToken ct);
+}
+
+public sealed record DocumentSettings
+{
+    public const string DefaultModel = "gemma3:4b";
+    public const string DefaultUrl = "http://127.0.0.1:11434";
+    /// <summary>Ollama on this PC; only loopback addresses are accepted, so documents never leave the PC this way.</summary>
+    public string OllamaUrl { get; init; } = DefaultUrl;
+    /// <summary>Small on purpose: about 3.3 GB, fits a 6 GB graphics card.</summary>
+    public string LocalModel { get; init; } = DefaultModel;
+}
+
+/// <summary><c>documents/settings.json</c>.</summary>
+public sealed class DocumentSettingsStore
+{
+    private readonly VersionedJsonFile _file;
+    private readonly object _lock = new();
+    private DocumentSettings _current;
+
+    public DocumentSettingsStore(string path)
+    {
+        _file = new VersionedJsonFile(path, currentVersion: 1);
+        _current = _file.Load<DocumentSettings>() ?? new DocumentSettings();
+    }
+
+    public DocumentSettings Current { get { lock (_lock) return _current; } }
+
+    public DocumentSettings Save(DocumentSettings s)
+    {
+        if (!Uri.TryCreate(s.OllamaUrl, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || !u.IsLoopback)
+            throw new ArgumentException("Ollama must run on this PC (http://127.0.0.1:11434 or http://localhost:…)");
+        if (string.IsNullOrWhiteSpace(s.LocalModel) || s.LocalModel.Length > 80 || s.LocalModel.Any(c => char.IsWhiteSpace(c) || c is '"' or '\\'))
+            throw new ArgumentException("Invalid model name");
+        s = s with { OllamaUrl = s.OllamaUrl.TrimEnd('/'), LocalModel = s.LocalModel.Trim() };
+        lock (_lock)
+        {
+            _file.Save(s);
+            _current = s;
+        }
+        return s;
+    }
+}
+
+public enum LocalModelState { NotInstalled, ModelMissing, Ready }
+
+public sealed record LocalModelStatus(LocalModelState State, string Model, IReadOnlyList<string> Installed, string? Pulling, int? PullPercent, string? PullError);
+
+/// <summary>
+/// Ollama on this PC through its own API (<c>/api/chat</c>, so the context size can be set). The model is kept loaded
+/// only for a short while after use (<see cref="KeepAlive"/>), so it does not hold memory while the PC is used normally.
+/// </summary>
+public sealed class OllamaTextModel : ITextModel
+{
+    public const int ContextTokens = 8192;
+    public static readonly string KeepAlive = "2m";
+    private readonly Func<DocumentSettings> _settings;
+    private readonly HttpClient _http;
+    private readonly object _pullLock = new();
+    private (string Model, int? Percent, string? Error)? _pull;
+
+    public OllamaTextModel(Func<DocumentSettings> settings, HttpMessageHandler? handler = null)
+    {
+        _settings = settings;
+        _http = handler is null ? new HttpClient { Timeout = Timeout.InfiniteTimeSpan } : new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    }
+
+    public string Name => $"{_settings().LocalModel} sul PC";
+    public bool IsLocal => true;
+
+    private string Url(string path) => _settings().OllamaUrl.TrimEnd('/') + path;
+
+    public async Task<LocalModelStatus> StatusAsync(CancellationToken ct)
+    {
+        var model = _settings().LocalModel;
+        (string Model, int? Percent, string? Error)? pull;
+        lock (_pullLock) pull = _pull;
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            var tags = await _http.GetFromJsonAsync<JsonObject>(Url("/api/tags"), timeout.Token);
+            var installed = (tags?["models"] as JsonArray ?? new JsonArray()).Select(m => m?["name"]?.ToString() ?? "").Where(n => n.Length > 0).ToList();
+            var ready = installed.Any(n => Same(n, model));
+            return new LocalModelStatus(ready ? LocalModelState.Ready : LocalModelState.ModelMissing, model, installed, pull?.Model, pull?.Percent, pull?.Error);
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            return new LocalModelStatus(LocalModelState.NotInstalled, model, Array.Empty<string>(), pull?.Model, pull?.Percent, pull?.Error);
+        }
+    }
+
+    /// <summary>"gemma3:4b" is installed as "gemma3:4b"; a name without tag means ":latest".</summary>
+    private static bool Same(string installed, string wanted) =>
+        string.Equals(installed, wanted, StringComparison.OrdinalIgnoreCase) || (!wanted.Contains(':') && string.Equals(installed, wanted + ":latest", StringComparison.OrdinalIgnoreCase));
+
+    public async Task<bool> IsReadyAsync(CancellationToken ct) => (await StatusAsync(ct)).State == LocalModelState.Ready;
+
+    /// <summary>Downloads the configured model in the background (progress in <see cref="StatusAsync"/>).</summary>
+    public bool StartPull()
+    {
+        var model = _settings().LocalModel;
+        lock (_pullLock)
+        {
+            if (_pull is { Error: null, Percent: not 100 }) return false;
+            _pull = (model, 0, null);
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, Url("/api/pull")) { Content = JsonContent.Create(new { model, stream = true }) };
+                using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+                resp.EnsureSuccessStatusCode();
+                using var reader = new StreamReader(await resp.Content.ReadAsStreamAsync());
+                while (await reader.ReadLineAsync() is { } line)
+                {
+                    if (line.Length == 0) continue;
+                    var o = JsonNode.Parse(line)?.AsObject();
+                    if (o?["error"] is { } err) throw new InvalidOperationException(err.ToString());
+                    if (o?["total"] is JsonValue t && o["completed"] is JsonValue c && t.GetValue<long>() > 0)
+                        lock (_pullLock) _pull = (model, (int)Math.Min(99, c.GetValue<long>() * 100 / t.GetValue<long>()), null);
+                    if (o?["status"]?.ToString() == "success") lock (_pullLock) _pull = (model, 100, null);
+                }
+            }
+            catch (Exception e)
+            {
+                lock (_pullLock) _pull = (model, null, e is HttpRequestException ? "Ollama non risponde: è installato e avviato?" : "Download non riuscito: " + e.Message);
+            }
+        });
+        return true;
+    }
+
+    public async Task<string> ChatAsync(string system, string user, bool json, CancellationToken ct)
+    {
+        var body = new JsonObject
+        {
+            ["model"] = _settings().LocalModel,
+            ["stream"] = false,
+            ["keep_alive"] = KeepAlive,
+            ["messages"] = new JsonArray(new JsonObject { ["role"] = "system", ["content"] = system }, new JsonObject { ["role"] = "user", ["content"] = user }),
+            ["options"] = new JsonObject { ["num_ctx"] = ContextTokens, ["temperature"] = 0.2 },
+        };
+        if (json) body["format"] = "json";
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromMinutes(4));
+        using var resp = await _http.PostAsync(Url("/api/chat"), new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), timeout.Token);
+        var text = await resp.Content.ReadAsStringAsync(timeout.Token);
+        if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"Ollama: {(int)resp.StatusCode} {Short(text)}");
+        return JsonNode.Parse(text)?["message"]?["content"]?.ToString() ?? "";
+    }
+
+    private static string Short(string s) => s.Length > 200 ? s[..200] : s;
+}
+
+/// <summary>Aurora's online model (Gemini, ChatGPT…), used for a document only after the user said yes for that request.</summary>
+public sealed class CloudTextModel(ILlmClient client, string name) : ITextModel
+{
+    public string Name => name;
+    public bool IsLocal => false;
+
+    public async Task<string> ChatAsync(string system, string user, bool json, CancellationToken ct)
+    {
+        var messages = new List<JsonObject>
+        {
+            new() { ["role"] = "system", ["content"] = system + (json ? "\nRispondi solo con un oggetto JSON valido." : "") },
+            new() { ["role"] = "user", ["content"] = user },
+        };
+        var reply = await client.CompleteAsync(messages, new JsonArray(), ct);
+        return reply.Content ?? "";
+    }
+}

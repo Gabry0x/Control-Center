@@ -60,6 +60,13 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   cartella o (se le hai accese) lo rinomini, sposti, copi o cestini, sempre dopo la conferma del PC, con «Annulla
   ultima». «Cartelle autorizzate»: aggiungi cartelle scegliendole tra quelle del PC, vedi l'indicizzazione, accendi o
   spegni lettura del contenuto, modifiche e aggiornamento automatico, cancella l'indice.
+- **Aurora OS, fase 6 (documenti, parte PC).** «riassumimi il contratto d'affitto», «che scadenze ha?», «nel contratto
+  cosa dice sulla disdetta?», «scrivimi una lettera di disdetta e salvala come PDF in Documenti/Casa». L'analisi la fa un
+  modello piccolo sul PC (Ollama, Gemma 3 4B: circa 3,3 GB, sta in 6 GB di scheda video, si scarica dalla memoria dopo
+  2 minuti). Se il modello locale non c'è, il documento resta sul PC: Aurora può usare il servizio online solo dopo il
+  tuo sì, chiesto ogni volta con il nome del documento e del servizio. Riassunti e risposte arrivano a te parola per
+  parola ma non al modello online della chat; il testo dei documenti non finisce nei registri. Nuovi documenti in Word,
+  PDF o Markdown, senza sovrascrivere mai.
 ### Fixed
 - I moduli che hanno un loro testo di conferma (es. «Attivare l'ambiente …?») mostravano quello generico.
 
