@@ -117,7 +117,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun JarvisScreen(onBack: () -> Unit) {
+fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
     val c = LocalContainer.current
     val ui by c.jarvis.ui.collectAsStateWithLifecycle()
     val connection by c.events.state.collectAsStateWithLifecycle()
@@ -131,7 +131,6 @@ fun JarvisScreen(onBack: () -> Unit) {
     val wakeOnDevice by c.jarvis.wakeOnDevice.collectAsStateWithLifecycle()
     var offlineHelp by rememberSaveable { mutableStateOf(false) }
     val speaking by c.jarvis.voice.speaking.collectAsStateWithLifecycle()
-    var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val speak by c.jarvis.voice.speakReplies.collectAsStateWithLifecycle()
     val connected = connection == ConnectionState.CONNECTED
     LaunchedEffect(connected) { if (connected) c.jarvis.refresh() }
@@ -232,7 +231,7 @@ fun JarvisScreen(onBack: () -> Unit) {
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = { historyOpen = true }) { Icon(Icons.Rounded.History, "Conversazione", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            IconButton(onClick = { settingsOpen = true }, enabled = connected) { Icon(Icons.Rounded.Settings, "Impostazioni Aurora") }
+            IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Impostazioni Aurora") }
         }
 
         // Center stage. Phone: hologram, state and words in a column, controls at the bottom. Tablet or a wide window:
@@ -260,8 +259,8 @@ fun JarvisScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(14.dp))
                     when {
                         !connected -> Notice("Collegati al PC per parlare con Aurora.")
-                        ui.error != null && !listening && !speaking -> Notice(ui.error!!, action = "Impostazioni") { settingsOpen = true }
-                        ui.loaded && !ui.configured -> Notice("Inserisci la chiave API gratuita di Google AI Studio (aistudio.google.com/apikey) per usare Gemini.", action = "Imposta") { settingsOpen = true }
+                        ui.error != null && !listening && !speaking -> Notice(ui.error!!, action = "Impostazioni") { onSettings() }
+                        ui.loaded && !ui.configured -> Notice("Inserisci la chiave API gratuita di Google AI Studio (aistudio.google.com/apikey) per usare Gemini.", action = "Imposta") { onSettings() }
                     }
                     // Privacy: the wake phrase is heard only on the phone; without the offline Italian the waiting pauses.
                     if (wakeWord && !listening) when (wakeOnDevice) {
@@ -329,7 +328,6 @@ fun JarvisScreen(onBack: () -> Unit) {
         }
         Spacer(Modifier.height(24.dp))
     }
-    if (settingsOpen) JarvisSettingsSheet(onDismiss = { settingsOpen = false })
     if (offlineHelp) OfflineItalianHelp(wakeOnDevice == VoiceInput.OnDeviceWake.UNSUPPORTED) { offlineHelp = false }
 }
 

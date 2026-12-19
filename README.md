@@ -163,7 +163,7 @@ gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
   quello che dici prima di "svegliati" non va a nessun server e non viene salvato (serve l'italiano offline, vedi il
   CHANGELOG 2.11.0).
 - L'AI è l'**API ufficiale Gemini** con una **chiave gratuita** di Google AI Studio
-  ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)), da inserire in *Aurora → Impostazioni*.
+  ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)), da inserire in *Impostazioni → Aurora → Cervello* (anche dall'ingranaggio di Aurora).
   Modello predefinito `gemini-flash-latest`, con modelli di riserva quando finisce il limite gratuito.
 - **Riserva** quando Gemini è esaurito: OpenAI con la tua chiave, oppure
   [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) installato sul PC. FreeLLMAPI può anche essere il motore
@@ -171,8 +171,8 @@ gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
 - **Leggero sul PC**: nessun modello vocale o AI caricato nell'agent. Riconoscimento vocale e voce sono quelli del
   telefono.
 - Le azioni rischiose chiedono conferma e ogni azione finisce nel registro con origine `ai`.
-- Widget *Aurora* nella Home e voce in *Impostazioni → Strumenti*.
-- **Gmail e Google Calendar** senza schermate dedicate: colleghi l'account in *Impostazioni → Account Google* e poi
+- Widget *Aurora* nella Home e gruppo *Aurora* nelle Impostazioni.
+- **Gmail e Google Calendar** senza schermate dedicate: colleghi l'account in *Impostazioni → Account e collegamenti → Google* e poi
   chiedi ad Aurora "leggimi le email di oggi", "cosa mi ha scritto il professore?", "cosa ho domani?", "quando sono
   libero questa settimana?". Il client OAuth è il tuo (Google Cloud Console): guida in
   [documentation/GOOGLE.md](documentation/GOOGLE.md).
@@ -192,7 +192,7 @@ gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
   azioni con pause.
 - **Plugin con permessi**: i moduli dichiarano le azioni che offrono e i permessi che usano; i plugin dichiarativi
   combinano azioni esistenti senza eseguire codice di terzi.
-- **Assistente AI nell'app** (*Impostazioni → AI*): OpenAI, Anthropic, Gemini o Ollama locale. Modalità disabilitato,
+- **Assistente AI nell'app** (*Impostazioni → Aurora → Cervello → avanzate → Chat AI dell'app*): OpenAI, Anthropic, Gemini o Ollama locale. Modalità disabilitato,
   solo analisi, conferma ogni modifica, esecuzione delle sole azioni sicure. Può anche creare sezioni, pulsanti e
   macro per te, con anteprima.
 
@@ -231,7 +231,7 @@ dispositivi Tuya).
 1. Scarica `PcControlCenter-x.y.z.apk` dalla stessa release e installalo (consenti l'installazione da origini
    sconosciute se richiesto).
 2. Sul PC fai **doppio clic sull'icona nella tray**: compare il QR code di pairing.
-3. Inquadra il QR con la fotocamera, oppure in app *Impostazioni → PCs → Pair* (codice di 6 cifre valido 10 minuti).
+3. Inquadra il QR con la fotocamera, oppure in app *Impostazioni → Account e collegamenti → Collega un altro PC* (codice di 6 cifre valido 10 minuti).
 
 ### 3. Componenti opzionali
 
@@ -248,13 +248,13 @@ dispositivi Tuya).
 | Dove | Cosa |
 |---|---|
 | Home → **Personalizza** | aggiungi, sposta, ridimensiona e rimuovi widget |
-| Impostazioni → **Casa smart** | *Aggiungi dispositivi* (procedura guidata), *Aggiorna*, dispositivi per stanza, apprendimento tasti |
-| Impostazioni → **AI** | provider, modello, endpoint e API key (salvata nel Keystore di Android) |
-| Impostazioni → **Account Google** | collegamento di Gmail e Calendar per Aurora (Client ID e secret del tuo client OAuth) |
-| Aurora → **Impostazioni** | accesso a ChatGPT ([guida](documentation/CHATGPT.md)), chiave Gemini, modello, modelli di riserva, riserva OpenAI o FreeLLMAPI, dati sensibili, voce |
-| Impostazioni → **Aggiornamenti** | controllo e installazione della nuova versione |
+| Impostazioni (cerca in alto) | tutto in una pagina: *Collegamenti*, *Aurora*, *App*, *Strumenti*; le scelte tecniche sono sotto *Mostra le impostazioni avanzate*, le modifiche si salvano da sole |
+| Impostazioni → **Account e collegamenti** | PC, ChatGPT ([guida](documentation/CHATGPT.md)), Google (Gmail e Calendar), Spotify, Smart Life, Tapo, accesso da fuori casa con Tailscale ([guida](documentation/FUORI-CASA.md)): stato di ognuno e collegamento |
+| Impostazioni → Aurora → **Cervello** | ordine dei motori (ChatGPT, Gemini, riserva FreeLLMAPI o OpenAI), chiavi, stile di risposta, dati sensibili; in *avanzate* modelli, ragionamento, tempi e la chat AI dell'app |
+| Impostazioni → Aurora → **Voce e ascolto**, **Cosa può fare**, **Memoria** | voce e risposte ad alta voce, «Aurora, svegliati», permessi sul PC, cartella degli appunti |
+| Impostazioni → Strumenti → **Casa smart** | *Aggiungi dispositivi* (procedura guidata), *Aggiorna*, dispositivi per stanza, apprendimento tasti |
+| Impostazioni → App → **Aggiornamenti** | controllo e installazione della nuova versione |
 | Moduli → **WhatsApp** → contacts | rubrica, es. `{"Marco": "+39 333 1234567"}` |
-| Impostazioni → **Accesso da fuori casa** | Aurora e stato del PC anche fuori casa, tramite Tailscale ([guida](documentation/FUORI-CASA.md)) |
 | Tray dell'agent | QR di pairing, accesso da fuori casa, token GitHub per gli aggiornamenti, uscita |
 
 ## Sicurezza e privacy

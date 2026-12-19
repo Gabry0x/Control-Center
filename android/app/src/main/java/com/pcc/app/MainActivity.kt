@@ -297,9 +297,14 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             }
             composable("macros") { MacrosScreen { nav.popBackStack() } }
             composable("ai") { AiScreen() }
-            composable("jarvis") { com.pcc.app.features.jarvis.JarvisScreen(onBack = { nav.popBackStack() }) }
+            composable("jarvis") { com.pcc.app.features.jarvis.JarvisScreen(onBack = { nav.popBackStack() }, onSettings = { nav.navigate("aurora-settings") }) }
             composable("plugins") { PluginsScreen() }
             composable("settings") { SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") }, onSmartHome = { nav.navigate("smarthome") }, onJarvis = { nav.navigate("jarvis") }) }
+            // Aurora's gear: the same Settings, opened on Aurora → Cervello; its back arrow returns to Aurora.
+            composable("aurora-settings") {
+                SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, onGit = { nav.navigate("git") },
+                    onSmartHome = { nav.navigate("smarthome") }, start = com.pcc.app.features.settings.SettingsPage.BRAIN, onClose = { nav.popBackStack() })
+            }
             composable("pair?link={link}", arguments = listOf(navArgument("link") { type = NavType.StringType; nullable = true; defaultValue = null })) { e -> PairingScreen(e.arguments?.getString("link")) { nav.popBackStack() } }
             composable("diagnostics") { DiagnosticsScreen { nav.popBackStack() } }
             composable("git") { GitScreen { nav.popBackStack() } }

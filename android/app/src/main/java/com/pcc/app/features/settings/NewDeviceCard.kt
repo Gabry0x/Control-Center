@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * Once paired, the new device copies this device's settings by itself (see [com.pcc.app.data.ProfileSync]).
  */
 @Composable
-fun NewDeviceCard() {
+fun NewDeviceCard(embedded: Boolean = false) {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
     val connection by c.events.state.collectAsStateWithLifecycle()
@@ -40,8 +40,7 @@ fun NewDeviceCard() {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    PccCard {
-        SectionTitle("Nuovo telefono o tablet")
+    CardOrInline(embedded, header = { SectionTitle("Nuovo telefono o tablet") }) {
         Text("Installa l'app sull'altro dispositivo e inquadra questo QR con la sua fotocamera: si collega al PC e riceve da solo " +
             "Home, pulsanti, voce di Aurora e chiavi. Gli account di Aurora (Gemini, ChatGPT, Google, Spotify, Smart Life) sono già sul PC.",
             style = MaterialTheme.typography.bodyMedium)

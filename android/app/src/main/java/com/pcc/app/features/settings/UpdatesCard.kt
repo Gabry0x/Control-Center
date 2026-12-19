@@ -38,7 +38,7 @@ import androidx.compose.material3.SnackbarHostState
 /** Settings → Aggiornamenti: versions of the app and of the agent, manual check, install buttons. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun UpdatesCard() {
+fun UpdatesCard(embedded: Boolean = false) {
     val c = LocalContainer.current
     val status by c.updater.status.collectAsStateWithLifecycle()
     val progress by c.updater.progress.collectAsStateWithLifecycle()
@@ -47,8 +47,7 @@ fun UpdatesCard() {
     var checking by remember { mutableStateOf(false) }
     val s = status
 
-    PccCard {
-        SectionTitle("Aggiornamenti")
+    CardOrInline(embedded, header = { SectionTitle("Aggiornamenti") }) {
         Text("App: ${c.updater.installedVersion}" + (s?.let { " · Agent PC: ${it.currentVersion}" } ?: ""), style = MaterialTheme.typography.bodyMedium)
         when {
             s == null -> Text("Collega un PC: è l'agent a scaricare gli aggiornamenti da GitHub.", style = MaterialTheme.typography.labelSmall, color = Tokens.muted)

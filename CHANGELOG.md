@@ -4,6 +4,28 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [2.11.2] - 2026-12-19
+### Changed
+- **Impostazioni riordinate**: le impostazioni dell'app e quelle di Aurora sono in una pagina sola. In alto la
+  **ricerca** (per esempio "spotify", "chiave", "voce") porta dritto all'impostazione, poi gli interruttori rapidi
+  *Aurora attiva* e *Risposte ad alta voce* e i gruppi **Collegamenti**, **Aurora** (Cervello, Voce e ascolto, Cosa può
+  fare, Memoria), **App** (Aspetto, Home e backup, Nuovo telefono o tablet, Aggiornamenti) e **Strumenti** (Casa smart,
+  Diagnostica, Git). Sotto ogni voce c'è la scelta attuale (es. "ChatGPT, poi Gemini, poi FreeLLMAPI").
+- **Account e collegamenti**: PC, ChatGPT, Google, Spotify, Smart Life, Tapo e Tailscale con il loro stato (Collegato,
+  Non collegato, In pausa, Da fare); un tocco apre l'accesso o lo scollegamento lì sotto. Spotify non compare più due
+  volte: nella stessa voce ci sono la parte di Aurora (sul PC) e quella del volume (questo dispositivo).
+- **Base e avanzate**: ogni pagina mostra solo le scelte di tutti i giorni; modelli, modelli di riserva, ragionamento,
+  tempo massimo, indirizzi, categorie dei permessi e la chat AI dell'app stanno sotto *Mostra le impostazioni avanzate*.
+- **Cervello di Aurora**: l'ordine dei motori (ChatGPT, il motore principale, la riserva) con lo stato di ognuno e lo
+  **stile di risposta** (Rapida, Equilibrata, Accurata) al posto dei due livelli di ragionamento, che restano tra le avanzate.
+- Le impostazioni di Aurora **si salvano da sole** un attimo dopo la modifica (anche se chiudi subito la pagina): niente
+  più pulsante *Salva*. Le chiavi hanno il loro pulsante *Salva chiave*, restano scritte solo sul PC e non tornano indietro.
+- L'ingranaggio di Aurora apre le stesse Impostazioni su *Cervello*; la freccia indietro riporta ad Aurora.
+- «Aurora, svegliati» si accende e spegne anche da *Voce e ascolto*.
+- Tutto in italiano; le azioni da confermare (dimenticare il PC, revocare i permessi, cancellare la memoria, tornare
+  alla Home predefinita) sono in fondo, nella *Zona pericolo* in rosso.
+- Tablet o finestra larga: elenco a sinistra e pagina aperta a destra.
+
 ## [2.11.1] - 2026-12-18
 ### Added
 - **Nuovo telefono o tablet pronto subito**: Impostazioni → *Nuovo telefono o tablet* → **Mostra il QR**. Inquadri il
