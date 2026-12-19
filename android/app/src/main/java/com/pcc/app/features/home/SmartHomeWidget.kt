@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -163,7 +164,9 @@ private fun DeviceTile(d: SmartDevice, s: SmartDeviceState?, large: Boolean, onP
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(30.dp).clip(CircleShape).background(accent.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+            // A lit device glows in its own colour.
+            Box(Modifier.size(34.dp).then(if (on) Modifier.shadow(10.dp, CircleShape, clip = false, ambientColor = lightColor, spotColor = lightColor) else Modifier)
+                .clip(CircleShape).background(accent.copy(alpha = if (on) 0.24f else 0.12f)), contentAlignment = Alignment.Center) {
                 Icon(if (d.kind == SmartHome.PLUG) Icons.Rounded.Power else Icons.Rounded.Lightbulb, null, tint = accent, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.width(10.dp))

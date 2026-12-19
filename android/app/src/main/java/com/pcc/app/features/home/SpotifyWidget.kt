@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -155,8 +156,8 @@ fun SpotifyWidget(large: Boolean) {
 
     val playing = (feed as? MediaFeed.Active)?.np?.isPlaying == true
     val edgeClock = com.pcc.app.ui.components.rememberHudClock(enabled = playing)
-    GlassCard(Modifier.then(if (playing) Modifier.flowingEdge(edgeClock, Tokens.violetLight) else Modifier),
-        tint = Tokens.violet, glow = Tokens.violet, neonBorder = true, contentPadding = PaddingValues(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
+    GlassCard(Modifier.then(if (playing) Modifier.flowingEdge(edgeClock, SpotifyGreen) else Modifier),
+        aura = SpotifyGreen, glow = SpotifyGreen.copy(alpha = 0.7f), contentPadding = PaddingValues(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
         // The real Spotify icon from the PC (falls back to the initial while it loads).
         CardHeader("Spotify", leading = { AppIcon("spotify", 28.dp) }) {
             IconButton(onClick = openSpotify, modifier = Modifier.size(36.dp)) {
@@ -222,8 +223,8 @@ private fun ExpandedPlayer(np: NowPlaying, controls: PlayerControls, mixerVolume
                 if (np.album.isNotBlank()) Text(np.album, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (np.isPlaying) { PlayingBars(Tokens.violet); Spacer(Modifier.width(8.dp)) }
-                    Text(statusLabel(np.status), style = MaterialTheme.typography.labelMedium, color = if (np.isPlaying) Tokens.violet else MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (np.isPlaying) { PlayingBars(SpotifyGreen); Spacer(Modifier.width(8.dp)) }
+                    Text(statusLabel(np.status), style = MaterialTheme.typography.labelMedium, color = if (np.isPlaying) SpotifyGreen else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -267,8 +268,8 @@ private fun CompactPlayer(np: NowPlaying, controls: PlayerControls, mixerVolume:
 
 @Composable
 private fun PlayButton(playing: Boolean, size: Dp, onClick: () -> Unit) {
-    FilledIconButton(onClick = onClick, modifier = Modifier.size(size),
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = com.pcc.app.ui.theme.Palette.Background)) {
+    FilledIconButton(onClick = onClick, modifier = Modifier.size(size).shadow(12.dp, CircleShape, clip = false, ambientColor = SpotifyGreen, spotColor = SpotifyGreen),
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = SpotifyGreen, contentColor = com.pcc.app.ui.theme.Palette.Background)) {
         Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pausa" else "Riproduci", Modifier.size(size * 0.5f))
     }
 }
@@ -276,8 +277,8 @@ private fun PlayButton(playing: Boolean, size: Dp, onClick: () -> Unit) {
 @Composable
 private fun ToggleIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, active: Boolean, enabled: Boolean, onClick: () -> Unit) {
     IconButton(onClick = onClick, enabled = enabled,
-        colors = IconButtonDefaults.iconButtonColors(containerColor = if (active) Tokens.violet.copy(alpha = 0.14f) else Color.Transparent)) {
-        Icon(icon, label + if (active) " (attivo)" else " (disattivo)", tint = if (active) Tokens.violet else MaterialTheme.colorScheme.onSurfaceVariant)
+        colors = IconButtonDefaults.iconButtonColors(containerColor = if (active) SpotifyGreen.copy(alpha = 0.14f) else Color.Transparent)) {
+        Icon(icon, label + if (active) " (attivo)" else " (disattivo)", tint = if (active) SpotifyGreen else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -301,9 +302,9 @@ private fun Progress(np: NowPlaying, showTimes: Boolean, onSeek: (Double) -> Uni
         NeonSlider(
             value = fraction, onValueChange = { dragging = it },
             onValueChangeFinished = { dragging?.let { onSeek(it * duration) }; dragging = null },
-            label = "Posizione nel brano",
+            label = "Posizione nel brano", colors = listOf(SpotifyGreen, SpotifyGreenLight),
         )
-    } else NeonProgress(fraction, Modifier.semantics { contentDescription = "Avanzamento ${(fraction * 100).toInt()}%" })
+    } else NeonProgress(fraction, colors = listOf(SpotifyGreen, SpotifyGreenLight), modifier = Modifier.semantics { contentDescription = "Avanzamento ${(fraction * 100).toInt()}%" })
     if (showTimes) {
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth()) {
@@ -325,7 +326,7 @@ private fun VolumeRow(volume: Int, onChange: (Int) -> Unit, mixer: Boolean) {
         NeonSlider(
             value = value, onValueChange = { local = it },
             onValueChangeFinished = { local?.let { onChange((it * 100).roundToInt()) } },
-            label = "Volume Spotify", modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            label = "Volume Spotify", colors = listOf(SpotifyGreen, SpotifyGreenLight), modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
         Text("${(value * 100).roundToInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(40.dp))
     }
@@ -355,18 +356,23 @@ private fun CoverRing(np: NowPlaying, size: Dp) {
             for (i in 0 until 48) {
                 val a = Math.toRadians(i * 7.5)
                 val inner = r - stroke * (if (i % 4 == 0) 2.2f else 1.4f)
-                drawLine(Tokens.cyan.copy(alpha = if (i % 4 == 0) 0.6f else 0.25f),
+                drawLine(SpotifyGreen.copy(alpha = if (i % 4 == 0) 0.6f else 0.25f),
                     c + androidx.compose.ui.geometry.Offset((kotlin.math.cos(a) * inner).toFloat(), (kotlin.math.sin(a) * inner).toFloat()),
                     c + androidx.compose.ui.geometry.Offset((kotlin.math.cos(a) * (r - stroke)).toFloat(), (kotlin.math.sin(a) * (r - stroke)).toFloat()), 1.dp.toPx())
             }
             val sweep = 360f * np.progressAt(now)
             val box = Size(r * 2, r * 2); val tl = c - androidx.compose.ui.geometry.Offset(r, r)
-            drawArc(Tokens.cyan, -90f, sweep, false, tl, box, alpha = 0.25f, style = Stroke(stroke * 2.6f, cap = StrokeCap.Round))
-            drawArc(androidx.compose.ui.graphics.Brush.sweepGradient(listOf(Tokens.violet, Tokens.cyan, Tokens.violet), c), -90f, sweep, false, tl, box, style = Stroke(stroke, cap = StrokeCap.Round))
+            drawArc(SpotifyGreen, -90f, sweep, false, tl, box, alpha = 0.25f, style = Stroke(stroke * 2.6f, cap = StrokeCap.Round))
+            drawArc(androidx.compose.ui.graphics.Brush.sweepGradient(listOf(SpotifyGreen, SpotifyGreenLight, SpotifyGreen), c), -90f, sweep, false, tl, box, style = Stroke(stroke, cap = StrokeCap.Round))
         }
-        Box(Modifier.clip(CircleShape)) { Cover(np.cover, size - 8.dp) }
+        // A halo of light behind the cover.
+        Box(Modifier.size(size - 8.dp).shadow(18.dp, CircleShape, clip = false, ambientColor = SpotifyGreen, spotColor = SpotifyGreen).clip(CircleShape)) { Cover(np.cover, size - 8.dp) }
     }
 }
+
+/** Spotify's green, for the player's accents and its veil of light. */
+private val SpotifyGreen = Color(0xFF1DB954)
+private val SpotifyGreenLight = Color(0xFF6EE7B7)
 
 /** Album art, decoded off the main thread and only when the cover changes. */
 @Composable

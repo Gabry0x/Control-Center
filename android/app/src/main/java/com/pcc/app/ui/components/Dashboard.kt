@@ -48,6 +48,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -58,12 +59,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pcc.app.ui.theme.LocalPccColors
 import com.pcc.app.ui.theme.Tokens
+import com.pcc.app.ui.theme.HudType
+import androidx.compose.ui.unit.sp
 
 /**
- * The dashboard card, holographic style: a translucent glass panel (the backdrop grid shows through), a thin
- * violet→cyan luminous edge, HUD corner brackets on top-level widgets and a soft highlight along the top edge.
- * Everything is drawn once and cached (no blur, no per-frame work). Clickable when [onClick] is given, with a
- * small press/hover response.
+ * The dashboard card, "aura glass" style (3.0.0): a dark glass panel, a soft veil of light in the widget's own
+ * colour in the top corner, an edge tinted with that colour and a highlight along the top edge. Tiles inside a
+ * widget stay plain. Everything is drawn once and cached (no blur, no per-frame work). Clickable when [onClick]
+ * is given, with a small press/hover response.
  */
 @Composable
 fun GlassCard(
@@ -76,6 +79,8 @@ fun GlassCard(
     neonBorder: Boolean = false,
     /** Border color of a tile (e.g. the red "Spegni" button); null = the standard glass edge. */
     accent: Color? = null,
+    /** The widget's own colour for the veil of light and the edge; defaults to [tint], then [glow]. */
+    aura: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(Tokens.radiusM)
@@ -88,20 +93,26 @@ fun GlassCard(
     val hovered by interaction.collectIsHoveredAsState()
     val scale by animateFloatAsState(if (pressed) 0.97f else 1f, tween(120), label = "press")
     val edge by animateFloatAsState(if (hovered || pressed) 1f else 0f, tween(160), label = "edge")
-    // Top-level dashboard widgets get the HUD brackets; tiles inside a widget stay plain.
-    val brackets = fill && dark
-    val bracketColor = accent ?: if (neonBorder) Tokens.cyan else Tokens.cyan.copy(alpha = 0.75f)
+    // Top-level dashboard widgets get the aura: veil of light, tinted edge and a soft glow in their colour.
+    val widgetAura = if (fill && dark && accent == null) (aura ?: tint ?: glow ?: Tokens.violetLight) else null
+    val shadowColor = glow ?: widgetAura?.copy(alpha = 0.6f)
     Column(
         modifier
             .then(if (fill) Modifier.fillMaxHeight() else Modifier)
             .then(if (onClick != null) Modifier.graphicsLayer { scaleX = scale; scaleY = scale } else Modifier)
             // Colored shadows render on Android 9+; older versions get a neutral shadow, which is harmless.
-            .then(if (glow != null && dark) Modifier.shadow(14.dp, shape, clip = false, ambientColor = glow, spotColor = glow) else Modifier)
+            .then(if (shadowColor != null && dark) Modifier.shadow(if (glow != null) 14.dp else 10.dp, shape, clip = false, ambientColor = shadowColor, spotColor = shadowColor) else Modifier)
             .clip(shape)
             .drawWithCache {
-                val glass = if (dark) Brush.verticalGradient(listOf(base.copy(alpha = 0.80f), Palette.Background.copy(alpha = 0.86f)))
-                    else Brush.verticalGradient(listOf(base, base))
-                val wash = tint?.let { Brush.linearGradient(listOf(it.copy(alpha = if (dark) 0.14f else 0.08f), Color.Transparent), Offset.Zero, Offset(size.width * 0.9f, size.height)) }
+                val glass = when {
+                    widgetAura != null -> Brush.verticalGradient(listOf(Color(0xEB141626), Color(0xF505060C)))
+                    dark -> Brush.verticalGradient(listOf(base.copy(alpha = 0.80f), Palette.Background.copy(alpha = 0.86f)))
+                    else -> Brush.verticalGradient(listOf(base, base))
+                }
+                val veilRadius = 170.dp.toPx()
+                val wash = if (widgetAura != null) Brush.radialGradient(listOf(widgetAura.copy(alpha = 0.26f), widgetAura.copy(alpha = 0.08f), Color.Transparent),
+                    center = Offset(size.width - 30.dp.toPx(), 0f), radius = veilRadius)
+                    else tint?.let { Brush.linearGradient(listOf(it.copy(alpha = if (dark) 0.14f else 0.08f), Color.Transparent), Offset.Zero, Offset(size.width * 0.9f, size.height)) }
                 val shine = Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = if (dark) 0.10f else 0.5f), Color.Transparent))
                 onDrawBehind {
                     drawRect(glass)
@@ -109,17 +120,20 @@ fun GlassCard(
                     drawRect(shine, size = Size(size.width, 1.dp.toPx()))
                 }
             }
-            .border(1.dp, borderBrush(neonBorder, accent, colors.cardBorder, edge), shape)
-            .then(if (brackets) Modifier.hudBrackets(bracketColor) else Modifier)
+            .border(1.dp, if (widgetAura != null && !neonBorder) SolidColor(widgetAura.copy(alpha = 0.32f + 0.3f * edge)) else borderBrush(neonBorder, accent, colors.cardBorder, edge), shape)
             .then(if (onClick != null) Modifier.hoverable(interaction).clickable(interaction, LocalIndication.current, role = Role.Button, onClick = onClick) else Modifier)
             .padding(contentPadding),
     ) {
         // Cards are drawn with plain modifiers, not a Surface, so set the text/icon color explicitly
         // (otherwise it falls back to black on the dark theme).
         // Nested cards (tiles inside a card) must not stretch.
-        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, LocalFillRowHeight provides false) { content() }
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, LocalFillRowHeight provides false,
+            LocalInWidget provides (widgetAura != null || LocalInWidget.current)) { content() }
     }
 }
+
+/** True inside a Home dashboard widget (its header and content take the widget style). */
+val LocalInWidget = androidx.compose.runtime.staticCompositionLocalOf { false }
 
 private fun borderBrush(neon: Boolean, accent: Color?, plain: Color, highlight: Float): Brush = when {
     accent != null -> Brush.linearGradient(listOf(accent.copy(alpha = 0.85f), accent.copy(alpha = 0.35f + 0.4f * highlight), accent.copy(alpha = 0.7f)))
@@ -147,7 +161,8 @@ fun Modifier.hudBrackets(color: Color, inset: Dp = 6.dp, length: Dp = 12.dp, str
 /** Small colored icon in a rounded square, used as the leading mark of card headers and tiles. */
 @Composable
 fun IconBadge(icon: ImageVector, color: Color, modifier: Modifier = Modifier, size: Dp = 32.dp, contentDescription: String? = null) {
-    Box(modifier.size(size).clip(RoundedCornerShape(size / 3.2f)).background(color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+    val shape = RoundedCornerShape(size / 3.2f)
+    Box(modifier.size(size).clip(shape).background(color.copy(alpha = 0.14f)).border(1.dp, color.copy(alpha = 0.35f), shape), contentAlignment = Alignment.Center) {
         Icon(icon, contentDescription, tint = color, modifier = Modifier.size(size * 0.56f))
     }
 }
@@ -159,7 +174,10 @@ fun CardHeader(title: String, icon: ImageVector? = null, color: Color = Material
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (leading != null) { leading(); Spacer(Modifier.width(10.dp)) }
         else if (icon != null) { IconBadge(icon, color, size = 28.dp); Spacer(Modifier.width(10.dp)) }
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Home widget titles: HUD type, capitals with wide spacing. Elsewhere (settings) the plain title.
+        if (LocalInWidget.current) Text(title.uppercase(), style = MaterialTheme.typography.titleSmall.copy(fontFamily = HudType.family, letterSpacing = 1.4.sp),
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        else Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         trailing()
     }
 }
