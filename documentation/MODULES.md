@@ -5,7 +5,8 @@ L'elenco aggiornato è sempre disponibile a runtime da `GET /api/v1/actions/type
 
 | Modulo | Azioni |
 |---|---|
-| `com.pcc.applications` | `application.launch`, `application.close`, `application.restart`, `application.close_launched`, `application.list`, `process.list` |
+| `com.pcc.applications` | `application.launch`, `application.close`, `application.restart`, `application.close_launched`, `application.list`, `process.list`, `application.groups`, `application.close_group` |
+| `com.pcc.settings` | `windows.find_settings`, `windows.open_settings` (pagine `ms-settings:` da un elenco fisso) |
 | `com.pcc.web` | `web.open` |
 | `com.pcc.files` | `files.open_folder`, `files.open_file` (eseguibili e script rifiutati) |
 | `com.pcc.audio` | `audio.set_volume`, `audio.change_volume`, `audio.mute`, `audio.get_state`, `audio.set_output_device`, `audio.set_profile`, `audio.list_devices`, `audio.set_device_volume`, `audio.mute_device`, `audio.set_default_device`, `audio.list_apps`, `audio.set_app_volume`, `audio.mute_app` |
@@ -16,7 +17,7 @@ L'elenco aggiornato è sempre disponibile a runtime da `GET /api/v1/actions/type
 | `com.pcc.hardware` | `hardware.status`, `system.info`, `pc.get_context` |
 | `com.pcc.git` | `git.status`, `git.log`, `git.branches`, `git.diff_stat`, `git.commit`, `git.create_branch`, `git.checkout`, `git.tag_release`, `git.pull`, `git.push` |
 | `com.pcc.smarthome` | `smarthome.devices`, `smarthome.status`, `smarthome.power`, `smarthome.brightness`, `smarthome.color`, `smarthome.color_temp`, `smarthome.remote_send`, `smarthome.remote_learn`, `smarthome.remote_add_code`, `smarthome.remote_delete`, `smarthome.smartlife_status`, `smarthome.smartlife_set`, `smarthome.smartlife_scenes`, `smarthome.smartlife_scene` |
-| core (agent) | `action.sequence`, `module.command` |
+| core (agent) | `action.sequence`, `module.command`, `macro.run`, `macro.list` |
 | app (client) | `action.sequence`, `action.delay`, `macro.run`, `macro.create`, `dashboard.list`, `dashboard.create_section`, `dashboard.create_button`, `dashboard.create_dashboard`, `dashboard.update_section`, `dashboard.delete_section`, `dashboard.delete_button`, `plugins.list`, `plugins.set_enabled`, `ai.prompt` |
 
 ## Applications

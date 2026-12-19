@@ -66,6 +66,23 @@ Actions: `macro.run` (`{macro}`: name or id; runs the steps as `action.sequence`
 refused before starting if a step exists only in the app) and `macro.list` (read-only). In the app the local
 `macro.run` keeps precedence; the agent's one serves Aurora and the command center.
 
+## Command center (Aurora OS, phase 3)
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/commands/plan` | body `{text}` (max 500 chars). Returns the plan, **nothing runs**: `{id, text, origin: Local\|Ai, steps: [{action, title, category, risk, readOnly, problem?, fallbacks}], risk, needsConfirmation, note?, createdAt}`. Local rules first (works without AI); otherwise Aurora's model proposes tool calls, which are only collected. Every step is checked by the engine (type, parameters, AI policy, module permissions, risk). A plan lives 10 minutes. |
+| POST | `/commands/run` | body `{planId, confirmationToken?}`. Runs the plan (one action, or one `action.sequence` with `stopOnError: false`; several read-only steps run one by one). `{planId, status: Succeeded\|Partial\|Failed\|ConfirmationRequired\|Denied\|Invalid, message, steps: [{title, type, status, message, data?, usedFallback}], confirmationToken?, risk, durationMs}`. On `ConfirmationRequired` send the same planId with the token after the user's yes. Audit entries carry the plan id as correlation id. |
+| GET | `/commands/history?limit=` | last commands with their real outcome (no step data). Deletable via `DELETE /storage/command-history`. |
+| GET | `/commands/suggest?q=&max=` | `[{category: app\|macro\|gruppi\|impostazioni\|recenti, title, command, detail?}]`: each `command` is understood by `/commands/plan`. |
+
+New actions: `application.launch` takes an optional `path` (folder or file, only VS Code, File Explorer, Notepad,
+Windows Terminal; executables refused), `application.groups` (read-only) and `application.close_group` (sensitive;
+closes the running apps of a group, built-in `gaming`, `browser`, `chat`, `office`, editable in the module setting
+`appGroups`), `windows.find_settings` (read-only) and `windows.open_settings` (module `com.pcc.settings`, opens a
+`ms-settings:` page from a fixed list).
+
+On the PC, **Ctrl+Alt+Space** opens the same command center as a small bar (desktop agent only).
+
 ## Smart home (`com.pcc.smarthome`)
 
 Device and account management (control goes through the `smarthome.*` actions). Secrets are write-only: no

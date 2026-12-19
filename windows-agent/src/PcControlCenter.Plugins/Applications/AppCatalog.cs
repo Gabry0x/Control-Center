@@ -30,6 +30,7 @@ public sealed class AppCatalog(IApplicationService apps)
         new AppEntry("word", "Word", "winword.exe", ProcessName: "WINWORD", Source: "builtin"),
         new AppEntry("excel", "Excel", "excel.exe", ProcessName: "EXCEL", Source: "builtin"),
         new AppEntry("powerpoint", "PowerPoint", "powerpnt.exe", ProcessName: "POWERPNT", Source: "builtin"),
+        new AppEntry("terminal", "Windows Terminal", "wt.exe", ProcessName: "WindowsTerminal", Source: "builtin"),
     };
 
     /// <summary>Italian and spoken names → catalog ids.</summary>
@@ -42,6 +43,7 @@ public sealed class AppCatalog(IApplicationService apps)
         ["microsoftedge"] = "edge", ["mozillafirefox"] = "firefox", ["whatsappdesktop"] = "whatsapp", ["whatsup"] = "whatsapp", ["watsapp"] = "whatsapp",
         ["uotsap"] = "whatsapp", ["wazzap"] = "whatsapp", ["microsoftword"] = "word", ["microsoftexcel"] = "excel", ["obsstudio"] = "obs",
         ["discordapp"] = "discord", ["spotifymusic"] = "spotify", ["telegramdesktop"] = "telegram",
+        ["terminale"] = "terminal", ["windowsterminal"] = "terminal", ["prompt"] = "terminal", ["ilterminale"] = "terminal",
     };
 
     public IReadOnlyList<AppEntry> All(JsonObject config, bool refresh = false)

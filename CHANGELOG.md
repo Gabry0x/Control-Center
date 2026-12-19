@@ -17,6 +17,20 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   - **permessi** per i moduli in arrivo (ambienti, indicizzazione e lettura file, operazioni sui file, Knowledge Base,
     documenti, invio di documenti all'AI online, progetti), ciascuno descritto.
 - Provato con test automatici sull'agent; la copia delle macro dall'app si prova in CI.
+- **Aurora OS, fase 3 (Command Center, parte PC).** Un comando scritto o detto diventa un piano di azioni vere,
+  mostrato prima di partire:
+  - capisce da solo, anche senza AI, comandi come «apri Discord e Spotify», «abbassa il volume al 25%», «chiudi tutto
+    quello che riguarda il gaming», «mostrami quali programmi consumano più RAM», «apri le impostazioni Bluetooth»,
+    «esegui la macro Serata film», «apri VS Code in C:\Progetti\…»; il resto lo interpreta Aurora, che può solo
+    proporre azioni già esistenti (niente comandi di shell), poi controllate una per una;
+  - ogni passo mostra cosa farà, il rischio e l'eventuale problema (parametri sbagliati, modulo spento, AI non
+    autorizzata); l'esecuzione passa dal motore delle azioni con le solite conferme, e il risultato è quello reale,
+    passo per passo (con il sito web come riserva se un'app non c'è);
+  - cronologia dei comandi sul PC (cancellabile), suggerimenti mentre scrivi da app installate, macro, gruppi di app,
+    pagine delle impostazioni di Windows e comandi recenti;
+  - gruppi di app (gaming, browser, chat, office, modificabili), apertura di VS Code / Esplora file / Blocco note /
+    Terminale su una cartella o un file, oltre 40 pagine delle impostazioni di Windows in italiano;
+  - sul PC la barra comandi si apre con **Ctrl+Alt+Spazio**. Nell'app arriva dopo la scelta della navigazione.
 
 ## [3.0.3] - 2026-12-19
 ### Added

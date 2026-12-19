@@ -53,6 +53,7 @@ public static class BuiltinPlugins
         new WebPlugin(p.Shell, p.Apps, p.WebSearch, p.PageReader),
         new WindowsPlugin(p.Windows),
         new FilesPlugin(p.Shell),
+        new WindowsSettings.SettingsPagesPlugin(p.Shell),
         new AudioPlugin(p.Audio, p.Mixer),
         new SonarPlugin(p.Mixer, p.Sonar),
         new EqualizerPlugin(p.Equalizer, new EqualizerPresetStore(Path.Combine(dataDirectory, "equalizer-presets.json"))),

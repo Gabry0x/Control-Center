@@ -115,6 +115,18 @@ var llmClient = new PcControlCenter.Core.Jarvis.OpenAiCompatibleClient(jarvisSet
 builder.Services.AddSingleton(llmClient);
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.ILlmClient>(llmClient);
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.JarvisDiagnostics>();
+// Universal command center: typed or spoken commands → a plan of real actions, shown, then run by the Action Engine.
+var commandHistory = new PcControlCenter.Core.Commands.CommandHistory(Path.Combine(options.DataDirectory, "commands", "history.jsonl"));
+localData.Register(commandHistory);
+builder.Services.AddSingleton(sp =>
+{
+    var pm = sp.GetRequiredService<PluginManager>(); // every module's actions registered before plans are checked
+    var center = new PcControlCenter.Core.Commands.CommandCenter(sp.GetRequiredService<ActionEngine>(),
+        () => llmClient, commandHistory); // without a working AI only direct commands are understood
+    PcControlCenter.Plugins.Commands.CommandSuggestionSources.AddAll(center, platform.Apps,
+        () => pm.GetConfiguration(PcControlCenter.Plugins.Applications.ApplicationsPlugin.PluginId), macros);
+    return center;
+});
 builder.Services.AddSingleton(sp =>
 {
     sp.GetRequiredService<PluginManager>(); // make sure every module's actions are registered before the tools are listed
@@ -151,6 +163,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 builder.Services.AddHostedService<DiscoveryResponder>();
 #if WINDOWS_DESKTOP
 builder.Services.AddHostedService<PcControlCenter.Agent.Desktop.TrayIcon>();
+builder.Services.AddHostedService<PcControlCenter.Agent.Desktop.CommandBar>();
 #endif
 
 // Rate limiting per client address: general API and a much stricter budget for pairing attempts.
