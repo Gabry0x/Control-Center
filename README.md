@@ -4,7 +4,7 @@
 
 **Controlla, monitora e automatizza il tuo PC Windows dal telefono o dal tablet Android.**
 
-Dashboard olografica a widget · mixer SteelSeries Sonar · Spotify · casa smart · assistente Aurora con Gemini ·
+Dashboard a widget · mixer SteelSeries Sonar · Spotify · casa smart · assistente Aurora con Gemini ·
 aggiornamenti automatici · tutto in rete locale, senza cloud obbligatorio.
 
 ![Android 8+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)
@@ -13,7 +13,9 @@ aggiornamenti automatici · tutto in rete locale, senza cloud obbligatorio.
 ![.NET 8](https://img.shields.io/badge/.NET-8-512BD4?logo=dotnet&logoColor=white)
 ![Licenza MIT](https://img.shields.io/badge/licenza-MIT-informational)
 
-<img src="docs/images/home-hero.png" alt="Barra in alto con meteo, orologio e mappa olografica" width="100%">
+<img src="docs/images/home-hero.png" alt="Home su tablet: mappa in rilievo, orologio, widget di Aurora, CPU, GPU e RAM" width="100%">
+
+<sub>Immagini ricostruite dalle anteprime di Claude Design della UI, con dati di esempio.</sub>
 
 </div>
 
@@ -24,7 +26,7 @@ aggiornamenti automatici · tutto in rete locale, senza cloud obbligatorio.
 - [Cos'è](#cosè)
 - [Funzioni](#funzioni)
   - [Home modulare a widget](#home-modulare-a-widget)
-  - [Stile olografico e mappa del paese](#stile-olografico-e-mappa-del-paese)
+  - [Stile e mappa del paese](#stile-e-mappa-del-paese)
   - [Audio: Sonar, mixer ed equalizzatore](#audio-sonar-mixer-ed-equalizzatore)
   - [Spotify, app, sistema e hardware](#spotify-app-sistema-e-hardware)
   - [Casa smart e sincronizzazione account](#casa-smart-e-sincronizzazione-account)
@@ -61,53 +63,36 @@ via HTTPS con certificato pinnato.
 La Home dell'app è una griglia che costruisci tu: aggiungi, sposti, ridimensioni e rimuovi i widget, e il layout si
 adatta da solo alla larghezza dello schermo (4, 6, 8 o 12 colonne, con un layout salvato per ogni dimensione).
 
-<table>
-<tr>
-<td width="50%" valign="top"><img src="docs/images/dashboard-edit.png" alt="Modalità Personalizza della Home"></td>
-<td width="50%" valign="top"><img src="docs/images/widget-library.png" alt="Libreria dei widget"></td>
-</tr>
-<tr>
-<td align="center"><sub>Modalità <i>Personalizza</i>: maniglia per trascinare, impostazioni, rimozione e
-bordi per ridimensionare (contenuti segnaposto dei test)</sub></td>
-<td align="center"><sub>Libreria dei widget: scegli la dimensione e tocca <i>Aggiungi</i></sub></td>
-</tr>
-</table>
+<img src="docs/images/home-widgets.png" alt="Tutti i widget della Home su tablet, griglia da 12 colonne" width="100%">
+
+<sub>Tutti i widget della Home su tablet (griglia da 12 colonne). In <i>Personalizza</i> ogni widget ha la maniglia per
+trascinarlo, le impostazioni, la rimozione e i bordi per ridimensionarlo; <i>Aggiungi widget</i> apre la libreria.</sub>
 
 Widget disponibili:
 
 | Categoria | Widget |
 |---|---|
-| Sistema | CPU, GPU, RAM, Disco, Archiviazione, Temperatura CPU/GPU, Rete (download/upload), Info sistema, Processi più pesanti, Applicazioni attive |
+| Sistema | CPU, GPU, RAM, Disco, Archiviazione, Temperatura CPU/GPU, Temperature PC e Ventole (LibreHardwareMonitor), Rete (download/upload), Info sistema, Processi più pesanti, Applicazioni attive |
 | Controllo | Controlli rapidi (blocca, sospendi, riavvia, spegni), Scorciatoie (app, audio, sistema, macro) |
 | Audio e musica | Spotify, SteelSeries Sonar, Equalizzatore (APO) |
 | Casa | Casa smart (luci e prese), Telecomando (tasti Broadlink IR/RF) |
-| Olografici | Mappa olografica, Orologio |
+| Luogo e ora | Mappa in rilievo 3D, Orologio |
 | Assistente | Aurora (Gemini, voce sul telefono) |
 
 I widget non scorrono al loro interno: se il contenuto non entra, il widget viene impaginato più largo e
 rimpicciolito (fino al 55%) mantenendo le proporzioni. Alcuni widget hanno opzioni, come il grafico *sparkline*
 per CPU, GPU e RAM.
 
-### Stile olografico e mappa del paese
+### Stile e mappa del paese
 
-Tema scuro “HUD” con bordi al neon, font Chakra Petch, barra in alto con orologio e **meteo** (Open-Meteo, gratis e
-senza account) ed effetti animati disattivabili.
+Tema scuro con la stessa luce di Aurora su ogni scheda (bordo colorato, velo di luce lento, icona e titolo in Chakra
+Petch), indicatori ad arco per CPU, GPU e RAM, barra a gradiente per le temperature, barra in alto con orologio e
+**meteo** (Open-Meteo, gratis e senza account) ed effetti animati disattivabili.
 
-<img src="docs/images/topbar-clock.png" alt="Barra in alto con meteo e widget orologio" width="100%">
+<p align="center"><img src="docs/images/map-3d.png" alt="Widget mappa: il paese in rilievo 3D con lo spillo sulla posizione" width="70%"></p>
 
-<table>
-<tr>
-<td width="60%"><img src="docs/images/holo-map.png" alt="Mappa olografica grande"></td>
-<td width="40%"><img src="docs/images/country-picker.png" alt="Scelta del paese"></td>
-</tr>
-<tr>
-<td align="center"><sub>Mappa olografica: paese, regione e città</sub></td>
-<td align="center"><sub>Scelta manuale del paese</sub></td>
-</tr>
-</table>
-
-La **mappa olografica** mostra il contorno del paese in cui ti trovi (dati Natural Earth inclusi nell'app, funziona
-offline) con un mirino sulla tua posizione:
+La **mappa in rilievo 3D** mostra il paese in cui ti trovi come un blocco inclinato, con la sua sagoma vera (dati
+Natural Earth inclusi nell'app, funziona offline) e uno spillo sulla tua posizione:
 
 - posizione approssimata dal telefono (rete, *fused* o GPS a bassa precisione), salvata per 30 minuti;
 - senza permesso o senza segnale stima il paese da rete mobile, SIM o fuso orario (*Paese stimato*);
@@ -158,6 +143,21 @@ Si gestisce da **Impostazioni → Casa smart**; nella Home ci sono i widget *Cas
 Aurora è l'assistente che esegue le azioni sul PC e ti risponde a voce. Chiedile di aprire app, cercare sul web,
 gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
 
+<img src="docs/images/aurora-states.png" alt="Schermata di Aurora sul telefono: in attesa, ti ascolto, sto elaborando, sto parlando" width="100%">
+
+<sub>La sua aura gira e reagisce alla voce, con un colore per ogni stato: in attesa, ti ascolto, sto elaborando, sto parlando.</sub>
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/images/aurora-tablet.png" alt="Aurora su tablet: aura a sinistra, risposta a destra"></td>
+<td width="50%" valign="top"><img src="docs/images/aurora-widget.png" alt="Widget di Aurora nella Home, su telefono e tablet"></td>
+</tr>
+<tr>
+<td align="center"><sub>Su tablet e finestre larghe l'aura sta a sinistra e la conversazione a destra</sub></td>
+<td align="center"><sub>Il widget di Aurora nella Home: il microfono parla subito, i suggerimenti mandano la richiesta</sub></td>
+</tr>
+</table>
+
 - **"Aurora, svegliati"**: il telefono aspetta la frase e poi ascolta la richiesta, anche con l'app in background
   (notifica fissa "Aurora ti ascolta", con il tasto Disattiva). Puoi dire tutto insieme: "Aurora svegliati, accendi
   la luce". Quando Aurora ti fa una domanda, ascolta da sola la risposta. L'attesa usa **solo il riconoscimento vocale sul telefono**:
@@ -191,6 +191,12 @@ gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
 
 Una scheda dell'app con sei moduli, che si usano anche parlando con Aurora
 ([guida passo passo all'installazione](documentation/AURORA-OS.md)):
+
+<img src="docs/images/aurora-os-1.png" alt="Aurora OS: i sei moduli, Ambienti, ricerca file e analisi di un documento" width="100%">
+<img src="docs/images/aurora-os-2.png" alt="Aurora OS: memoria, progetti, foto per significato e attivazione di un ambiente" width="100%">
+
+<sub>In ordine: la scheda Aurora OS, Ambienti, File, Documenti, Memoria, Progetti, foto per significato e il risultato
+vero di un ambiente, passo per passo. Dati di esempio.</sub>
 
 - **Comandi**: «apri Discord e Spotify», «chiudi tutto quello che riguarda il gaming»: il comando diventa un piano di
   azioni vere, mostrato prima di partire. Sul PC anche con **Ctrl+Alt+Spazio**.
@@ -262,6 +268,10 @@ dispositivi Tuya).
 | [Ollama](https://ollama.com/download) con `gemma3:4b` e `embeddinggemma-2:270m` | Aurora OS: documenti letti sul PC e ricerca per significato ([guida passo passo](documentation/AURORA-OS.md)) |
 
 ## Configurazione
+
+<img src="docs/images/settings.png" alt="Impostazioni su tablet: elenco a sinistra, Account e collegamenti a destra" width="100%">
+
+<sub>Le Impostazioni su tablet: una pagina sola con la ricerca, a destra <i>Account e collegamenti</i>.</sub>
 
 | Dove | Cosa |
 |---|---|
@@ -356,9 +366,10 @@ cd android
 ./gradlew -p ui-tests test           # test UI della dashboard (Compose Desktop) + screenshot in ui-tests/build/shots
 ```
 
-Su Windows usa `gradlew.bat`. Le schermate dell'app in questo README vengono dai test UI: **Actions → README screenshots → Run
-workflow** le rigenera e le salva in `docs/screenshots/` senza usare lo spazio degli artifact (le versioni ritagliate
-usate qui sono in `docs/images/`).
+Su Windows usa `gradlew.bat`. Le immagini di questo README (`docs/images/`) vengono dalle anteprime della UI fatte con
+Claude Design, con dati di esempio. Le schermate dei test UI restano utili per controllare le regressioni:
+**Actions → README screenshots → Run workflow** le rigenera e le salva in `docs/screenshots/` senza usare lo spazio
+degli artifact.
 
 ### Prima pubblicazione su GitHub
 
