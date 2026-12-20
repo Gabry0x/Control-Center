@@ -36,6 +36,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import java.io.File
 
 /** How the phone reaches the active PC: home network, or Tailscale when away ("access from outside home"). */
@@ -125,6 +127,21 @@ class AppContainer(context: Context) {
     val localHandlers = LocalHandlers(workspace, { engine })
     /** Settings copy on the PC for a new phone or tablet, and its import on a fresh install. */
     val profiles = com.pcc.app.data.ProfileSync(context.applicationContext, settings, workspace, secrets, { jarvis.voice }, log = { diagnostics.info("profile", it) })
+    /** The PC keeps a copy of the macros so Aurora and the command center can run them there. */
+    private val macroSync = com.pcc.core.macros.MacroSync { diagnostics.info("macros", it) }
+    /** Aurora OS command center: the PC plans, checks and runs each command; the app shows plan, confirmation and result. */
+    val commands = com.pcc.core.commands.CommandCenterController { agent()?.commands }
+    /** The PC's ambienti (Aurora OS tab → Ambienti). */
+    val ambienti = com.pcc.core.commands.AmbientiController { agent()?.ambienti }
+    /** File search on the PC (Aurora OS tab → File). */
+    val files = com.pcc.core.commands.FileSearchController { agent()?.files }
+    /** Documents read and worked on by the PC's local model (Aurora OS tab → Documenti). */
+    val documents = com.pcc.core.commands.DocumentsController({ agent()?.documents }, { agent()?.files }, { agent()?.projects })
+    /** Aurora's memory notes on the PC (Aurora OS tab → Memoria). */
+    val memory = com.pcc.core.commands.MemoryController { agent()?.memory }
+    /** Projects and tasks on the PC (Aurora OS tab → Progetti). */
+    val projects = com.pcc.core.commands.ProjectsController({ agent()?.projects })
+
     private val _profileImported = MutableStateFlow<String?>(null)
     /** Name of the device whose settings were just copied here (shown once by the root composable), else null. */
     val profileImported: StateFlow<String?> = _profileImported.asStateFlow()
@@ -162,10 +179,28 @@ class AppContainer(context: Context) {
                     client?.let { updater.refresh(it) }
                     learnRemoteAccess()
                     syncProfile()
+                    settings.current.activePc?.agentId?.let(macroSync::onConnected)
+                    syncMacros()
                 }
             }
         }
         watchProfileChanges()
+        watchMacroChanges()
+    }
+
+    private fun syncMacros() = scope.launch {
+        val agent = client ?: return@launch
+        val pcId = settings.current.activePc?.agentId ?: return@launch
+        macroSync.sync(pcId, workspace.current.macros) { agent.uploadMacros(it) }
+    }
+
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun watchMacroChanges() {
+        scope.launch {
+            workspace.state.map { it.macros }.distinctUntilChanged().debounce(2_000).collect {
+                if (events.state.value == ConnectionState.CONNECTED) syncMacros()
+            }
+        }
     }
 
     /** A changed Home, button, theme or voice is copied to the PC a few seconds later (only when it really changed). */

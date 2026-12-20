@@ -15,6 +15,8 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
     protected override ParameterSpec[] Configuration => new[]
     {
         new ParameterSpec { Name = "customApps", Kind = ParameterKind.Object, Default = new JsonObject(), Description = "Alias → executable path or URI, e.g. {\"matlab\": \"C:\\\\Program Files\\\\MATLAB\\\\R2024a\\\\bin\\\\matlab.exe\"}" },
+        new ParameterSpec { Name = "appGroups", Kind = ParameterKind.Object, Default = new JsonObject(),
+            Description = "Group → apps, e.g. {\"gaming\": [\"steam\", \"discord\"]}. Replaces the built-in group of the same name." },
     };
 
     protected override IEnumerable<IActionHandler> Build()
@@ -25,8 +27,37 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
             Description = "Opens an application by name (e.g. WhatsApp, Discord, Chrome, Spotify, Steam, KiCad, blocco note). If it is already open " +
                           "its window is brought to the front instead. Finds Start-menu, desktop, Microsoft Store and registry apps, and checks that the window appeared.",
             RequiredPermissions = new[] { P.AppLaunch }, AiToolName = "launch_application",
-            Parameters = new[] { Builtin.Str("application", "Application name or alias", maxLength: 120) },
-        }, async (ctx, ct) => (await Launcher.OpenAsync(ctx.RequireString("application"), ctx.PluginConfiguration, ct)).ToResult());
+            Parameters = new[]
+            {
+                Builtin.Str("application", "Application name or alias", maxLength: 120),
+                new ParameterSpec { Name = "path", Kind = ParameterKind.Path, MaxLength = 400,
+                    Description = "Optional folder or file to open in the app (only VS Code, File Explorer, Notepad, Windows Terminal)" },
+            },
+        }, async (ctx, ct) =>
+        {
+            var app = ctx.RequireString("application");
+            if (ctx.GetString("path") is not { Length: > 0 } path) return (await Launcher.OpenAsync(app, ctx.PluginConfiguration, ct)).ToResult();
+            return (await Launcher.OpenWithPathAsync(app, Files.FilesPlugin.Resolve(path), ctx.PluginConfiguration, ct)).ToResult();
+        });
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "application.groups", Title = "Application groups", Category = "applications", ReadOnly = true,
+            Description = "Lists the application groups (e.g. gaming) and which of their apps are running now.",
+            RequiredPermissions = new[] { P.ProcessRead }, AiToolName = "list_application_groups",
+        }, ctx =>
+        {
+            var running = RunningNames();
+            var groups = Groups(ctx.PluginConfiguration);
+            return ActionResult.Ok($"{groups.Count} group(s)", new JsonArray(groups.Select(g => (JsonNode)new JsonObject
+            {
+                ["group"] = g.Key,
+                ["apps"] = new JsonArray(g.Value.Select(a => (JsonNode)a).ToArray()),
+                ["running"] = new JsonArray(RunningMembers(g.Value, ctx.PluginConfiguration, running).Select(a => (JsonNode)a).ToArray()),
+            }).ToArray()));
+        });
+
+        yield return new CloseGroupHandler(this);
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
         {
@@ -187,6 +218,86 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
             return null;
         }
         finally { foreach (var p in procs) p.Dispose(); }
+    }
+
+    /// <summary>Built-in groups; the user's "appGroups" setting replaces a group of the same name or adds new ones.</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> DefaultGroups = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["gaming"] = new[] { "steam", "EpicGamesLauncher", "RiotClientServices", "valorant", "Battle.net", "EADesktop", "upc", "GalaxyClient", "XboxPcApp" },
+        ["browser"] = new[] { "chrome", "edge", "firefox", "opera", "brave" },
+        ["chat"] = new[] { "discord", "whatsapp", "telegram" },
+        ["office"] = new[] { "word", "excel", "powerpoint" },
+    };
+
+    public static IReadOnlyDictionary<string, IReadOnlyList<string>> Groups(JsonObject config)
+    {
+        var result = DefaultGroups.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<string>)kv.Value, StringComparer.Ordinal);
+        if (config["appGroups"] is JsonObject custom)
+            foreach (var (name, node) in custom)
+                if (node is JsonArray arr)
+                    result[AppCatalog.Normalize(name)] = arr.Select(n => n?.ToString() ?? "").Where(a => a.Length > 0).ToList();
+        return result;
+    }
+
+    /// <summary>The group the user means: exact name, or the only group whose name the words contain ("giochi" → gaming).</summary>
+    public static string? FindGroup(string query, JsonObject config)
+    {
+        var q = AppCatalog.Normalize(query);
+        var groups = Groups(config);
+        if (groups.ContainsKey(q)) return q;
+        if (GroupSynonyms.TryGetValue(q, out var syn) && groups.ContainsKey(syn)) return syn;
+        var partial = groups.Keys.Where(k => q.Contains(k, StringComparison.Ordinal)).ToList();
+        return partial.Count == 1 ? partial[0] : null;
+    }
+
+    private static readonly Dictionary<string, string> GroupSynonyms = new(StringComparer.Ordinal)
+    {
+        ["giochi"] = "gaming", ["gioco"] = "gaming", ["videogiochi"] = "gaming", ["game"] = "gaming", ["games"] = "gaming", ["launcher"] = "gaming",
+        ["browsers"] = "browser", ["navigazione"] = "browser", ["messaggi"] = "chat", ["messaggistica"] = "chat", ["ufficio"] = "office",
+    };
+
+    private static HashSet<string> RunningNames(IApplicationService apps) =>
+        apps.GetProcesses().Select(p => AppCatalog.Normalize(p.Name)).ToHashSet(StringComparer.Ordinal);
+
+    private HashSet<string> RunningNames() => RunningNames(apps);
+    private int CloseProcess(string processName) => apps.Close(processName, force: false);
+
+    /// <summary>Process names of the group's apps that are running now (protected processes never included).</summary>
+    private List<string> RunningMembers(IEnumerable<string> members, JsonObject config, HashSet<string> running) =>
+        members.Select(m => _catalog.Resolve(m, config)?.ProcessName ?? m)
+            .Where(p => !IsProtected(p) && running.Contains(AppCatalog.Normalize(p)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>"Chiudi tutto quello che riguarda il gaming": closes the running apps of a group, after confirmation listing them.</summary>
+    private sealed class CloseGroupHandler(ApplicationsPlugin plugin) : IActionHandler
+    {
+        public ActionTypeDescriptor Descriptor { get; } = new()
+        {
+            Type = "application.close_group", Title = "Close a group of applications", Category = "applications", Risk = RiskLevel.Sensitive,
+            Description = "Closes every running app of a group (gaming, browser, chat, office or one the user defined). Unsaved work may be lost.",
+            RequiredPermissions = new[] { P.AppClose, P.ProcessRead }, AiToolName = "close_application_group",
+            Parameters = new[] { Builtin.Str("group", "Group name, e.g. gaming", maxLength: 60) },
+        };
+
+        public string? DescribeConfirmation(ActionDefinition action)
+        {
+            var group = action.Parameters["group"]?.ToString() ?? "";
+            return $"Chiudere le app del gruppo \"{group}\" aperte ora? Il lavoro non salvato può andare perso.";
+        }
+
+        public Task<ActionResult> ExecuteAsync(ActionExecutionContext ctx, CancellationToken ct)
+        {
+            var query = ctx.RequireString("group");
+            var name = FindGroup(query, ctx.PluginConfiguration);
+            var groups = Groups(ctx.PluginConfiguration);
+            if (name is null) return Task.FromResult(ActionResult.Fail($"No application group named '{query}'. Groups: {string.Join(", ", groups.Keys)}"));
+            var running = plugin.RunningMembers(groups[name], ctx.PluginConfiguration, plugin.RunningNames());
+            if (running.Count == 0) return Task.FromResult(ActionResult.Ok($"No app of the '{name}' group is open", new JsonArray()));
+            var closed = new JsonArray();
+            foreach (var p in running)
+                if (plugin.CloseProcess(p) > 0) closed.Add(p);
+            return Task.FromResult(ActionResult.Ok($"Closed {closed.Count} app(s) of the '{name}' group: {string.Join(", ", closed.Select(c => c!.ToString()))}", closed));
+        }
     }
 
     private static readonly HashSet<string> Protected = new(StringComparer.OrdinalIgnoreCase)

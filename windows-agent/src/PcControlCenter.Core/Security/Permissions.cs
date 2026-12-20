@@ -26,6 +26,16 @@ public static class Permissions
     public const string GoogleMailWrite = "google.mail.write";
     public const string GoogleCalendarRead = "google.calendar.read";
     public const string GoogleCalendarWrite = "google.calendar.write";
+    public const string WorkspaceManage = "workspace.manage";
+    public const string FilesIndex = "files.index";
+    public const string FilesRead = "files.read";
+    public const string FilesWrite = "files.write";
+    public const string KnowledgeRead = "knowledge.read";
+    public const string KnowledgeWrite = "knowledge.write";
+    public const string DocumentsCreate = "documents.create";
+    public const string AiCloudDocuments = "ai.cloud_documents";
+    public const string ProjectsRead = "projects.read";
+    public const string ProjectsWrite = "projects.write";
 
     public static readonly IReadOnlyDictionary<string, string> Descriptions = new Dictionary<string, string>
     {
@@ -52,5 +62,15 @@ public static class Permissions
         [GoogleMailWrite] = "Write drafts, reply, forward, archive, label and delete emails — sending and deleting need your confirmation",
         [GoogleCalendarRead] = "Read your Google Calendar events and free time",
         [GoogleCalendarWrite] = "Create, move and change events — deleting, invitations and changes others see need your confirmation",
+        [WorkspaceManage] = "Save, change and activate work environments (apps, windows, monitors, folders, audio)",
+        [FilesIndex] = "Index the folders you authorise for search (never the whole disk)",
+        [FilesRead] = "Read the text of files in the folders you authorise",
+        [FilesWrite] = "Rename, move, copy files and send them to the Recycle Bin in the folders you authorise — always with confirmation",
+        [KnowledgeRead] = "Read Aurora's knowledge base (your notes, decisions and projects in the memory folder)",
+        [KnowledgeWrite] = "Add and change knowledge base pages — Aurora always shows a summary first",
+        [DocumentsCreate] = "Create new documents (Word, Excel, PowerPoint, PDF, CSV, Markdown) in the output folder",
+        [AiCloudDocuments] = "Send the text of a document to an online AI service — asked every time, with the service named",
+        [ProjectsRead] = "Read your projects and tasks",
+        [ProjectsWrite] = "Create and change projects and tasks — changes proposed by Aurora need your approval",
     };
 }

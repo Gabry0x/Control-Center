@@ -53,6 +53,139 @@ After the user confirms, the client re-sends the **same** action with that token
 
 `secrets` holds only the app's own AI keys (`ai_key_*`): never pairing tokens, never Spotify phone tokens.
 
+## Macros on the PC and local data (Aurora OS, phase 2)
+
+| Method | Path | Notes |
+|---|---|---|
+| PUT | `/macros` | body `{macros: [{id, name, icon?, steps: [ActionDefinition]}]}` (`shared/Contracts/pc-macros.schema.json`). Replaces the PC's copy; sent by the app at each connection and when its macros change (last device wins). 400 with the problems when invalid (duplicate ids, > 200 macros, > 50 steps). Older agents answer 404: the app stops asking until the next connection. |
+| GET | `/macros` | `{updatedAt, fromDevice, macros: [{id, name, icon, steps: <count>}]}` (steps are not returned). |
+| GET | `/storage` | data kept on this PC by the modules: `[{id, title, effect, sizeBytes}]`. |
+| DELETE | `/storage/{id}` | deletes one module's data (e.g. `macros`); 404 for an unknown id. |
+
+Actions: `macro.run` (`{macro}`: name or id; runs the steps as `action.sequence` with the highest risk of its steps,
+refused before starting if a step exists only in the app) and `macro.list` (read-only). In the app the local
+`macro.run` keeps precedence; the agent's one serves Aurora and the command center.
+
+## Command center (Aurora OS, phase 3)
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/commands/plan` | body `{text}` (max 500 chars). Returns the plan, **nothing runs**: `{id, text, origin: local\|ai, steps: [{action, title, category, risk, readOnly, problem?, fallbacks}], risk, needsConfirmation, note?, createdAt}`. Local rules first (works without AI); otherwise Aurora's model proposes tool calls, which are only collected. Every step is checked by the engine (type, parameters, AI policy, module permissions, risk). A plan lives 10 minutes. |
+| POST | `/commands/run` | body `{planId, confirmationToken?}`. Runs the plan (one action, or one `action.sequence` with `stopOnError: false`; several read-only steps run one by one). `{planId, status: succeeded\|partial\|failed\|confirmationRequired\|denied\|invalid, message, steps: [{title, type, status, message, data?, usedFallback}], confirmationToken?, risk, durationMs}`. On `confirmationRequired` send the same planId with the token after the user's yes. Audit entries carry the plan id as correlation id. |
+| GET | `/commands/history?limit=` | last commands with their real outcome (no step data). Deletable via `DELETE /storage/command-history`. |
+| GET | `/commands/suggest?q=&max=` | `[{category: app\|macro\|gruppi\|impostazioni\|recenti, title, command, detail?}]`: each `command` is understood by `/commands/plan`. |
+
+New actions: `application.launch` takes an optional `path` (folder or file, only VS Code, File Explorer, Notepad,
+Windows Terminal; executables refused), `application.groups` (read-only) and `application.close_group` (sensitive;
+closes the running apps of a group, built-in `gaming`, `browser`, `chat`, `office`, editable in the module setting
+`appGroups`), `windows.find_settings` (read-only) and `windows.open_settings` (module `com.pcc.settings`, opens a
+`ms-settings:` page from a fixed list).
+
+On the PC, **Ctrl+Alt+Space** opens the same command center as a small bar (desktop agent only).
+
+## Ambienti / workspaces (Aurora OS, phase 4, module `com.pcc.workspaces`)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/workspaces` | `[{id, name, icon?, apps: [{application, path?, window?: {monitor: {deviceName, width, height, x, y, primary}, x, y, width, height, state: normal\|maximized\|minimized}}], closeGroups: [..], actions: [ActionDefinition], updatedAt}]`. Window `x/y/width/height` are fractions (0-1) of the monitor's work area. Window titles are never stored. |
+| PUT | `/workspaces` | body: one ambiente; creates it (empty `id`: made from the name) or replaces the one with the same id. 400 with the problems (no name, no apps or actions, > 20 apps, duplicate name, position outside the monitor). |
+| DELETE | `/workspaces/{id}` | deletes one; the whole store is also deletable via `DELETE /storage/workspaces`. |
+| GET | `/displays` | `[{number, deviceName, primary, bounds, workArea, scale}]` in physical pixels, primary first. |
+
+Actions: `workspace.activate` (`{workspace}`; closes `closeGroups`, opens each app through `application.launch`, waits up
+to 15 s for the windows and places them on the saved monitor, falling back to a monitor of the same size/position, then
+the primary; then runs `actions` as a sequence; risk and confirmation are those of all its steps), `workspace.list`,
+`workspace.capture` (`{name}`: saves the open apps and their window spots), `workspace.delete` (sensitive),
+`display.monitors`, `window.place` (`{application, position: sinistra|destra|sopra|sotto|in alto a sinistra|…|schermo intero, monitor?}`).
+Command center phrases: «attiva l'ambiente Lavoro», «salva le finestre come ambiente Studio», «metti VS Code a sinistra sul monitor 2».
+
+## File search (Aurora OS, phase 5, module `com.pcc.filesearch`)
+
+Only folders the user authorises are read (never a drive root, the whole user folder, system/program folders or
+credential folders). The index (SQLite FTS5) is local, in the agent's data folder, and deletable
+(`DELETE /storage/file-index`). Hidden/system items, links, `.`-folders, `node_modules`, `bin`, `obj` and similar are skipped.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/files/folders` | `{folders: [{id, name, path, addedAt, state: waiting\|indexing\|ready\|missing\|error, files, processed, lastIndexed?, problem?}], options: {readContents, autoUpdate, allowChanges}, indexBytes}` |
+| POST | `/files/folders` | `{path, name?}` authorises a folder (400 with the reason when refused). |
+| DELETE | `/files/folders/{id}` | stops searching it and drops its part of the index; files are not touched. |
+| PUT | `/files/options` | `{readContents, autoUpdate, allowChanges, searchByMeaning}`. `searchByMeaning` (default on) adds search by meaning with the local embedding model; turning it off deletes the vectors. `allowChanges` (rename/move/copy/recycle) starts off and is never changed by an action. Turning `readContents` on or off rebuilds the index. |
+| POST | `/files/reindex` | rescans every folder (only changed files are read again). |
+| GET | `/files/search?q=&kind=&days=&max=` | `[{id, name, place: "Documenti › Casa", extension, size, modified, foundIn: name\|text\|name+text\|meaning, snippet?}]`. Words (FTS5) and meaning (EmbeddingGemma 2 in the local Ollama, when downloaded) are merged by rank; without the model it is words only. The snippet (matching words in «») is for the paired app only. |
+| GET | `/files/meaning` | `{enabled, modelReady, model, withVector, files, ollama, pullPercent?, pullError?}`: search by meaning, how many files already have a vector (max 50,000, files with text first). |
+| POST | `/files/meaning/pull` | downloads the embedding model (`embeddinggemma-2:270m`, EmbeddingGemma 2 text-only) into the local Ollama in the background; progress in GET. |
+| GET | `/files/browse?path=` | folder picker: no `path` → usual folders and drives; else `{path, parent, refusal?, dirs: [{name, path}]}`. |
+
+Actions (category `files`; they take the `id` from a search, so no disk path reaches the AI or the audit log; the AI gets
+names and places, never document text): `files.search` (`{query, kind?: documenti|pdf|fogli|presentazioni|immagini|video|audio|codice|archivi, days?, max?}`),
+`files.open_found`, `files.show_found`, `files.rename` (`{id, name}`), `files.move` / `files.copy` (`{id, to: "Documenti/Casa/2026"}`),
+`files.recycle` (Windows Recycle Bin), `files.undo` (last rename/move/copy, kept in memory only) — all changes are **critical**
+(always confirmed) and refused while `allowChanges` is off — `files.search_folders`, `files.authorize_folder`
+(`{folder}`: Documenti, Desktop, Download, Immagini, Musica, Video or a folder inside the user folder; critical),
+`files.forget_folder` (sensitive).
+
+## Documents (Aurora OS, phase 6, module `com.pcc.documents`)
+
+Analysis runs on a small local model through Ollama on this PC (default `gemma3:4b`, about 3.3 GB, fits 6 GB of VRAM;
+`keep_alive` 2 minutes so it is unloaded after use; 8k context, long documents in pieces). Only loopback Ollama
+addresses are accepted.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/documents/model` | `{state: ready\|modelMissing\|notInstalled, model, installed: [..], pulling?, pullPercent?, pullError?, ollamaUrl, suggested: [{name, label, size, note}]}` |
+| PUT | `/documents/model` | `{ollamaUrl?, localModel?}` (400 for a non-local address or a bad name) |
+| POST | `/documents/model/pull?model=` | downloads the chosen model through Ollama in the background (progress in GET); `model=embedding` downloads the embedding model instead. GET also reports `embeddingModel` and `embeddingReady`. |
+| POST | `/documents/model/install` | opens Ollama's download page on the PC. |
+
+Actions (category `documents`, take a file `id` from `files.search`): `documents.summarize`, `documents.extract`
+(`private: {fields: [{label, value}], dates: [{what, date: yyyy-MM-dd}]}`), `documents.ask` (`{id, question}`),
+`documents.draft` (`{request, source_id?}` → `private: {title, text}`), `documents.save_draft` (`{to, format?: word|pdf|markdown, title?}`, sensitive),
+`documents.create` (`{title, text, to, format?}`, sensitive, never overwrites), `documents.local_model`.
+With `cloud: true` the text goes to Aurora's online model: the call is **critical** (confirmed every time, with the
+document and the service named). Results carry `userOnly` (text) and `private` (data): the app shows them; Aurora writes
+`userOnly` to the user word for word and removes both from what her online model receives. Parameters marked private
+(`text`, `question`, `request`) are logged only as their length (audit and diagnostics).
+
+## Memoria (Aurora OS, phase 7)
+
+Aurora's notes in the memory folder (often synchronised by Google Drive). Ids are paths inside that folder
+(`routine/palestra.md`), never full paths; these calls are not actions, so note text never reaches the audit log.
+Links between notes are written `[[Titolo]]` in the text.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/memory/notes?q=&area=&filter=review` | `{notes:[{id,title,area,status,expires,learned,source,updated,excerpt}], status:{online,count,pending,conflicts,toReview,synced,areas}}`; `filter=review` = learned by Aurora or to verify. With the embedding model, `q` also finds notes by meaning (vectors kept only in the agent's data folder). |
+| GET | `/memory/note?id=` | full note + `links`, `backlinks` (`{id,title}`), `missingLinks` (titles without a note) |
+| PUT | `/memory/note` | `{id?, title, text, area?, status?, expires?}`: create or edit (a new title renames; an edited note becomes the user's own, keeps its source); 400 if another note has that title |
+| DELETE | `/memory/note?id=` | deletes the note file |
+| POST | `/memory/note/confirm?id=` | "Giusto": learned / to-verify note becomes a lasting note of the user |
+| POST | `/memory/sync` | re-reads the folder, writes queued changes |
+
+Action `documents.remember` (`save_document_to_memory`, sensitive, permission `knowledge.write`): saves the last
+summary or key data of a document as a note (`fonte: documento «…» (…)`); never replaces an existing note.
+
+## Progetti (Aurora OS, phase 8, module `com.pcc.projects`)
+
+Projects and tasks in the memory folder (`progetti/progetti.json`, daily backups in `progetti/backup`). These REST calls
+are the user's own changes and are not actions (names and titles never reach the audit log).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/projects` | `{projects:[{id,name,description,status,deadline,color,notes,tasks:[{id,title,done,due,priority,note,source,byAurora,created,doneAt}],created,updated}], agenda:[{projectId,project,color,taskId,title,due,daysLeft,priority}]}` (agenda: open tasks of active projects late or due within 7 days) |
+| POST | `/projects` | `{name, description?, deadline?, color?, notes?}` |
+| PUT | `/projects/{id}` | `{name?, description?, status? (attivo, in pausa, concluso), deadline? ("" clears), color?, notes?}` |
+| DELETE | `/projects/{id}` | |
+| POST | `/projects/{id}/tasks` | `{tasks:[{title, due?, priority? (alta, media, bassa), note?, source?}]}` (up to 50) → project |
+| PUT | `/projects/{id}/tasks/{taskId}` | `{title?, due? ("" clears), priority?, note?, done?}` → project |
+| DELETE | `/projects/{id}/tasks/{taskId}` | → project |
+
+Actions for Aurora: `projects.list`, `projects.show`, `projects.agenda` (read); `projects.create`, `projects.add_task`,
+`projects.complete_task`, `projects.change_task`, `projects.set_status` (sensitive: Aurora asks first, showing old and
+new values); `projects.remove_task` (critical). From a document: `documents.propose_tasks` (private proposal, nothing
+added) and `documents.add_proposed_tasks` (sensitive). Confirmation texts are shown to the user but no longer written
+to the audit log (it records "confirmation asked").
+
 ## Smart home (`com.pcc.smarthome`)
 
 Device and account management (control goes through the `smarthome.*` actions). Secrets are write-only: no

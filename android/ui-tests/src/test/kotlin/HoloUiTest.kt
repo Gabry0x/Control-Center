@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
@@ -129,7 +129,7 @@ class HoloUiTest {
 
     @Test fun `top bar and clock`() = runDesktopComposeUiTest(width = 1280, height = 420) {
         val tabs = listOf(HudTab("home", "Home", Icons.Rounded.Home), HudTab("workspace", "Sezioni", Icons.Rounded.Dashboard),
-            HudTab("plugins", "Plugin", Icons.Rounded.Extension), HudTab("settings", "Impostazioni", Icons.Rounded.Settings))
+            HudTab("auroraos", "Aurora OS", Icons.Rounded.AutoAwesome), HudTab("settings", "Impostazioni", Icons.Rounded.Settings))
         val selected = mutableStateOf("home")
         setContent { Holo { Column {
             HudTopBar(tabs, selected.value, { selected.value = it }, "DESKTOP-PC01", "online", Tokens.ok,

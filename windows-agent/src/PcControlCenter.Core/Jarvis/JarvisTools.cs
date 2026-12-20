@@ -47,6 +47,21 @@ public static class ToolSelector
         (Rx(@"volume|audio|muto"), new[] { "audio" }, Array.Empty<string>()),
         (Rx(@"finestr|schermo|minimizz|massimizz|primo piano"), new[] { "windows" }, Array.Empty<string>()),
         (Rx(@"dashboard|macro|pulsant|widget"), new[] { "dashboard", "macro" }, Array.Empty<string>()),
+        // Aurora OS modules: everything the command center does is also said to Aurora in plain words.
+        (Rx(@"ambient|workspace|postazion|monitor|disposizion|layout|sinistra|destra|meta (?:dello |del )?schermo|schermo intero|sposta .*finestr|metti .*(?:sopra|sotto)"), new[] { "workspaces" }, Array.Empty<string>()),
+        (Rx(@"impostazion|settings|bluetooth|wi ?fi|wireless|display|risoluzion|notific|aggiornament|windows update|privacy|stampant|mouse|tastier|sfondo|tema scuro|tema chiaro|risparmio energ|batteria|accessibilit|lingua|data e ora|account"), Array.Empty<string>(),
+            new[] { "find_windows_settings", "open_windows_settings" }),
+        (Rx(@"chiudi tutt|grupp|gaming|giochi|videogiochi|launcher"), Array.Empty<string>(), new[] { "close_application_group", "list_application_groups" }),
+        // File search: "cercami la bolletta della luce", "dove ho messo il contratto", "spostalo in Documenti/Casa".
+        (Rx(@"cerca|trova|ritrov|dove (?:ho messo|sta|e finit)|rinomin|cestin|sposta\w* .*(?:in |nella |nel )|copia\w* .*(?:in |nella |nel )|annulla l ultima|bollett|fattur|contratt|ricevut|preventiv|pdf|foto|immagin|scansion|cartelle autorizzat|autorizz\w* .*cartell"),
+            new[] { "files" }, Array.Empty<string>()),
+        // Projects: "aggiungi alla tesi rileggere il capitolo 3", "cosa devo fare questa settimana", "segna come fatta…".
+        (Rx(@"progett|attivit|\btask\b|cose da fare|da fare (?:oggi|domani|questa settimana)|cosa devo fare|devo ancora|segna\w* (?:come )?fatt|fatt[ao] (?:la|il|l')|in ritardo|priorit|tesi\b|scadenz"),
+            new[] { "projects" }, Array.Empty<string>()),
+        (Rx(@"(?:attivit|cose da fare|task).{0,40}(?:document|contratt|bando|pdf|lettera)|(?:document|contratt|bando|pdf).{0,40}(?:attivit|cose da fare|task)"), new[] { "documents", "projects" }, Array.Empty<string>()),
+        // Documents: "riassumimi il contratto", "che scadenze ha la bolletta", "scrivimi una lettera di disdetta", "salvala come pdf".
+        (Rx(@"riassum|riassunt|sintesi|scadenz|cosa dice|di cosa parla|dati (?:del|della|dal)|estra[ie]|nel (?:contratto|documento|pdf)|lettera|bozza|verbale|relazione|document|salva\w* (?:come|in) |pdf|word\b|ollama|modello locale"),
+            new[] { "documents", "files" }, Array.Empty<string>()),
         (MailWords, new[] { "gmail" }, Array.Empty<string>()),
         (CalendarWords, new[] { "calendar" }, Array.Empty<string>()),
         (Rx(@"organizz\w* (?:la |la mia )?(?:giornata|mattina|settimana)|prepar\w* (?:alla|per la|la) (?:riunion|call|lezion|incontr)|cosa (?:ho|c e) (?:di nuovo|oggi)"), new[] { "gmail", "calendar" }, Array.Empty<string>()),

@@ -12,7 +12,7 @@ public sealed record LaunchOutcome(LaunchState State, AppEntry? Entry, WindowInf
     {
         var data = new JsonObject
         {
-            ["id"] = Entry?.Id, ["name"] = Name, ["source"] = Entry?.Source, ["window"] = Window?.Title,
+            ["id"] = Entry?.Id, ["name"] = Name, ["source"] = Entry?.Source, ["window"] = Window?.Title, ["process"] = Window?.ProcessName ?? Entry?.ProcessName,
             ["state"] = State switch { LaunchState.Focused => "focused", LaunchState.Launched => "launched", LaunchState.Unverified => "unverified", _ => State.ToString().ToLowerInvariant() },
             ["verified"] = State is LaunchState.Focused or LaunchState.Launched,
         };
@@ -66,7 +66,52 @@ public sealed class AppLauncher(IApplicationService apps, IWindowService windows
             else return Fail(e);
         }
         tracker.Record(entry);
+        return await WaitForWindowAsync(entry, query, ct);
 
+        LaunchOutcome Fail(Exception e) => new(LaunchState.Failed, entry, null, query, e.Message);
+    }
+
+    /// <summary>
+    /// Apps that can open a folder or file given at launch, with the fixed argument template and what they accept.
+    /// The path is the only part that comes from the request: it must be absolute, exist, contain no quote, and is
+    /// always passed as one quoted argument, so it can never add options or commands.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, (string Template, bool Folders, bool Files)> PathArguments =
+        new Dictionary<string, (string, bool, bool)>(StringComparer.Ordinal)
+        {
+            ["vscode"] = ("\"{0}\"", true, true),
+            ["explorer"] = ("\"{0}\"", true, false),
+            ["notepad"] = ("\"{0}\"", false, true),
+            ["terminal"] = ("-d \"{0}\"", true, false),
+        };
+
+    /// <summary>"Apri VS Code nella cartella X": starts the app on a folder or file (a new window, even if the app is open).</summary>
+    public async Task<LaunchOutcome> OpenWithPathAsync(string query, string path, JsonObject config, CancellationToken ct)
+    {
+        var entry = catalog.Resolve(query, config) ?? catalog.Resolve(query, config, refresh: true);
+        if (entry is null) return new LaunchOutcome(LaunchState.NotFound, null, null, query, Checked: new[] { "user aliases", "Start menu", "installed programs" });
+        if (!PathArguments.TryGetValue(entry.Id, out var spec))
+            return new LaunchOutcome(LaunchState.Failed, entry, null, query, "it cannot be opened on a specific folder or file (supported: Visual Studio Code, File Explorer, Notepad, Windows Terminal)");
+        if (path.Contains('"')) return new LaunchOutcome(LaunchState.Failed, entry, null, query, "the path contains a quote");
+        var isFolder = Directory.Exists(path);
+        if (!isFolder && !File.Exists(path)) return new LaunchOutcome(LaunchState.Failed, entry, null, query, "the folder or file does not exist");
+        if (isFolder && !spec.Folders) return new LaunchOutcome(LaunchState.Failed, entry, null, query, "it opens files, not folders");
+        if (!isFolder && !spec.Files) return new LaunchOutcome(LaunchState.Failed, entry, null, query, "it opens folders, not files");
+        if (!isFolder && Files.FilesPlugin.BlockedExtensions.Contains(Path.GetExtension(path)))
+            return new LaunchOutcome(LaunchState.Failed, entry, null, query, "executable files cannot be opened this way");
+
+        var withPath = entry with { Arguments = string.Join(" ", new[] { entry.Arguments, string.Format(System.Globalization.CultureInfo.InvariantCulture, spec.Template, path) }.Where(a => !string.IsNullOrWhiteSpace(a))) };
+        try { apps.Launch(withPath); }
+        catch (Exception e) when (e is Win32Exception or FileNotFoundException or InvalidOperationException or PlatformNotSupportedException)
+        {
+            return new LaunchOutcome(LaunchState.Failed, entry, null, query, e.Message);
+        }
+        tracker.Record(entry);
+        return await WaitForWindowAsync(entry, query, ct);
+    }
+
+    private async Task<LaunchOutcome> WaitForWindowAsync(AppEntry entry, string query, CancellationToken ct)
+    {
         if (!windows.IsSupported) return new LaunchOutcome(LaunchState.Launched, entry, null, query);
         var deadline = DateTimeOffset.UtcNow + VerifyTimeout;
         while (DateTimeOffset.UtcNow < deadline)
@@ -78,8 +123,6 @@ public sealed class AppLauncher(IApplicationService apps, IWindowService windows
             return new LaunchOutcome(LaunchState.Launched, entry, w, query);
         }
         return new LaunchOutcome(LaunchState.Unverified, entry, null, query);
-
-        LaunchOutcome Fail(Exception e) => new(LaunchState.Failed, entry, null, query, e.Message);
     }
 
     /// <summary>

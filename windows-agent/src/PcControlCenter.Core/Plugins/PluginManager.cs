@@ -343,6 +343,8 @@ public sealed class PluginManager : IActionGate
         public ActionTypeDescriptor Descriptor => descriptor;
         public RiskLevel EvaluateRisk(ActionDefinition action, IActionDispatcher dispatcher) => inner.EvaluateRisk(action, dispatcher);
         public IEnumerable<string> Validate(ActionDefinition action) => inner.Validate(action);
+        // Without this, a module's own confirmation text ("Attivare l'ambiente …?") was replaced by the generic one.
+        public string? DescribeConfirmation(ActionDefinition action) => inner.DescribeConfirmation(action);
         public Task<ActionResult> ExecuteAsync(ActionExecutionContext context, CancellationToken ct) => inner.ExecuteAsync(context, ct);
     }
 }

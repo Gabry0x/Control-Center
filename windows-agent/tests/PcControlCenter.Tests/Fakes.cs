@@ -40,12 +40,54 @@ public sealed class FakeWindows : IWindowService
     public void Add(string process, string title) { lock (Windows) Windows.Add(new WindowInfo(Windows.Count + 100, Windows.Count + 1000, process, title, false, false)); }
 }
 
+public sealed class FakeDisplays : IDisplayService
+{
+    public List<MonitorInfo> List { get; } = new()
+    {
+        new MonitorInfo(@"\\.\DISPLAY1", new PixelRect(0, 0, 2560, 1440), new PixelRect(0, 0, 2560, 1392), true, 120),
+        new MonitorInfo(@"\\.\DISPLAY2", new PixelRect(2560, 0, 1920, 1080), new PixelRect(2560, 0, 1920, 1040), false, 96),
+    };
+    public Dictionary<long, PixelRect> Frames { get; } = new();
+    public List<(long Handle, PixelRect Frame, WindowShowState State)> Placed { get; } = new();
+    public HashSet<long> Elevated { get; } = new();
+    public bool IsSupported => true;
+    public IReadOnlyList<MonitorInfo> Monitors() => List.ToList();
+    public PixelRect? WindowBounds(long handle) => Frames.TryGetValue(handle, out var f) ? f : null;
+    public bool Place(long handle, PixelRect frame, WindowShowState state)
+    {
+        if (Elevated.Contains(handle)) return false;
+        Placed.Add((handle, frame, state));
+        Frames[handle] = frame;
+        return true;
+    }
+}
+
 public sealed class FakeInput(FakeWindows windows) : IInputService
 {
     public int Enters { get; private set; }
     public bool IsSupported => true;
     public bool PressEnter() { Enters++; return true; }
     public long ForegroundWindow() => windows.Foreground;
+}
+
+/// <summary>No Ollama on the test machine: every request fails as "connection refused" would.</summary>
+public sealed class NoOllama : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        throw new HttpRequestException("Connection refused (test: no Ollama)");
+}
+
+/// <summary>Moves "recycled" files to a temp folder, like the Recycle Bin keeps them.</summary>
+public sealed class FakeRecycleBin : IRecycleBin
+{
+    public List<string> Recycled { get; } = new();
+    private readonly string _bin = Directory.CreateTempSubdirectory("pcc-bin-").FullName;
+    public bool IsSupported => true;
+    public void Recycle(string path)
+    {
+        Recycled.Add(path);
+        File.Move(path, Path.Combine(_bin, Guid.NewGuid().ToString("N") + Path.GetExtension(path)));
+    }
 }
 
 public sealed class FakeShell : IShellOpener { public List<string> Opened { get; } = new(); public void Open(string target) => Opened.Add(target); }
@@ -132,17 +174,37 @@ public sealed class TestHost
         PcControlCenter.Plugins.Web.IWebSearch? webSearch = null, IWindowService? windows = null, IInputService? input = null, PcControlCenter.Plugins.Web.IPageReader? pageReader = null,
         PcControlCenter.Plugins.SmartHome.SmartHomeService? smartHome = null, Func<IShellOpener, PcControlCenter.Plugins.Media.SpotifyAccount>? spotify = null,
         Func<IShellOpener, PcControlCenter.Plugins.Google.GoogleAccount>? google = null, PcControlCenter.Plugins.Google.GoogleContext? googleContext = null, TimeProvider? time = null,
-        PcControlCenter.Core.Jarvis.PendingActions? pending = null)
+        PcControlCenter.Core.Jarvis.PendingActions? pending = null, IDisplayService? displays = null, HttpMessageHandler? ollama = null,
+        Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? cloud = null, PcControlCenter.Core.Jarvis.AuroraNotes? memory = null, PcControlCenter.Core.Projects.ProjectStore? projects = null)
     {
         EqDir = Directory.CreateDirectory(Path.Combine(DataDir, "eqapo")).FullName;
         Engine = new ActionEngine(new DefaultSourcePolicy(Security), new ConfirmationService(), Audit);
         Plugins = new PluginManager(Engine, Store, platform: "windows");
         if (builtins)
             foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git,
-                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending }, DataDir))
+                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays(), RecycleBin = Recycle, OllamaHandler = ollama ?? new NoOllama(), CloudModel = cloud, Memory = memory is null ? null : () => memory, Projects = projects }, DataDir))
+            {
+                if (p is PcControlCenter.Plugins.Workspaces.WorkspacesPlugin w) { Workspaces = w; w.PlaceTimeout = TimeSpan.FromMilliseconds(300); w.PollInterval = TimeSpan.FromMilliseconds(20); }
+                if (p is PcControlCenter.Plugins.FileSearch.FileSearchPlugin f) FileSearch = f.Service;
+                if (p is PcControlCenter.Plugins.Documents.DocumentsPlugin d) Documents = d;
                 Plugins.AddBuiltIn(p);
+            }
         Plugins.Initialize();
+        Macros = new PcControlCenter.Core.Macros.PcMacroStore(Path.Combine(DataDir, "macros", "macros.json"), time);
+        Engine.Register(new PcControlCenter.Core.Macros.MacroRunHandler(Macros));
+        Engine.Register(new PcControlCenter.Core.Macros.MacroListHandler(Macros));
     }
+
+    /// <summary>File search (null without built-ins).</summary>
+    public PcControlCenter.Core.FileSearch.FileSearchService? FileSearch { get; private set; }
+    public FakeRecycleBin Recycle { get; } = new();
+    public PcControlCenter.Plugins.Documents.DocumentsPlugin? Documents { get; private set; }
+
+    /// <summary>The ambienti module (null without built-ins).</summary>
+    public PcControlCenter.Plugins.Workspaces.WorkspacesPlugin? Workspaces { get; private set; }
+
+    /// <summary>The PC's copy of the app's macros.</summary>
+    public PcControlCenter.Core.Macros.PcMacroStore Macros { get; }
 
     public Task<ActionResult> Run(string type, JsonObject? parameters = null, ActionSource source = ActionSource.User, string? token = null) =>
         Engine.ExecuteAsync(new ActionRequest { Action = new ActionDefinition { Type = type, Parameters = parameters ?? new() }, Source = source, ConfirmationToken = token });

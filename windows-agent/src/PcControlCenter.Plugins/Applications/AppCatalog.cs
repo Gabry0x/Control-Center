@@ -30,6 +30,7 @@ public sealed class AppCatalog(IApplicationService apps)
         new AppEntry("word", "Word", "winword.exe", ProcessName: "WINWORD", Source: "builtin"),
         new AppEntry("excel", "Excel", "excel.exe", ProcessName: "EXCEL", Source: "builtin"),
         new AppEntry("powerpoint", "PowerPoint", "powerpnt.exe", ProcessName: "POWERPNT", Source: "builtin"),
+        new AppEntry("terminal", "Windows Terminal", "wt.exe", ProcessName: "WindowsTerminal", Source: "builtin"),
     };
 
     /// <summary>Italian and spoken names → catalog ids.</summary>
@@ -42,6 +43,7 @@ public sealed class AppCatalog(IApplicationService apps)
         ["microsoftedge"] = "edge", ["mozillafirefox"] = "firefox", ["whatsappdesktop"] = "whatsapp", ["whatsup"] = "whatsapp", ["watsapp"] = "whatsapp",
         ["uotsap"] = "whatsapp", ["wazzap"] = "whatsapp", ["microsoftword"] = "word", ["microsoftexcel"] = "excel", ["obsstudio"] = "obs",
         ["discordapp"] = "discord", ["spotifymusic"] = "spotify", ["telegramdesktop"] = "telegram",
+        ["terminale"] = "terminal", ["windowsterminal"] = "terminal", ["prompt"] = "terminal", ["ilterminale"] = "terminal",
     };
 
     public IReadOnlyList<AppEntry> All(JsonObject config, bool refresh = false)
@@ -102,6 +104,22 @@ public sealed class AppCatalog(IApplicationService apps)
     {
         var t = Environment.ExpandEnvironmentVariables(a.Target);
         return Path.IsPathFullyQualified(t) && File.Exists(t) && !string.IsNullOrEmpty(a.Arguments);
+    }
+
+    /// <summary>
+    /// The name to open a running process again ("Code" → "vscode", "chrome" → "chrome"): a built-in app with that
+    /// process, an installed app whose program has that name, else the process name itself.
+    /// </summary>
+    public string NameForProcess(string processName, JsonObject config)
+    {
+        var key = Normalize(processName);
+        var builtin = WellKnown.FirstOrDefault(a => a.ProcessName is { } p && Normalize(p) == key);
+        if (builtin is not null) return builtin.Id;
+        var custom = Custom(config).FirstOrDefault(a => Normalize(Path.GetFileNameWithoutExtension(Environment.ExpandEnvironmentVariables(a.Target))) == key);
+        if (custom is not null) return custom.Name;
+        var installed = apps.GetInstalledApplications().FirstOrDefault(a => (a.ProcessName is { } p && Normalize(p) == key)
+            || Normalize(Path.GetFileNameWithoutExtension(a.Target)) == key);
+        return installed?.Name ?? processName;
     }
 
     public IReadOnlyList<AppEntry> Search(string? query, JsonObject config, int limit)

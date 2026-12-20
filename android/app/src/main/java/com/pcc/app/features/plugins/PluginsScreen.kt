@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -41,9 +42,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
-/** Plugin manager / local marketplace: modules installed on the active PC. */
+/** Plugin manager / local marketplace: modules installed on the active PC. Opened from Settings → Strumenti. */
 @Composable
-fun PluginsScreen() {
+fun PluginsScreen(onBack: (() -> Unit)? = null) {
     val c = LocalContainer.current
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbar.current
@@ -69,6 +70,9 @@ fun PluginsScreen() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Tokens.pad)) {
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) androidx.compose.material3.IconButton(onClick = onBack) {
+                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, "Indietro")
+            }
             Text("Plugins", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = { importer.launch(arrayOf("application/json", "*/*")) }) { Text("Import / update") }
         }

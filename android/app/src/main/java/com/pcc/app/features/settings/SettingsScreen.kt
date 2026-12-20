@@ -82,7 +82,7 @@ private val AI_MODES = listOf(AiMode.DISABLED to "Niente", AiMode.ANALYZE_ONLY t
 @Composable
 fun SettingsScreen(
     onPair: () -> Unit, onDiagnostics: () -> Unit, onGit: () -> Unit, onSmartHome: () -> Unit = {}, onJarvis: () -> Unit = {},
-    start: SettingsPage = SettingsPage.HOME, onClose: (() -> Unit)? = null,
+    onPlugins: () -> Unit = {}, start: SettingsPage = SettingsPage.HOME, onClose: (() -> Unit)? = null,
 ) {
     val c = LocalContainer.current
     val s by c.settings.state.collectAsStateWithLifecycle()
@@ -101,6 +101,7 @@ fun SettingsScreen(
     fun openEntry(e: SettingsEntry) {
         when (e.tool) {
             SettingsTool.SMART_HOME -> onSmartHome()
+            SettingsTool.PLUGINS -> onPlugins()
             SettingsTool.DIAGNOSTICS -> onDiagnostics()
             SettingsTool.GIT -> onGit()
             null -> e.page?.let { if (e.advanced) advanced = true; open(it) }

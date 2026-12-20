@@ -133,6 +133,27 @@ public class AuroraBriefingTests
         Assert.NotNull(jarvis.LastError);
     }
 
+    [Fact]
+    public async Task The_briefing_tells_the_project_tasks_due_today_or_late()
+    {
+        var dir = Directory.CreateTempSubdirectory("pcc-brief-").FullName;
+        var store = new PcControlCenter.Core.Projects.ProjectStore(() => dir);
+        var p = store.Create("Tesi di prova");
+        var today = DateTime.Now.ToString("yyyy-MM-dd");
+        store.AddTask(p.Id, "Rileggere il capitolo 3", today, "alta");
+        store.AddTask(p.Id, "Bozza indice", DateTime.Now.AddDays(-2).ToString("yyyy-MM-dd"));
+        store.AddTask(p.Id, "Consegna finale", DateTime.Now.AddDays(30).ToString("yyyy-MM-dd"));
+        var llm = new ScriptedLlm().Say("Buongiorno!");
+        var jarvis = new JarvisAssistant(new TestHost(projects: store).Engine, llm, new JarvisMemory(), new AutoConfirm(true), () => "PC");
+        await jarvis.AskAsync("Aurora buongiorno");
+        var sent = llm.Calls.Single().Last()["content"]!.ToString();
+        Assert.Contains("Attività dei progetti in scadenza o in ritardo: Bozza indice (Tesi di prova), 2 giorni fa; Rileggere il capitolo 3 (Tesi di prova), oggi", sent);
+        Assert.DoesNotContain("Consegna finale", sent);
+
+        var offline = new JarvisAssistant(new TestHost(projects: store).Engine, new UnreachableLlm(), new JarvisMemory(), new AutoConfirm(true), () => "PC");
+        Assert.Contains("Nei progetti hai 2 attività in scadenza: Bozza indice", await offline.AskAsync("che abbiamo oggi?"));
+    }
+
     private sealed class UnreachableLlm : ILlmClient
     {
         public Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct) =>

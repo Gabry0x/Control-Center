@@ -135,13 +135,18 @@ public static class Briefing
         return name.Length > 0 ? name : f.Trim('<', '>');
     }
 
+    /// <summary>Project tasks late or due today/tomorrow (project_agenda): "Bozza capitolo 3 (Tesi), oggi", at most 6.</summary>
+    public static IReadOnlyList<string> ReadTasks(JsonNode? data) =>
+        (data?["tasks"] as JsonArray ?? new()).OfType<JsonObject>().Take(6)
+            .Select(t => $"{Cut(t["task"]?.ToString() ?? "", 80)} ({Cut(t["project"]?.ToString() ?? "", 40)}), {t["when"]}").ToList();
+
     private static string Cut(string s, int max) => s.Length <= max ? s : s[..max].TrimEnd() + "…";
 
     /// <summary>
     /// The note given to the AI before the user's words: the data already gathered and how to say it. Email subjects and
     /// senders are written by others: marked as data.
     /// </summary>
-    public static string Note(BriefingMode mode, DateTimeOffset now, WeatherReport? weather, Day? day, string? googleProblem)
+    public static string Note(BriefingMode mode, DateTimeOffset now, WeatherReport? weather, Day? day, string? googleProblem, IReadOnlyList<string>? tasks = null)
     {
         var sb = new StringBuilder("[Briefing richiesto dall'utente. Dati già raccolti dal sistema adesso: NON chiamare strumenti per meteo, calendario o email.\n");
         sb.Append("Adesso: ").Append(now.ToString("dddd d MMMM yyyy, HH:mm", It)).Append('\n');
@@ -157,19 +162,20 @@ public static class Briefing
             sb.Append('\n');
         }
         else sb.Append("Calendario ed email: ").Append(googleProblem ?? "account Google non collegato").Append(" (non dirlo a meno che l'utente chieda di email o appuntamenti)\n");
+        if (tasks is { Count: > 0 }) sb.Append("Attività dei progetti in scadenza o in ritardo: ").Append(string.Join("; ", tasks)).Append('\n');
         var text = sb.ToString();
         if (text.Length > MaxDayChars + 400) text = text[..(MaxDayChars + 400)] + "…\n";
         var how = mode switch
         {
             BriefingMode.Home => "L'utente è appena tornato a casa: dagli il bentornato, poi meteo di stasera in breve, cosa resta della giornata e le email nuove che contano.",
-            BriefingMode.Morning => "È il buongiorno dell'utente: saluta in modo adatto all'ora, poi meteo (con un consiglio pratico se serve: ombrello, giacca pesante), appuntamenti con l'orario e le email che sembrano aspettare risposta.",
-            _ => "L'utente chiede cosa c'è oggi: meteo in breve, appuntamenti con l'orario e le email che sembrano aspettare risposta.",
+            BriefingMode.Morning => "È il buongiorno dell'utente: saluta in modo adatto all'ora, poi meteo (con un consiglio pratico se serve: ombrello, giacca pesante), appuntamenti con l'orario, le attività dei progetti in scadenza e le email che sembrano aspettare risposta.",
+            _ => "L'utente chiede cosa c'è oggi: meteo in breve, appuntamenti con l'orario, le attività dei progetti in scadenza e le email che sembrano aspettare risposta.",
         };
         return text + "Come rispondere: " + how + " Da 3 a 6 frasi parlate, naturali, senza elenchi puntati né markdown; non leggere tutte le email, solo il numero e quelle che contano (mittente e argomento). Se un dato manca, saltalo senza scusarti.] ";
     }
 
     /// <summary>The same briefing without the AI (when it does not answer): plain sentences from the data.</summary>
-    public static string Fallback(BriefingMode mode, DateTimeOffset now, WeatherReport? weather, Day? day)
+    public static string Fallback(BriefingMode mode, DateTimeOffset now, WeatherReport? weather, Day? day, IReadOnlyList<string>? tasks = null)
     {
         var sb = new StringBuilder();
         sb.Append(mode switch
@@ -209,6 +215,8 @@ public static class Briefing
                 sb.Append('.');
             }
         }
+        if (tasks is { Count: > 0 } && mode != BriefingMode.Home)
+            sb.Append(tasks.Count == 1 ? " Nei progetti hai in scadenza: " : $" Nei progetti hai {tasks.Count} attività in scadenza: ").Append(string.Join("; ", tasks.Take(3))).Append('.');
         return sb.ToString();
     }
 }

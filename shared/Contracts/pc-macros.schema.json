@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pcc.local/contracts/pc-macros.schema.json",
+  "title": "Macros copied to the PC (PUT /api/v1/macros body; stored as macros/macros.json with schemaVersion)",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1, "description": "Only in the stored file" },
+    "updatedAt": { "type": "string", "format": "date-time", "description": "Only in the stored file" },
+    "fromDevice": { "type": ["string", "null"], "description": "Only in the stored file: the device that sent the list" },
+    "macros": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "steps"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "icon": { "type": ["string", "null"] },
+          "steps": { "type": "array", "maxItems": 50, "items": { "$ref": "action-definition.schema.json" } }
+        }
+      }
+    }
+  },
+  "required": ["macros"]
+}

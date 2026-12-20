@@ -35,6 +35,8 @@ public sealed record ParameterSpec
     public int? MaxLength { get; init; }
     public IReadOnlyList<string>? EnumValues { get; init; }
     public JsonNode? Default { get; init; }
+    /// <summary>Personal content (a document's text): the audit log records only its length.</summary>
+    public bool Private { get; init; }
 }
 
 public sealed record ActionTypeDescriptor
@@ -81,4 +83,11 @@ public sealed record ActionResult
     public static ActionResult Fail(string message) => new() { Status = ActionStatus.Failed, Message = message };
     public static ActionResult Denied(string message) => new() { Status = ActionStatus.Denied, Message = message };
     public static ActionResult Invalid(IReadOnlyList<string> errors) => new() { Status = ActionStatus.Invalid, Message = "Invalid action: " + string.Join("; ", errors), Errors = errors };
+}
+
+/// <summary>Result of <see cref="ActionEngine.Check"/>: the normalised action and whether it would run.</summary>
+public sealed record ActionCheck(ActionDefinition Action, ActionTypeDescriptor? Descriptor, RiskLevel Risk, IReadOnlyList<string> Errors, string? Denied, string? Confirmation)
+{
+    public bool CanRun => Errors.Count == 0 && Denied is null;
+    public bool NeedsConfirmation => Confirmation is not null;
 }

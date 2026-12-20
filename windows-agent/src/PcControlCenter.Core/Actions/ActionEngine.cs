@@ -58,6 +58,32 @@ public sealed class ActionEngine : IActionDispatcher
     public RiskLevel EvaluateRisk(ActionDefinition action) =>
         _handlers.TryGetValue(action.Type, out var h) ? h.EvaluateRisk(action, this) : RiskLevel.Safe;
 
+    /// <summary>
+    /// Dry run of the checks <see cref="ExecuteAsync"/> makes before running an action (type, parameters, source policy,
+    /// module permissions, risk), without executing, auditing or issuing a confirmation. Used to show a plan before it
+    /// runs; execution repeats every check.
+    /// </summary>
+    /// <summary>Why this kind of action may not run for this source (policy or module permissions), or null.</summary>
+    public string? Denied(ActionTypeDescriptor d, ActionSource source) =>
+        _policy.Check(d, source) ?? _gate.Check(d.PluginId, d.RequiredPermissions, null);
+
+    public ActionCheck Check(ActionDefinition action, ActionSource source)
+    {
+        if (!_handlers.TryGetValue(action.Type, out var handler))
+            return new ActionCheck(action, null, RiskLevel.Safe, new[] { $"Unknown action type '{action.Type}'" }, null, null);
+        var d = handler.Descriptor;
+        var (normalized, errors) = ParameterValidator.Validate(d, action.Parameters);
+        var checkedAction = action with { Parameters = normalized };
+        if (errors.Count == 0) errors.AddRange(handler.Validate(checkedAction));
+        if (errors.Count > 0) return new ActionCheck(checkedAction, d, d.Risk, errors, null, null);
+        var denied = Denied(d, source);
+        var risk = handler.EvaluateRisk(checkedAction, this);
+        var confirmation = _policy.RequiresConfirmation(risk, source)
+            ? handler.DescribeConfirmation(checkedAction) ?? $"'{checkedAction.Name ?? d.Title}' requires confirmation ({risk.ToString().ToLowerInvariant()} action)"
+            : null;
+        return new ActionCheck(checkedAction, d, risk, Array.Empty<string>(), denied, confirmation);
+    }
+
     public Task<ActionResult> ExecuteAsync(ActionRequest request, CancellationToken ct = default) =>
         ExecuteCoreAsync(request.Action, request.Source, request.CorrelationId, depth: 0, parentConfirmed: false,
             actingPluginId: null, confirmationToken: request.ConfirmationToken, ct);
@@ -140,8 +166,13 @@ public sealed class ActionEngine : IActionDispatcher
 
         ActionResult Audit(ActionResult r)
         {
-            _audit.Record(new AuditEntry(DateTimeOffset.UtcNow, correlationId, source, action.Type, action.Name, r.Status, r.Message, depth, pluginId,
-                (System.Text.Json.Nodes.JsonObject)action.Parameters.DeepClone()));
+            var logged = (System.Text.Json.Nodes.JsonObject)action.Parameters.DeepClone();
+            if (_handlers.TryGetValue(action.Type, out var h))
+                foreach (var spec in h.Descriptor.Parameters.Where(p => p.Private))
+                    if (logged[spec.Name] is { } v) logged[spec.Name] = $"[{v.ToString().Length} caratteri, non registrati]";
+            // A confirmation text names exactly what is approved (a message, a task, a file): the user sees it, the log does not keep it.
+            var message = r.Status == ActionStatus.ConfirmationRequired ? $"confirmation asked ({r.Risk?.ToString().ToLowerInvariant() ?? "sensitive"})" : r.Message;
+            _audit.Record(new AuditEntry(DateTimeOffset.UtcNow, correlationId, source, action.Type, action.Name, r.Status, message, depth, pluginId, logged));
             return r;
         }
     }

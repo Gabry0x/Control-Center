@@ -4,6 +4,118 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-20
+### Added
+- **Aurora OS, fase 2 (fondamenta).** Prima parte del piano a sei moduli (Command Center, Ambienti, ricerca file,
+  Knowledge Base, documenti, progetti), senza ancora schermate nuove:
+  - **le macro arrivano anche sul PC**: l'app manda al PC una copia delle macro quando si collega e quando cambiano, così
+    Aurora può eseguirle ("Aurora, esegui la macro Gaming") con le stesse regole dei pulsanti (permessi, conferma se un
+    passo la richiede, registro). Le macro si creano e si modificano sempre e solo nell'app. Una macro con passi che
+    esistono solo nell'app (modifica della dashboard, richiesta all'AI) viene rifiutata prima di partire, con il motivo;
+  - **dati locali visibili e cancellabili** per modulo (`/api/v1/storage`), a partire dalla copia delle macro;
+  - **database locale SQLite** con ricerca full-text (FTS5) e aggiornamenti dello schema per versione, per gli indici
+    dei prossimi moduli: contiene solo dati ricostruibili, mai nella cartella di memoria su Drive;
+  - **archivi JSON versionati** (scrittura atomica, migrazioni, copia giornaliera, file illeggibili messi da parte);
+  - **permessi** per i moduli in arrivo (ambienti, indicizzazione e lettura file, operazioni sui file, Knowledge Base,
+    documenti, invio di documenti all'AI online, progetti), ciascuno descritto.
+- Provato con test automatici sull'agent; la copia delle macro dall'app si prova in CI.
+- **Aurora OS, fase 3 (Command Center, parte PC).** Un comando scritto o detto diventa un piano di azioni vere,
+  mostrato prima di partire:
+  - capisce da solo, anche senza AI, comandi come «apri Discord e Spotify», «abbassa il volume al 25%», «chiudi tutto
+    quello che riguarda il gaming», «mostrami quali programmi consumano più RAM», «apri le impostazioni Bluetooth»,
+    «esegui la macro Serata film», «apri VS Code in C:\Progetti\…»; il resto lo interpreta Aurora, che può solo
+    proporre azioni già esistenti (niente comandi di shell), poi controllate una per una;
+  - ogni passo mostra cosa farà, il rischio e l'eventuale problema (parametri sbagliati, modulo spento, AI non
+    autorizzata); l'esecuzione passa dal motore delle azioni con le solite conferme, e il risultato è quello reale,
+    passo per passo (con il sito web come riserva se un'app non c'è);
+  - cronologia dei comandi sul PC (cancellabile), suggerimenti mentre scrivi da app installate, macro, gruppi di app,
+    pagine delle impostazioni di Windows e comandi recenti;
+  - gruppi di app (gaming, browser, chat, office, modificabili), apertura di VS Code / Esplora file / Blocco note /
+    Terminale su una cartella o un file, oltre 40 pagine delle impostazioni di Windows in italiano;
+  - sul PC la barra comandi si apre con **Ctrl+Alt+Spazio**;
+  - **nell'app una nuova scheda «Aurora OS»** al posto di «Plugin» (che si trova ora in Impostazioni → Strumenti →
+    Moduli e plugin): scrivi o detta un comando, vedi i passi, premi Esegui, leggi il risultato vero di ogni passo;
+    suggerimenti e comandi recenti con un tocco. Gli altri moduli arriveranno nella stessa scheda.
+- **Aurora OS, fase 4 (Ambienti, parte PC).** Un ambiente è un insieme di app pronte per un'attività:
+  - «attiva l'ambiente Lavoro» chiude i gruppi di app scelti (es. gaming), apre le app con la loro cartella o file,
+    aspetta le finestre e le mette sul loro monitor e nella loro posizione, poi esegue le azioni in più (volume, luci,
+    una macro). Ogni passo passa dal motore delle azioni, con permessi, conferme e registro;
+  - «salva le finestre come ambiente Studio» salva le app aperte e dove sono le finestre (mai i titoli, che possono
+    contenere nomi di documenti); le posizioni sono relative al monitor, così reggono un cambio di risoluzione, e se un
+    monitor manca la finestra va su quello principale;
+  - «metti VS Code a sinistra sul monitor 2» sposta una finestra su metà, quarto o schermo intero;
+  - le finestre aperte come amministratore Windows non lascia spostarle: il risultato lo dice invece di fingere.
+- **Aurora OS, fase 4 (Ambienti nell'app).** Nella scheda Aurora OS, accanto a Comandi, c'è Ambienti: l'elenco degli
+  ambienti salvati sul PC con «Attiva», l'esito vero di ogni passo (con «Riprova» se qualcosa non è andato), «Salva le
+  finestre aperte come ambiente» e l'editor (nome, app con cartella e posizione per monitor, gruppi da chiudere prima,
+  volume e macro dopo). Tutto resta sul PC; l'app mostra solo quello che il PC dice.
+- **Aurora capisce i moduli parlando normalmente.** A voce o in chat, senza entrare nella sezione: «attiva l'ambiente
+  Lavoro», «metti Chrome a destra sul monitor 2», «apri le impostazioni del Bluetooth», «chiudi tutti i giochi».
+- **Aurora OS, fase 5 (ricerca file, parte PC).** Aurora trova i tuoi file per nome, cartella e contenuto, ma solo
+  nelle cartelle che autorizzi (mai l'intero disco, mai cartelle di sistema). L'indice sta sul PC ed è cancellabile; il
+  testo di PDF, Word, Excel, PowerPoint, OpenDocument, testi e codice viene letto sul PC e non va mai all'AI, che vede
+  solo nomi e cartelle. «cercami la bolletta della luce», «aprimi il contratto», «spostalo in Documenti/Casa/2026»,
+  «rinominalo», «mettilo nel cestino», «annulla l'ultima modifica»: rinomina, sposta, copia e cestino sono spenti
+  finché non li accendi e chiedono sempre conferma; il cestino è quello di Windows, quindi recuperabile.
+- **Aurora OS, fase 5 (ricerca file nell'app).** Nella scheda Aurora OS c'è File: cerchi mentre scrivi, filtri per
+  tipo e ultimo mese, vedi dove è il file e la frase che corrisponde; toccando un risultato lo apri sul PC, apri la sua
+  cartella o (se le hai accese) lo rinomini, sposti, copi o cestini, sempre dopo la conferma del PC, con «Annulla
+  ultima». «Cartelle autorizzate»: aggiungi cartelle scegliendole tra quelle del PC, vedi l'indicizzazione, accendi o
+  spegni lettura del contenuto, modifiche e aggiornamento automatico, cancella l'indice.
+- **Aurora OS, fase 6 (documenti, parte PC).** «riassumimi il contratto d'affitto», «che scadenze ha?», «nel contratto
+  cosa dice sulla disdetta?», «scrivimi una lettera di disdetta e salvala come PDF in Documenti/Casa». L'analisi la fa un
+  modello piccolo sul PC (Ollama, Gemma 3 4B: circa 3,3 GB, sta in 6 GB di scheda video, si scarica dalla memoria dopo
+  2 minuti). Se il modello locale non c'è, il documento resta sul PC: Aurora può usare il servizio online solo dopo il
+  tuo sì, chiesto ogni volta con il nome del documento e del servizio. Riassunti e risposte arrivano a te parola per
+  parola ma non al modello online della chat; il testo dei documenti non finisce nei registri. Nuovi documenti in Word,
+  PDF o Markdown, senza sovrascrivere mai.
+- **Aurora OS, fase 6 (documenti nell'app).** Nella scheda Aurora OS c'è Documenti. Analizza: scegli il documento
+  (cercandolo, o da File → «Riassumi, dati e scadenze, domande»), poi Riassunto, Dati e scadenze (con «Aggiungi le
+  scadenze al calendario», eventi di tutto il giorno nel tuo Google Calendar) e Domanda; sotto c'è sempre scritto se è
+  stato elaborato su questo PC o online. Se manca il modello locale il documento resta sul PC e puoi scegliere di
+  usare il servizio online solo per quella richiesta, dopo la conferma del PC. Crea: scrivi cosa ti serve (anche
+  basandoti sul documento scelto), correggi la bozza, scegli Word, PDF o Markdown e la cartella autorizzata. La scheda
+  del modello locale apre il download di Ollama sul PC, fa scegliere tra modelli piccoli (Gemma 3 4B, Qwen 3 4B,
+  Gemma 3 1B) e mostra il download.
+- **Aurora OS, fase 7 (Memoria, parte PC).** La memoria di Aurora (le note nella sua cartella, anche su Drive) diventa
+  una base di conoscenza: si apre, si cerca, si modifica (anche il titolo), si cancella dall'app; le note si collegano
+  scrivendo `[[Titolo]]` e ognuna mostra i suoi collegamenti e chi la cita; quello che Aurora ha imparato da sola o
+  segnato «da verificare» si rivede con Giusto / Correggi / Cancella. «salva il riassunto del contratto in memoria»:
+  dopo un riassunto o i dati di un documento, Aurora lo salva come nota con il documento come fonte, chiedendo prima
+  (la cartella può essere su Drive) e senza mai sostituire una nota esistente. Il testo delle note non va nei registri.
+- **Aurora OS, fase 7 (Memoria nell'app).** Nella scheda Aurora OS c'è Memoria: cerchi tra le note, filtri per area,
+  apri una nota con i suoi collegamenti (→ quelle che cita, ← quelle che la citano, + quelle ancora da scrivere), la
+  modifichi (titolo, area, stato, scadenza) o la elimini; «Rivedi» mostra quello che Aurora ha imparato da sola con
+  Giusto / Correggi / Cancella. In Documenti, «Salva in Memoria» sotto il riassunto e i dati. I moduli in alto
+  scorrono di lato quando non stanno nello schermo.
+- **Aurora OS, fase 8 (Progetti, parte PC).** Progetti con attività, scadenze e priorità, salvati nella cartella della
+  memoria (anche su Drive, con un backup al giorno). «aggiungi alla tesi rileggere il capitolo 3 entro venerdì», «cosa
+  devo fare questa settimana?», «segna come fatta la bozza», «sposta la scadenza a lunedì»: Aurora legge liberamente,
+  ma prima di aggiungere, cambiare o completare ti mostra cosa cambia (vecchio → nuovo) e aspetta il tuo sì; cancellare
+  un'attività chiede sempre conferma. «crea le attività dal bando»: il modello locale trova le cose da fare nel
+  documento e te le propone; niente viene aggiunto finché non dici in quale progetto.
+- **Aurora OS, fase 8 (Progetti nell'app).** Nella scheda Aurora OS c'è Progetti: attivi, in pausa e conclusi, con
+  avanzamento e prossima scadenza; in alto «Oggi e in ritardo»; dentro un progetto le attività divise in In ritardo,
+  Da fare e Fatte di recente, da spuntare, aggiungere, modificare (scadenza, priorità, nota) o cancellare. In Documenti,
+  la scheda Attività: il PC trova le cose da fare nel documento, scegli quali e in quale progetto (anche nuovo).
+- **Aurora OS, fase 9 (ricerca per significato).** Con EmbeddingGemma 2 (versione solo testo, circa 0,35 GB) nell'Ollama del PC, la ricerca
+  file e la Memoria trovano anche per significato: «quanto ho speso di corrente» trova «Enel_dicembre.pdf», «quando scade
+  l'assicurazione» trova la nota «Polizza auto». I risultati per parole e per significato vengono uniti; senza il
+  modello si cerca per parole come prima. Il modello si scarica da Aurora OS → File → Cartelle autorizzate, lavora solo
+  sul PC, si carica quando serve e si scarica dopo 2 minuti. I vettori stanno nella cartella dati dell'agent (mai su
+  Drive), si cancellano con l'indice o spegnendo l'interruttore «Cerca anche per significato».
+- **Aurora OS, fase 9 (moduli collegati).** Il buongiorno e «che abbiamo oggi?» di Aurora dicono anche le attività dei
+  progetti in ritardo o in scadenza oggi e domani (anche senza AI). Nel dettaglio di un progetto ci sono le sue note in
+  Memoria (quelle collegate con [[…]] e quelle che ne parlano), che si aprono con un tocco; una nota collegata che non
+  esiste ancora si può scrivere subito. Il Command Center capisce da solo «cerca il file della bolletta», «trova i pdf
+  del contratto» e «cosa devo fare questa settimana?».
+### Changed
+- Il registro delle azioni non salva più il testo delle richieste di conferma (che può contenere messaggi, titoli o
+  nomi di file): scrive solo «conferma chiesta». I titoli delle attività e i nomi dei progetti scritti da Aurora non
+  finiscono nel registro.
+### Fixed
+- I moduli che hanno un loro testo di conferma (es. «Attivare l'ambiente …?») mostravano quello generico.
+
 ## [3.0.3] - 2026-12-19
 ### Added
 - **Sensori del PC da LibreHardwareMonitor.** L'agent legge il server web di LibreHardwareMonitor

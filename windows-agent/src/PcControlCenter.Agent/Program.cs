@@ -46,7 +46,15 @@ var google = new PcControlCenter.Plugins.Google.GoogleAccount(new ProtectedSecre
 var googleContext = new PcControlCenter.Plugins.Google.GoogleContext();
 // Sensitive operations prepared by Aurora (send, delete, invite) wait here for the user's own "sì".
 var pendingActions = new PcControlCenter.Core.Jarvis.PendingActions();
-platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions };
+// Documents: Aurora's online model is used for a document only after the user's yes for that request (set once it exists below).
+Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? documentsCloud = null;
+// Aurora's memory notes, shared by Aurora, the Memoria screen and "save the summary in Memoria" (set once settings are read).
+PcControlCenter.Core.Jarvis.AuroraNotes? auroraNotes = null;
+// Projects live in the same memory folder (progetti/progetti.json); the folder is known once the settings are read.
+Func<string>? memoryFolder = null;
+var projectStore = new PcControlCenter.Core.Projects.ProjectStore(() => memoryFolder?.Invoke() ?? Path.Combine(options.DataDirectory, "jarvis", "notes"));
+platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions,
+    CloudModel = () => documentsCloud?.Invoke(), Memory = () => auroraNotes, Projects = projectStore };
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory);
 
 builder.Services.AddSingleton(options);
@@ -56,12 +64,32 @@ builder.Services.AddSingleton<ISourcePolicy>(new DefaultSourcePolicy(security));
 builder.Services.AddSingleton(new ConfirmationService());
 builder.Services.AddSingleton<IAuditLog>(new JsonlAuditLog(Path.Combine(options.DataDirectory, "logs", "audit.jsonl")));
 builder.Services.AddSingleton<ActionEngine>();
+var macros = new PcControlCenter.Core.Macros.PcMacroStore(Path.Combine(options.DataDirectory, "macros", "macros.json"));
+var localData = new PcControlCenter.Core.Storage.LocalDataRegistry();
+localData.Register(macros);
+var workspaces = builtins.OfType<PcControlCenter.Plugins.Workspaces.WorkspacesPlugin>().Single();
+localData.Register(workspaces.Store);
+builder.Services.AddSingleton(workspaces.Store);
+builder.Services.AddSingleton(platform.Displays);
+builder.Services.AddSingleton<PcControlCenter.Core.Platform.IShellOpener>(platform.Shell);
+// File search: only the folders the user authorises, indexed on this PC (deletable from the app like every local data).
+var fileSearch = builtins.OfType<PcControlCenter.Plugins.FileSearch.FileSearchPlugin>().Single().Service;
+localData.Register(fileSearch);
+builder.Services.AddSingleton(fileSearch);
+builder.Services.AddHostedService(_ => new PcControlCenter.Agent.Services.FileSearchIndexer(fileSearch));
+builder.Services.AddSingleton(macros);
+builder.Services.AddSingleton(localData);
 builder.Services.AddSingleton<IPluginStateStore>(new FilePluginStateStore(Path.Combine(options.DataDirectory, "plugins")));
 builder.Services.AddSingleton(sp =>
 {
     var pm = new PluginManager(sp.GetRequiredService<ActionEngine>(), sp.GetRequiredService<IPluginStateStore>(), sp.GetRequiredService<ILogger<PluginManager>>());
     foreach (var plugin in builtins) pm.AddBuiltIn(plugin);
     pm.Initialize();
+    // Macros made in the app, copied here so Aurora and the command center can run them on the PC.
+    var engine = sp.GetRequiredService<ActionEngine>();
+    engine.Register(new PcControlCenter.Core.Macros.MacroRunHandler(macros));
+    engine.Register(new PcControlCenter.Core.Macros.MacroListHandler(macros));
+    workspaces.AppsConfig = () => pm.GetConfiguration(PcControlCenter.Plugins.Applications.ApplicationsPlugin.PluginId);
     return pm;
 });
 builder.Services.AddSingleton(new AutoCommitter(builtins.OfType<GitPlugin>().Single()));
@@ -83,6 +111,17 @@ builder.Services.AddSingleton<PcControlCenter.Agent.Services.DesktopPrompts>();
 // JARVIS: text assistant. The LLM runs remotely (Gemini API by default, or any OpenAI-compatible endpoint) and the
 // Action Engine is its tool runner; no speech or AI model is loaded in the agent (voice is handled by the phone).
 var jarvisSettings = new JarvisSettingsStore(options.DataDirectory);
+memoryFolder = () => jarvisSettings.NotesFolder;
+builder.Services.AddSingleton(projectStore);
+auroraNotes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.NotesFolder, localDir: jarvisSettings.MemoryCacheFolder);
+// Search by meaning in Memoria: vectors only on this PC (agent data folder), deletable like the file index.
+var noteMeaning = fileSearch.Embedder is { } embedder
+    ? new PcControlCenter.Core.Jarvis.NoteMeaning(auroraNotes, embedder, Path.Combine(options.DataDirectory, "memory", "vectors.db"))
+    {
+        Enabled = () => fileSearch.Folders.Options.SearchByMeaning,
+    }
+    : null;
+if (noteMeaning is not null) localData.Register(noteMeaning);
 builder.Services.AddSingleton(jarvisSettings);
 builder.Services.AddSingleton(new PcControlCenter.Core.Jarvis.JarvisMemory(Path.Combine(options.DataDirectory, "jarvis", "memory.json")));
 var jarvisConfirmations = new JarvisConfirmations();
@@ -104,8 +143,24 @@ var llmClient = new PcControlCenter.Core.Jarvis.OpenAiCompatibleClient(jarvisSet
     SensitiveOptions = () => (jarvisSettings.Options.SensitiveGuard ? jarvisSettings.Options.SensitiveLevel : PcControlCenter.Core.Jarvis.SensitiveData.Off, jarvisSettings.Options.SensitiveRemember),
 };
 builder.Services.AddSingleton(llmClient);
+documentsCloud = () => (llmClient, chatGptAccount.SignedIn ? "ChatGPT" : jarvisSettings.Llm().IsGemini ? "Google Gemini"
+    : Uri.TryCreate(jarvisSettings.Llm().BaseUrl, UriKind.Absolute, out var aiUri) ? aiUri.Host : "il servizio AI online");
+var documentsPlugin = builtins.OfType<PcControlCenter.Plugins.Documents.DocumentsPlugin>().Single();
+builder.Services.AddSingleton(documentsPlugin);
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.ILlmClient>(llmClient);
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.JarvisDiagnostics>();
+// Universal command center: typed or spoken commands → a plan of real actions, shown, then run by the Action Engine.
+var commandHistory = new PcControlCenter.Core.Commands.CommandHistory(Path.Combine(options.DataDirectory, "commands", "history.jsonl"));
+localData.Register(commandHistory);
+builder.Services.AddSingleton(sp =>
+{
+    var pm = sp.GetRequiredService<PluginManager>(); // every module's actions registered before plans are checked
+    var center = new PcControlCenter.Core.Commands.CommandCenter(sp.GetRequiredService<ActionEngine>(),
+        () => llmClient, commandHistory); // without a working AI only direct commands are understood
+    PcControlCenter.Plugins.Commands.CommandSuggestionSources.AddAll(center, platform.Apps,
+        () => pm.GetConfiguration(PcControlCenter.Plugins.Applications.ApplicationsPlugin.PluginId), macros, workspaces.Store);
+    return center;
+});
 builder.Services.AddSingleton(sp =>
 {
     sp.GetRequiredService<PluginManager>(); // make sure every module's actions are registered before the tools are listed
@@ -117,7 +172,8 @@ builder.Services.AddSingleton(sp =>
         UseLocalIntents = o.LocalIntents,
         SmartToolSelection = o.SmartToolSelection,
         FastModel = () => string.IsNullOrWhiteSpace(jarvisSettings.Options.FastModel) ? null : jarvisSettings.Options.FastModel.Trim(),
-        Notes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.NotesFolder, localDir: jarvisSettings.MemoryCacheFolder),
+        Notes = auroraNotes,
+        NotesByMeaning = noteMeaning,
         LearnFromChats = () => jarvisSettings.Options.LearnFromChats,
         Contexts = new PcControlCenter.Core.Jarvis.IAssistantContext[] { googleContext },
         Pending = pendingActions,
@@ -142,6 +198,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 builder.Services.AddHostedService<DiscoveryResponder>();
 #if WINDOWS_DESKTOP
 builder.Services.AddHostedService<PcControlCenter.Agent.Desktop.TrayIcon>();
+builder.Services.AddHostedService<PcControlCenter.Agent.Desktop.CommandBar>();
 #endif
 
 // Rate limiting per client address: general API and a much stricter budget for pairing attempts.

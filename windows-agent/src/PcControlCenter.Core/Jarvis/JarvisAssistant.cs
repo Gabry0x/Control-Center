@@ -97,6 +97,8 @@ public sealed class JarvisAssistant
     public TimeSpan ToolTimeout { get; set; } = TimeSpan.FromSeconds(25);
     /// <summary>Long-term memory (notes in a folder, possibly synchronised with a cloud drive); null = none.</summary>
     public AuroraNotes? Notes { get; init; }
+    /// <summary>Search by meaning in the notes (local embedding model); null = by words only.</summary>
+    public NoteMeaning? NotesByMeaning { get; init; }
     /// <summary>Context of recent operations kept by modules (Gmail/Calendar: listed emails, selected event…), shown in the prompt.</summary>
     public IReadOnlyList<IAssistantContext> Contexts { get; init; } = Array.Empty<IAssistantContext>();
     /// <summary>Sensitive operations prepared by tools and waiting for the user's "sì" (see <see cref="PendingActions"/>).</summary>
@@ -293,19 +295,19 @@ public sealed class JarvisAssistant
             {
                 var routeSw = Stopwatch.StartNew();
                 var mode = Briefing.ParseMode(plan.Slots.GetValueOrDefault("mode"));
-                var (weather, day, problem) = await GatherBriefingAsync(cts.Token);
+                var (weather, day, problem, tasks) = await GatherBriefingAsync(cts.Token);
                 Diagnostics.Stage("briefing_data", routeSw.Elapsed.TotalMilliseconds, weather is not null || day is not null);
                 var now = _time.GetLocalNow();
                 try
                 {
-                    success = await RunAiAsync(text, Briefing.Note(mode, now, weather, day, problem), Write, cts.Token);
+                    success = await RunAiAsync(text, Briefing.Note(mode, now, weather, day, problem, tasks), Write, cts.Token);
                 }
                 catch (LlmException e) when (answer.Length == 0)
                 {
                     // No AI right now: the same briefing in plain sentences, from the data already gathered.
                     LastError = DescribeFailure(e);
                     local = true;
-                    var said = Briefing.Fallback(mode, now, weather, day);
+                    var said = Briefing.Fallback(mode, now, weather, day, tasks);
                     Write(said);
                     Remember(new JsonObject { ["role"] = "assistant", ["content"] = said });
                 }
@@ -475,8 +477,20 @@ public sealed class JarvisAssistant
     /// Everything the briefing says, gathered at once: the weather of the phone's place and the day of the Google account
     /// (google_day_overview, read-only), each with its own time limit so a slow service does not hold the briefing.
     /// </summary>
-    private async Task<(WeatherReport? Weather, Briefing.Day? Day, string? GoogleProblem)> GatherBriefingAsync(CancellationToken ct)
+    private async Task<(WeatherReport? Weather, Briefing.Day? Day, string? GoogleProblem, IReadOnlyList<string> Tasks)> GatherBriefingAsync(CancellationToken ct)
     {
+        // Projects (Aurora OS): late tasks and those due today or tomorrow, through the action (so a module turned off stays off).
+        async Task<IReadOnlyList<string>> TasksAsync()
+        {
+            const string tool = "project_agenda";
+            if (!ToolCatalog.Build(_engine.GetDescriptors()).Any(t => t.Name == tool)) return Array.Empty<string>();
+            try
+            {
+                var o = await ExecuteNamedAsync(tool, new JsonObject { ["days"] = 1 }, "briefing", ct);
+                return o.Ok ? Briefing.ReadTasks(o.Data) : Array.Empty<string>();
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return Array.Empty<string>(); }
+        }
         async Task<WeatherReport?> WeatherAsync()
         {
             if (Weather is null || Place is not { IsUsable: true } place) return null;
@@ -500,9 +514,10 @@ public sealed class JarvisAssistant
         }
         var weather = WeatherAsync();
         var day = DayAsync();
-        await Task.WhenAll(weather, day);
+        var tasks = TasksAsync();
+        await Task.WhenAll(weather, day, tasks);
         var (d, problem) = day.Result;
-        return (weather.Result, d, problem);
+        return (weather.Result, d, problem, tasks.Result);
     }
 
     private bool PlanToolsAvailable(IntentPlan plan)
@@ -818,6 +833,8 @@ public sealed class JarvisAssistant
                 var toolMessage = new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.Id, ["content"] = result };
                 messages.Add(toolMessage);
                 Remember(toolMessage);
+                // Private results (a document's summary, an answer from its text) go to the user word for word, never to the model.
+                foreach (var text in TakeUserOnly()) write("\n\n" + text.Trim() + "\n\n");
             }
             if (invalid > MaxInvalidCallsPerTurn)
             {
@@ -1022,7 +1039,7 @@ public sealed class JarvisAssistant
             save["properties"]!["giorni"] = new JsonObject { ["type"] = "integer", ["description"] = "days a temporary note lasts" };
             tools.Add(Tool(SaveNoteTool, "Saves a note in your long-term memory (a file the user can read): facts worth keeping about the user, " +
                 "people, dates, projects, decisions, or anything the user asks you to remember. Same title = the note is updated (rewrite it whole).", save));
-            tools.Add(Tool(SearchNotesTool, "Searches your long-term memory notes by keywords. Use it before saying you don't know something about the user.",
+            tools.Add(Tool(SearchNotesTool, "Searches your long-term memory notes by keywords and meaning. Use it before saying you don't know something about the user.",
                 Schema(("query", "keywords"))));
             if (Regex.IsMatch(IntentRouter.Norm(userText), @"cosa (?:sai|hai imparato|ricordi|ti ricordi)|che cosa sai|hai imparato|tuoi appunti|tua memoria|cosa hai (?:salvato|segnato)"))
             {
@@ -1140,6 +1157,12 @@ public sealed class JarvisAssistant
         }
 
         if (def is null && call.Name == TaskTool) return BackgroundTaskTool(args);
+        if (def is null && call.Name == SearchNotesTool && NotesByMeaning is { } meaning && Notes is not null)
+        {
+            var found = await meaning.SearchAsync(args["query"]?.ToString() ?? "", 5, ct: ct);
+            var rows = new JsonArray(found.Select(h => (JsonNode)Describe(h.Note, h.Excerpt)).ToArray());
+            return (ToolResult("succeeded", found.Count == 0 ? "No note matches" : $"{found.Count} note(s) found", rows), "succeeded");
+        }
         if (def is null && call.Name is SaveNoteTool or SearchNotesTool or DeleteNoteTool or ListNotesTool or SyncMemoryTool) return NoteTool(call.Name, args);
         if (def is null) // memory tools
         {
@@ -1161,8 +1184,37 @@ public sealed class JarvisAssistant
             _recentTools.Enqueue(def.Name);
             while (_recentTools.Count > 6) _recentTools.Dequeue();
         }
+        var data = KeepPrivate(result.Data);
         var max = def.Name switch { "research_web" => MaxResearchResultChars, "gmail_read_thread" => MaxThreadResultChars, "gmail_read_email" or "gmail_get_attachment" => 7000, _ => MaxToolResultChars };
-        return (ToolResult(status, message, result.Data, max), status);
+        return (ToolResult(status, message, data, max), status);
+    }
+
+    private readonly List<string> _userOnly = new();
+
+    /// <summary>
+    /// A result marked private (<c>userOnly</c> text and <c>private</c> data, e.g. what a local model read in a document)
+    /// is shown to the user directly and removed from what the online model receives.
+    /// </summary>
+    private JsonNode? KeepPrivate(JsonNode? data)
+    {
+        if (data is not JsonObject o || (!o.ContainsKey("userOnly") && !o.ContainsKey("private"))) return data;
+        var copy = o.DeepClone().AsObject();
+        if (copy["userOnly"]?.ToString() is { Length: > 0 } text) lock (_userOnly) _userOnly.Add(text);
+        copy.Remove("userOnly");
+        copy.Remove("private");
+        copy["keptPrivate"] = "The result was already given to the user word for word and is private: you do not receive it. Do not repeat, " +
+                              "summarize or guess it; add at most one short sentence (e.g. offer to save it or to add the deadlines to the calendar).";
+        return copy;
+    }
+
+    private List<string> TakeUserOnly()
+    {
+        lock (_userOnly)
+        {
+            var list = _userOnly.ToList();
+            _userOnly.Clear();
+            return list;
+        }
     }
 
     private async Task<ActionResult> RunActionAsync(AiToolDefinition def, JsonObject args, string id, string origin, CancellationToken ct)
@@ -1195,9 +1247,18 @@ public sealed class JarvisAssistant
         }
         var status = result.Status.ToString().ToLowerInvariant();
         Emit("action", new JsonObject { ["tool"] = def.Name, ["status"] = status, ["message"] = result.Message, ["durationMs"] = Math.Round(sw.Elapsed.TotalMilliseconds) });
-        Trace(def.Name, args.ToJsonString(), status, result.Message, sw.Elapsed.TotalMilliseconds, origin);
+        Trace(def.Name, Redacted(def.ActionType, args), status, result.Message, sw.Elapsed.TotalMilliseconds, origin);
         Diagnostics.Stage("tool", sw.Elapsed.TotalMilliseconds, result.IsSuccess);
         return result;
+    }
+
+    /// <summary>Arguments for the diagnostics trace, without personal content (parameters marked private).</summary>
+    private string Redacted(string actionType, JsonObject args)
+    {
+        if (_engine.FindDescriptor(actionType) is not { } d || !d.Parameters.Any(p => p.Private)) return args.ToJsonString();
+        var copy = args.DeepClone().AsObject();
+        foreach (var p in d.Parameters.Where(p => p.Private)) if (copy[p.Name] is { } v) copy[p.Name] = $"[{v.ToString().Length} caratteri]";
+        return copy.ToJsonString();
     }
 
     private void Trace(string tool, string args, string status, string message, double ms, string origin) =>

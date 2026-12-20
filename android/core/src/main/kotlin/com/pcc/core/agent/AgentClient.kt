@@ -282,6 +282,110 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         if (e.status == 404 || e.status == 405) null else throw e
     }
 
+    // ---- Macros made in the app, copied to the PC (Aurora and the command center run them there) ----
+    /** Replaces the PC's copy of the macros. False when the agent is older and has no place for them. */
+    suspend fun uploadMacros(macros: List<com.pcc.core.model.Macro>): Boolean = try {
+        call("PUT", "/macros", JsonElement.serializer(), com.pcc.core.macros.MacroSync.payload(macros).toString(), timeoutMs = 20_000)
+        true
+    } catch (e: HttpException) {
+        if (e.status == 404 || e.status == 405) false else throw e
+    }
+
+    // ---- Command center (Aurora OS): the PC plans, checks and runs; the app shows ----
+    /** The PC's command center over this connection. */
+    val commands: com.pcc.core.commands.CommandApi get() = object : com.pcc.core.commands.CommandApi {
+        override suspend fun plan(text: String) =
+            call("POST", "/commands/plan", com.pcc.core.commands.CommandPlan.serializer(), buildJsonObject { put("text", text) }.toString(), timeoutMs = 40_000)
+        override suspend fun run(planId: String, confirmationToken: String?) =
+            call("POST", "/commands/run", com.pcc.core.commands.CommandRun.serializer(),
+                buildJsonObject { put("planId", planId); confirmationToken?.let { put("confirmationToken", it) } }.toString(), timeoutMs = 120_000)
+        override suspend fun history(limit: Int) =
+            call("GET", "/commands/history?limit=$limit", ListSerializer(com.pcc.core.commands.CommandRun.serializer()), timeoutMs = 10_000)
+        override suspend fun suggest(text: String, max: Int) =
+            call("GET", "/commands/suggest?q=${java.net.URLEncoder.encode(text, "UTF-8")}&max=$max", ListSerializer(com.pcc.core.commands.CommandSuggestion.serializer()), timeoutMs = 10_000)
+    }
+
+    /** The PC's ambienti (Aurora OS workspaces) and monitors. */
+    val ambienti: com.pcc.core.commands.AmbientiApi get() = object : com.pcc.core.commands.AmbientiApi {
+        override suspend fun list() = call("GET", "/workspaces", ListSerializer(com.pcc.core.commands.Ambiente.serializer()), timeoutMs = 10_000)
+        override suspend fun save(a: com.pcc.core.commands.Ambiente) =
+            call("PUT", "/workspaces", com.pcc.core.commands.Ambiente.serializer(), json.encodeToString(com.pcc.core.commands.Ambiente.serializer(), a), timeoutMs = 15_000)
+        override suspend fun delete(id: String) { call("DELETE", "/workspaces/${java.net.URLEncoder.encode(id, "UTF-8")}", JsonElement.serializer(), timeoutMs = 10_000) }
+        override suspend fun displays() = call("GET", "/displays", ListSerializer(com.pcc.core.commands.DisplayInfo.serializer()), timeoutMs = 10_000)
+        override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = this@AgentClient.execute(action, ActionSource.USER, confirmationToken)
+    }
+
+    /** File search in the folders authorised on the PC. */
+    val files: com.pcc.core.commands.FilesApi get() = object : com.pcc.core.commands.FilesApi {
+        private val folders = com.pcc.core.commands.SearchFolders.serializer()
+        private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        override suspend fun search(query: String, kind: String?, days: Int?) = call("GET",
+            "/files/search?q=${enc(query)}" + (kind?.let { "&kind=${enc(it)}" } ?: "") + (days?.let { "&days=$it" } ?: ""),
+            ListSerializer(com.pcc.core.commands.FoundFile.serializer()), timeoutMs = 15_000)
+        override suspend fun folders() = call("GET", "/files/folders", folders, timeoutMs = 10_000)
+        override suspend fun addFolder(path: String) = call("POST", "/files/folders", folders,
+            json.encodeToString(JsonObject.serializer(), buildJsonObject { put("path", path) }), timeoutMs = 15_000)
+        override suspend fun removeFolder(id: String) = call("DELETE", "/files/folders/${enc(id)}", folders, timeoutMs = 10_000)
+        override suspend fun setOptions(options: com.pcc.core.commands.FileSearchOptions) = call("PUT", "/files/options", folders,
+            json.encodeToString(com.pcc.core.commands.FileSearchOptions.serializer(), options), timeoutMs = 10_000)
+        override suspend fun reindex() = call("POST", "/files/reindex", folders, "{}", timeoutMs = 10_000)
+        override suspend fun browse(path: String?) = call("GET", "/files/browse" + (path?.let { "?path=${enc(it)}" } ?: ""),
+            com.pcc.core.commands.BrowseResult.serializer(), timeoutMs = 10_000)
+        override suspend fun clearIndex() {
+            call("DELETE", "/storage/file-index", JsonElement.serializer(), timeoutMs = 15_000)
+            // The Memoria's vectors for search by meaning go too (missing when the PC has no embedding model wired).
+            runCatching { call("DELETE", "/storage/memory-vectors", JsonElement.serializer(), timeoutMs = 15_000) }
+        }
+        override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = this@AgentClient.execute(action, ActionSource.USER, confirmationToken)
+        override suspend fun meaning() = call("GET", "/files/meaning", com.pcc.core.commands.MeaningInfo.serializer(), timeoutMs = 10_000)
+        override suspend fun pullMeaningModel() = call("POST", "/files/meaning/pull", com.pcc.core.commands.MeaningInfo.serializer(), "{}", timeoutMs = 15_000)
+    }
+
+    /** Documents on the PC: the local model (Ollama) and the actions documents.* (results come back only to the app). */
+    val documents: com.pcc.core.commands.DocumentsApi get() = object : com.pcc.core.commands.DocumentsApi {
+        private val info = com.pcc.core.commands.LocalModelInfo.serializer()
+        override suspend fun model() = call("GET", "/documents/model", info, timeoutMs = 10_000)
+        override suspend fun setModel(name: String) = call("PUT", "/documents/model", info,
+            json.encodeToString(JsonObject.serializer(), buildJsonObject { put("localModel", name) }), timeoutMs = 10_000)
+        override suspend fun pull() = call("POST", "/documents/model/pull", info, "{}", timeoutMs = 15_000)
+        override suspend fun installOllama() { call("POST", "/documents/model/install", JsonElement.serializer(), "{}", timeoutMs = 10_000) }
+        /** A long document on a small local model can take minutes: wait longer than for other actions. */
+        override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = call("POST", "/actions/execute", ActionResult.serializer(),
+            json.encodeToString(ExecuteBody.serializer(), ExecuteBody(action, ActionSource.USER, confirmationToken)), timeoutMs = 300_000)
+    }
+
+    /** Aurora's memory (Memoria): notes in the memory folder on the PC. */
+    val memory: com.pcc.core.commands.MemoryApi get() = object : com.pcc.core.commands.MemoryApi {
+        private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        private val note = com.pcc.core.commands.MemoryNote.serializer()
+        override suspend fun list(query: String?, area: String?, review: Boolean) = call("GET",
+            "/memory/notes?" + listOfNotNull(query?.let { "q=${enc(it)}" }, area?.let { "area=${enc(it)}" }, if (review) "filter=review" else null).joinToString("&"),
+            com.pcc.core.commands.MemoryList.serializer(), timeoutMs = 15_000)
+        override suspend fun note(id: String) = call("GET", "/memory/note?id=${enc(id)}", note, timeoutMs = 10_000)
+        override suspend fun save(edit: com.pcc.core.commands.NoteEdit) = call("PUT", "/memory/note", note,
+            json.encodeToString(com.pcc.core.commands.NoteEdit.serializer(), edit), timeoutMs = 15_000)
+        override suspend fun delete(id: String) { call("DELETE", "/memory/note?id=${enc(id)}", JsonElement.serializer(), timeoutMs = 10_000) }
+        override suspend fun confirm(id: String) = call("POST", "/memory/note/confirm?id=${enc(id)}", note, "{}", timeoutMs = 10_000)
+        override suspend fun sync() = call("POST", "/memory/sync", com.pcc.core.commands.MemoryStatus.serializer(), "{}", timeoutMs = 30_000)
+    }
+
+    /** Projects and tasks in Aurora's memory folder on the PC (the user's own changes). */
+    val projects: com.pcc.core.commands.ProjectsApi get() = object : com.pcc.core.commands.ProjectsApi {
+        private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        private val project = com.pcc.core.commands.ProjectInfo.serializer()
+        override suspend fun overview() = call("GET", "/projects", com.pcc.core.commands.ProjectsOverview.serializer(), timeoutMs = 15_000)
+        override suspend fun create(name: String, description: String?, deadline: String?) = call("POST", "/projects", project,
+            json.encodeToString(com.pcc.core.commands.ProjectPatch.serializer(), com.pcc.core.commands.ProjectPatch(name = name, description = description, deadline = deadline)), timeoutMs = 15_000)
+        override suspend fun update(id: String, patch: com.pcc.core.commands.ProjectPatch) = call("PUT", "/projects/${enc(id)}", project,
+            json.encodeToString(com.pcc.core.commands.ProjectPatch.serializer(), patch), timeoutMs = 15_000)
+        override suspend fun delete(id: String) { call("DELETE", "/projects/${enc(id)}", JsonElement.serializer(), timeoutMs = 15_000) }
+        override suspend fun addTasks(id: String, tasks: List<com.pcc.core.commands.NewTask>) = call("POST", "/projects/${enc(id)}/tasks", project,
+            json.encodeToString(JsonObject.serializer(), buildJsonObject { put("tasks", json.encodeToJsonElement(ListSerializer(com.pcc.core.commands.NewTask.serializer()), tasks)) }), timeoutMs = 15_000)
+        override suspend fun updateTask(id: String, taskId: String, patch: com.pcc.core.commands.TaskPatch) = call("PUT", "/projects/${enc(id)}/tasks/${enc(taskId)}", project,
+            json.encodeToString(com.pcc.core.commands.TaskPatch.serializer(), patch), timeoutMs = 15_000)
+        override suspend fun deleteTask(id: String, taskId: String) = call("DELETE", "/projects/${enc(id)}/tasks/${enc(taskId)}", project, timeoutMs = 15_000)
+    }
+
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
     val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }
