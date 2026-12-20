@@ -112,9 +112,9 @@ credential folders). The index (SQLite FTS5) is local, in the agent's data folde
 | DELETE | `/files/folders/{id}` | stops searching it and drops its part of the index; files are not touched. |
 | PUT | `/files/options` | `{readContents, autoUpdate, allowChanges, searchByMeaning}`. `searchByMeaning` (default on) adds search by meaning with the local embedding model; turning it off deletes the vectors. `allowChanges` (rename/move/copy/recycle) starts off and is never changed by an action. Turning `readContents` on or off rebuilds the index. |
 | POST | `/files/reindex` | rescans every folder (only changed files are read again). |
-| GET | `/files/search?q=&kind=&days=&max=` | `[{id, name, place: "Documenti › Casa", extension, size, modified, foundIn: name\|text\|name+text\|meaning, snippet?}]`. Words (FTS5) and meaning (EmbeddingGemma in the local Ollama, when downloaded) are merged by rank; without the model it is words only. The snippet (matching words in «») is for the paired app only. |
+| GET | `/files/search?q=&kind=&days=&max=` | `[{id, name, place: "Documenti › Casa", extension, size, modified, foundIn: name\|text\|name+text\|meaning, snippet?}]`. Words (FTS5) and meaning (EmbeddingGemma 2 in the local Ollama, when downloaded) are merged by rank; without the model it is words only. The snippet (matching words in «») is for the paired app only. |
 | GET | `/files/meaning` | `{enabled, modelReady, model, withVector, files, ollama, pullPercent?, pullError?}`: search by meaning, how many files already have a vector (max 50,000, files with text first). |
-| POST | `/files/meaning/pull` | downloads the embedding model (`embeddinggemma`) into the local Ollama in the background; progress in GET. |
+| POST | `/files/meaning/pull` | downloads the embedding model (`embeddinggemma-2:270m`, EmbeddingGemma 2 text-only) into the local Ollama in the background; progress in GET. |
 | GET | `/files/browse?path=` | folder picker: no `path` → usual folders and drives; else `{path, parent, refusal?, dirs: [{name, path}]}`. |
 
 Actions (category `files`; they take the `id` from a search, so no disk path reaches the AI or the audit log; the AI gets

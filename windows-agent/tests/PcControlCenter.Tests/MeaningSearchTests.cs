@@ -255,15 +255,15 @@ public class MeaningSearchTests
     [Fact]
     public async Task EmbeddingGemma_runs_in_the_local_Ollama_with_its_prompts_and_unloads_soon()
     {
-        var http = new EmbedOllama(new[] { "gemma3:4b", "embeddinggemma:latest" });
+        var http = new EmbedOllama(new[] { "gemma3:4b", "embeddinggemma-2:270m" });
         var ollama = new OllamaTextModel(() => new DocumentSettings(), http);
         var embedder = new OllamaEmbedder(ollama);
         Assert.True(await embedder.ReadyAsync(default));
-        Assert.Equal("embeddinggemma", embedder.Model);
+        Assert.Equal("embeddinggemma-2:270m", embedder.Model);
 
         var v = await embedder.EmbedAsync(new[] { "bolletta luce" }, query: true, default);
         Assert.Equal(new[] { 0.6f, 0.8f }, v[0].Take(2).Select(x => MathF.Round(x, 3)));
-        Assert.Equal("embeddinggemma", http.LastEmbed!["model"]!.ToString());
+        Assert.Equal("embeddinggemma-2:270m", http.LastEmbed!["model"]!.ToString());
         Assert.Equal(OllamaTextModel.KeepAlive, http.LastEmbed["keep_alive"]!.ToString());
         Assert.Equal("task: search result | query: bolletta luce", http.LastEmbed["input"]![0]!.ToString());
 

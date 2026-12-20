@@ -17,7 +17,7 @@ Aurora OS è la scheda dell'app con sei moduli: **Comandi**, **Ambienti**, **Fil
 | Stessa rete Wi‑Fi di casa | app e PC parlano solo in rete locale (da fuori casa vedi [Fuori casa](FUORI-CASA.md)) | |
 | [Ollama](https://ollama.com/download) (gratis) | fa girare i modelli sul PC, senza internet | circa 1 GB |
 | Modello **gemma3:4b** | legge e riassume i documenti, trova scadenze e attività | circa 3,3 GB |
-| Modello **embeddinggemma** | ricerca per significato in File e Memoria | circa 0,6 GB |
+| Modello **embeddinggemma-2:270m** (EmbeddingGemma 2, solo testo) | ricerca per significato in File e Memoria | circa 0,35 GB |
 
 I due modelli sono piccoli apposta: stanno in una scheda video da 6 GB e si caricano solo quando servono (si
 scaricano dalla memoria 2 minuti dopo l'ultimo uso). Funzionano anche senza scheda video, solo più lenti.
@@ -57,7 +57,7 @@ si apre sul PC la pagina di download.
 3. Ollama parte da solo e resta in background (icona a forma di lama vicino all'orologio). Ascolta solo sul PC
    (`127.0.0.1:11434`): nessun altro dispositivo in rete lo può usare.
 
-> Serve una versione recente di Ollama: EmbeddingGemma richiede almeno la 0.11.10. Se hai già Ollama da tempo,
+> Serve una versione recente di Ollama, perché EmbeddingGemma 2 è uscito da poco. Se hai già Ollama da tempo,
 > aggiornalo dall'icona (*Restart to update*) o reinstallalo.
 
 ## Passo 4. Scarica Gemma 3 4B (documenti)
@@ -73,16 +73,16 @@ ollama pull gemma3:4b
 
 Per provarlo: *Aurora OS → File*, cerca un PDF, toccalo e scegli **Riassumi, dati e scadenze, domande**.
 
-## Passo 5. Scarica EmbeddingGemma (ricerca per significato)
+## Passo 5. Scarica EmbeddingGemma 2 (ricerca per significato)
 
 **Dall'app:** *Aurora OS → File → Cartelle autorizzate*. Sotto «Cerca anche per significato» c'è
-**Scarica embeddinggemma**. Dopo il download il PC prepara i file un po' alla volta (la riga dice «Preparo i file:
+**Scarica embeddinggemma-2:270m**. Dopo il download il PC prepara i file un po' alla volta (la riga dice «Preparo i file:
 120 di 3.400») senza bloccare il computer.
 
 **A mano:**
 
 ```
-ollama pull embeddinggemma
+ollama pull embeddinggemma-2:270m
 ```
 
 Da quel momento:

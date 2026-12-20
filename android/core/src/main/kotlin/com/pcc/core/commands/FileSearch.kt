@@ -56,7 +56,7 @@ data class FileSearchOptions(
 data class MeaningInfo(
     val enabled: Boolean = false,
     val modelReady: Boolean = false,
-    val model: String = "embeddinggemma",
+    val model: String = "embeddinggemma-2:270m",
     val withVector: Int = 0,
     val files: Int = 0,
     /** Ollama answers on the PC. */
@@ -249,7 +249,7 @@ class FileSearchController(private val api: () -> FilesApi?) {
             m.pullError != null -> "Download non riuscito: ${m.pullError}"
             m.pullPercent != null && m.pullPercent < 100 -> "Scarico ${m.model}… ${m.pullPercent}%"
             !m.ollama -> "Serve Ollama sul PC (lo installi da Documenti)"
-            !m.modelReady -> "Manca ${m.model} (circa 0,6 GB): scaricalo per cercare anche per significato"
+            !m.modelReady -> "Manca ${m.model} (circa 0,35 GB): scaricalo per cercare anche per significato"
             m.files == 0 -> "Pronta: aggiungi una cartella"
             m.withVector < m.files -> "Preparo i file: %,d di %,d".format(java.util.Locale.ITALIAN, m.withVector, m.files)
             else -> "Attiva su %,d file".format(java.util.Locale.ITALIAN, m.files)

@@ -68,12 +68,12 @@ class FileSearchTest {
         val c = FileSearchController { api }
         c.loadMeaning()
         val m = c.state.value.meaning!!
-        assertEquals("Manca embeddinggemma (circa 0,6 GB): scaricalo per cercare anche per significato", FileSearchController.meaningLine(m))
+        assertEquals("Manca embeddinggemma-2:270m (circa 0,35 GB): scaricalo per cercare anche per significato", FileSearchController.meaningLine(m))
         assertTrue(FileSearchController.canDownloadMeaning(m))
         c.downloadMeaningModel()
         assertEquals(1, api.pulls)
         val pulling = c.state.value.meaning!!
-        assertEquals("Scarico embeddinggemma… 0%", FileSearchController.meaningLine(pulling))
+        assertEquals("Scarico embeddinggemma-2:270m… 0%", FileSearchController.meaningLine(pulling))
         assertTrue(!FileSearchController.canDownloadMeaning(pulling), "no second download while one runs")
 
         val ready = MeaningInfo(enabled = true, ollama = true, modelReady = true, withVector = 1200, files = 3400)

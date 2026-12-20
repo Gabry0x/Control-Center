@@ -195,7 +195,7 @@ Una scheda dell'app con sei moduli, che si usano anche parlando con Aurora
 - **Comandi**: «apri Discord e Spotify», «chiudi tutto quello che riguarda il gaming»: il comando diventa un piano di
   azioni vere, mostrato prima di partire. Sul PC anche con **Ctrl+Alt+Spazio**.
 - **Ambienti**: un tocco (o «attiva l'ambiente Lavoro») apre le app giuste e mette le finestre sul loro monitor.
-- **File**: ricerca nelle sole cartelle autorizzate, per nome, contenuto e, con EmbeddingGemma locale, per
+- **File**: ricerca nelle sole cartelle autorizzate, per nome, contenuto e, con EmbeddingGemma 2 locale, per
   significato; rinomina, sposta, copia e Cestino spenti finché non li accendi, sempre con conferma.
 - **Documenti**: riassunti, dati, scadenze e domande su PDF, Word, Excel con Gemma 3 4B sul PC; l'AI online solo se lo
   chiedi, una volta per volta. Crea anche documenti Word, PDF e Markdown.
@@ -259,7 +259,7 @@ dispositivi Tuya).
 | SteelSeries GG con Sonar | mixer Sonar e VU meter |
 | Chiave [Google AI Studio](https://aistudio.google.com/apikey) | Aurora con Gemini (gratis) |
 | Client OAuth "App desktop" su [Google Cloud Console](https://console.cloud.google.com/) | Aurora con Gmail e Calendar ([guida](documentation/GOOGLE.md)) |
-| [Ollama](https://ollama.com/download) con `gemma3:4b` e `embeddinggemma` | Aurora OS: documenti letti sul PC e ricerca per significato ([guida passo passo](documentation/AURORA-OS.md)) |
+| [Ollama](https://ollama.com/download) con `gemma3:4b` e `embeddinggemma-2:270m` | Aurora OS: documenti letti sul PC e ricerca per significato ([guida passo passo](documentation/AURORA-OS.md)) |
 
 ## Configurazione
 

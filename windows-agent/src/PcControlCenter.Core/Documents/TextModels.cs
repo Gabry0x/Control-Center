@@ -23,8 +23,8 @@ public sealed record DocumentSettings
     public string OllamaUrl { get; init; } = DefaultUrl;
     /// <summary>Small on purpose: about 3.3 GB, fits a 6 GB graphics card.</summary>
     public string LocalModel { get; init; } = DefaultModel;
-    public const string DefaultEmbeddingModel = "embeddinggemma";
-    /// <summary>For search by meaning (files, Memoria): about 0.6 GB, loaded only while it works.</summary>
+    public const string DefaultEmbeddingModel = "embeddinggemma-2:270m";
+    /// <summary>For search by meaning (files, Memoria): EmbeddingGemma 2, text-only variant (about 0.35 GB), loaded only while it works.</summary>
     public string EmbeddingModel { get; init; } = DefaultEmbeddingModel;
 }
 

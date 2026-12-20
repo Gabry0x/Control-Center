@@ -57,7 +57,7 @@ public static class FileSearchEndpoints
         secured.MapGet("/files/meaning", async (FileSearchService s, PcControlCenter.Plugins.Documents.DocumentsPlugin docs, CancellationToken ct) =>
             Results.Ok(await Meaning(s, docs, ct)));
 
-        // Downloads EmbeddingGemma into the local Ollama (about 0.6 GB); progress in GET /files/meaning.
+        // Downloads EmbeddingGemma into the local Ollama (text-only EmbeddingGemma 2, about 0.35 GB); progress in GET /files/meaning.
         secured.MapPost("/files/meaning/pull", async (FileSearchService s, PcControlCenter.Plugins.Documents.DocumentsPlugin docs, CancellationToken ct) =>
         {
             docs.Local.StartPull(docs.Local.EmbeddingModel);
