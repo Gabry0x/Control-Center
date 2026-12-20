@@ -81,6 +81,11 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   segnato «da verificare» si rivede con Giusto / Correggi / Cancella. «salva il riassunto del contratto in memoria»:
   dopo un riassunto o i dati di un documento, Aurora lo salva come nota con il documento come fonte, chiedendo prima
   (la cartella può essere su Drive) e senza mai sostituire una nota esistente. Il testo delle note non va nei registri.
+- **Aurora OS, fase 7 (Memoria nell'app).** Nella scheda Aurora OS c'è Memoria: cerchi tra le note, filtri per area,
+  apri una nota con i suoi collegamenti (→ quelle che cita, ← quelle che la citano, + quelle ancora da scrivere), la
+  modifichi (titolo, area, stato, scadenza) o la elimini; «Rivedi» mostra quello che Aurora ha imparato da sola con
+  Giusto / Correggi / Cancella. In Documenti, «Salva in Memoria» sotto il riassunto e i dati. I moduli in alto
+  scorrono di lato quando non stanno nello schermo.
 ### Fixed
 - I moduli che hanno un loro testo di conferma (es. «Attivare l'ambiente …?») mostravano quello generico.
 

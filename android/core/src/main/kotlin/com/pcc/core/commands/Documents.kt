@@ -188,6 +188,12 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
         run(action)
     }
 
+    /** Saves the last summary (or key data) of the document as a note in Aurora's memory, the document as source. */
+    suspend fun remember() {
+        val doc = _state.value.document ?: return
+        run(ActionDefinition(type = "documents.remember", parameters = buildJsonObject { put("id", doc.id) }))
+    }
+
     // ---- creating ----
 
     suspend fun draft(cloud: Boolean = false) {
@@ -263,7 +269,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
             else -> {
                 val local = action.parameters["cloud"]?.jsonPrimitive?.booleanOrNull != true
                 val model = runCatching { a.model() }.getOrNull()
-                val offer = local && action.type != "documents.create" && model != null && !model.ready
+                val offer = local && action.type != "documents.create" && action.type != "documents.remember" && model != null && !model.ready
                 _state.update {
                     it.copy(busy = false, model = model ?: it.model, cloudOffer = offer,
                         error = if (offer) null else r.message.ifBlank { "Non riuscito" })

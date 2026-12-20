@@ -338,7 +338,7 @@ public sealed class AuroraNotes
             var same = Find(title);
             if (same is not null && (old is null || same.File != old.File))
                 throw new ArgumentException($"C'è già una nota «{same.Title}»: cambia titolo o modifica quella");
-            var saved = Save(title, text, area ?? old?.Area, status ?? old?.Status, expires, learned: false, source: old?.Source);
+            var saved = Save(title, text, area ?? old?.Area, status ?? old?.Status, expires ?? old?.Expires, learned: false, source: old?.Source);
             if (old is not null && !string.Equals(old.File, saved.File, StringComparison.OrdinalIgnoreCase) && Fold(old.Title) != Fold(saved.Title))
             {
                 Store.Delete(Rel(old.File));

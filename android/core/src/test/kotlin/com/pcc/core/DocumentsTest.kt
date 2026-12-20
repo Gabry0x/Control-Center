@@ -197,6 +197,19 @@ class DocumentsTest {
     }
 
     @Test
+    fun summary_goes_to_memoria_on_request() = runTest {
+        val api = FakeDocs()
+        val c = DocumentsController({ api }, { FakeFiles() })
+        c.choose(lease)
+        c.summarize()
+        c.remember()
+        val a = api.executed.last().first
+        assertEquals("documents.remember", a.type)
+        assertEquals(12, a.parameters["id"]!!.jsonPrimitive.content.toInt())
+        assertEquals("Pronto", c.state.value.notice)
+    }
+
+    @Test
     fun model_choice_and_download_reach_the_pc() = runTest {
         val api = FakeDocs(LocalModelInfo("modelMissing", "gemma3:4b"))
         val c = DocumentsController({ api }, { FakeFiles() })

@@ -137,6 +137,8 @@ class AppContainer(context: Context) {
     val files = com.pcc.core.commands.FileSearchController { agent()?.files }
     /** Documents read and worked on by the PC's local model (Aurora OS tab → Documenti). */
     val documents = com.pcc.core.commands.DocumentsController({ agent()?.documents }, { agent()?.files })
+    /** Aurora's memory notes on the PC (Aurora OS tab → Memoria). */
+    val memory = com.pcc.core.commands.MemoryController { agent()?.memory }
 
     private val _profileImported = MutableStateFlow<String?>(null)
     /** Name of the device whose settings were just copied here (shown once by the root composable), else null. */

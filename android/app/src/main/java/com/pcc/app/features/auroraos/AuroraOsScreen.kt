@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -108,8 +109,9 @@ fun AuroraOsScreen() {
                 Text("Aurora OS", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
                 StatusPill(if (online) "PC online" else "PC non collegato", if (online) Tokens.ok else Tokens.muted)
             }
-            ModuleSwitch(listOf("Comandi", "Ambienti", "File", "Documenti"), module) { module = it }
-            if (module == 3) DocumentsSection(online)
+            ModuleSwitch(listOf("Comandi", "Ambienti", "File", "Documenti", "Memoria"), module) { module = it }
+            if (module == 4) MemorySection(online)
+            else if (module == 3) DocumentsSection(online)
             else if (module == 2) FilesSection(online, onAnalyze = { f -> c.documents.choose(f); module = 3 })
             else if (module == 1) AmbientiSection(online) else {
                 HudLabel("Comandi")
@@ -179,22 +181,24 @@ fun AuroraOsScreen() {
     }
 }
 
-/** Comandi | Ambienti (later also the other modules): one pill per module, the chosen one lit. */
+/** One pill per module, the chosen one lit; scrolls sideways when the modules do not fit (phone). */
 @Composable
 private fun ModuleSwitch(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Tokens.radiusM)).padding(4.dp),
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(Tokens.radiusM))
+            .horizontalScroll(rememberScrollState()).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         labels.forEachIndexed { i, label ->
             val on = i == selected
             Box(
-                Modifier.weight(1f).heightIn(min = 44.dp)
+                Modifier.widthIn(min = 72.dp).heightIn(min = 44.dp)
                     .background(if (on) Tokens.violet.copy(alpha = 0.28f) else Color.Transparent, RoundedCornerShape(Tokens.radiusS))
-                    .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) }),
+                    .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) })
+                    .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = if (on) Tokens.violetLight else MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(label, maxLines = 1, color = if (on) Tokens.violetLight else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
             }
         }

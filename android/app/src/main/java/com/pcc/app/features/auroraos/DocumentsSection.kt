@@ -261,8 +261,12 @@ private fun AnalyzeView(state: DocumentsUiState) {
             if (state.summary == null) Text("Il PC legge il documento e lo riassume con il modello locale.", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             else Text(state.summary!!, style = MaterialTheme.typography.bodyMedium)
-            Button(onClick = { scope.launch { dc.summarize() } }, enabled = !state.busy, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
-                Text(if (state.summary == null) "Riassumi" else "Rifai il riassunto")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                Button(onClick = { scope.launch { dc.summarize() } }, enabled = !state.busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(if (state.summary == null) "Riassumi" else "Rifai il riassunto")
+                }
+                if (state.summary != null) OutlinedButton(onClick = { scope.launch { dc.remember() } }, enabled = !state.busy,
+                    modifier = Modifier.heightIn(min = 48.dp)) { Text("Salva in Memoria") }
             }
         }
         DocTab.DATA -> PccCard(Modifier.fillMaxWidth()) {
@@ -277,6 +281,9 @@ private fun AnalyzeView(state: DocumentsUiState) {
                 }
                 if (state.dates.isNotEmpty()) OutlinedButton(onClick = { scope.launch { dc.addDatesToCalendar() } }, enabled = !state.busy,
                     modifier = Modifier.heightIn(min = 48.dp)) { Text("Aggiungi le scadenze al calendario") }
+            }
+            if (state.fields.isNotEmpty() || state.dates.isNotEmpty()) TextButton(onClick = { scope.launch { dc.remember() } }, enabled = !state.busy) {
+                Text("Salva i dati in Memoria")
             }
             if (state.dates.isNotEmpty()) Text("Ogni scadenza diventa un evento di tutto il giorno nel tuo Google Calendar (serve Google collegato ad Aurora).",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))

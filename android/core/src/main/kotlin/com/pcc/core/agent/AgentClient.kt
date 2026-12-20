@@ -348,6 +348,21 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
             json.encodeToString(ExecuteBody.serializer(), ExecuteBody(action, ActionSource.USER, confirmationToken)), timeoutMs = 300_000)
     }
 
+    /** Aurora's memory (Memoria): notes in the memory folder on the PC. */
+    val memory: com.pcc.core.commands.MemoryApi get() = object : com.pcc.core.commands.MemoryApi {
+        private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        private val note = com.pcc.core.commands.MemoryNote.serializer()
+        override suspend fun list(query: String?, area: String?, review: Boolean) = call("GET",
+            "/memory/notes?" + listOfNotNull(query?.let { "q=${enc(it)}" }, area?.let { "area=${enc(it)}" }, if (review) "filter=review" else null).joinToString("&"),
+            com.pcc.core.commands.MemoryList.serializer(), timeoutMs = 15_000)
+        override suspend fun note(id: String) = call("GET", "/memory/note?id=${enc(id)}", note, timeoutMs = 10_000)
+        override suspend fun save(edit: com.pcc.core.commands.NoteEdit) = call("PUT", "/memory/note", note,
+            json.encodeToString(com.pcc.core.commands.NoteEdit.serializer(), edit), timeoutMs = 15_000)
+        override suspend fun delete(id: String) { call("DELETE", "/memory/note?id=${enc(id)}", JsonElement.serializer(), timeoutMs = 10_000) }
+        override suspend fun confirm(id: String) = call("POST", "/memory/note/confirm?id=${enc(id)}", note, "{}", timeoutMs = 10_000)
+        override suspend fun sync() = call("POST", "/memory/sync", com.pcc.core.commands.MemoryStatus.serializer(), "{}", timeoutMs = 30_000)
+    }
+
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
     val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }
