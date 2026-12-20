@@ -51,7 +51,7 @@ class FileSearchTest {
         var meaningInfo = MeaningInfo(enabled = true, ollama = true, modelReady = false)
         var pulls = 0
         override suspend fun meaning() = meaningInfo.copy(enabled = folders.options.searchByMeaning)
-        override suspend fun pullMeaningModel(): MeaningInfo { pulls++; meaningInfo = meaningInfo.copy(pullPercent = 0); return meaning() }
+        override suspend fun pullMeaningModel(images: Boolean): MeaningInfo { pulls++; meaningInfo = meaningInfo.copy(pullPercent = 0); return meaning() }
         override suspend fun execute(action: ActionDefinition, confirmationToken: String?): ActionResult {
             executed += action to confirmationToken
             if (action.type != "files.open_found" && confirmationToken == null)

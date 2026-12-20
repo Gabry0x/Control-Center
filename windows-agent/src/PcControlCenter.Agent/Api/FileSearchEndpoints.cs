@@ -69,13 +69,14 @@ public static class FileSearchEndpoints
         });
 
         // A small preview of a found picture for the paired app: made in memory, never stored, only files of authorised folders.
+        // As JSON with base64, like the application icons (the app's HTTP client reads text).
         secured.MapGet("/files/{id:long}/thumbnail", async (long id, FileSearchService s, HttpContext http, CancellationToken ct) =>
         {
-            if (s.Resolve(id) is not { } r || !ImagePrep.IsReadable(r.File.Extension)) return Results.NotFound();
+            if (s.Resolve(id) is not { } r || !ImagePrep.IsReadable(r.File.Extension)) return Results.NotFound(new { error = "No preview" });
             var jpeg = await Task.Run(() => ImagePrep.Thumbnail(r.FullPath), ct);
-            if (jpeg is null) return Results.NotFound();
-            http.Response.Headers.CacheControl = "private, max-age=600";
-            return Results.File(jpeg, "image/jpeg");
+            if (jpeg is null) return Results.NotFound(new { error = "No preview" });
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.Ok(new { jpeg = Convert.ToBase64String(jpeg) });
         });
 
         // Search by meaning (EmbeddingGemma on this PC): on/off, model present, how many files can be found by meaning.

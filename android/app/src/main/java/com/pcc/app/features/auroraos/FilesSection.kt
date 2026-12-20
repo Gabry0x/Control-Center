@@ -1,7 +1,11 @@
 package com.pcc.app.features.auroraos
 
 import androidx.activity.compose.BackHandler
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,7 +13,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +36,9 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Collections
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Search
@@ -52,11 +63,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -74,7 +90,9 @@ import com.pcc.core.commands.FileKind
 import com.pcc.core.commands.FileSearchController
 import com.pcc.core.commands.FoundFile
 import com.pcc.core.commands.SearchFolders
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 /**
@@ -137,20 +155,44 @@ fun FilesSection(online: Boolean, onAnalyze: (FoundFile) -> Unit = {}) {
             Button(onClick = { showFolders = true }, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) { Text("Scegli le cartelle") }
         }
     } else {
-        if (state.searched) HudLabel(
-            "${state.results.size} file · nome e contenuto · " + (folders?.folders?.joinToString(", ") { it.name } ?: "cartelle autorizzate"),
+        val pictures = state.results.isNotEmpty() && state.results.all { it.picture }
+        val similarTo = state.similarTo
+        if (similarTo != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            HudLabel("${state.results.size} " + (if (pictures) "foto simili" else "file simili") + " a ${similarTo.name}", modifier = Modifier.weight(1f))
+            TextButton(onClick = { scope.launch { fc.backToSearch() } }) { Text("Torna alla ricerca") }
+        } else if (state.searched) HudLabel(
+            if (pictures) "${state.results.size} foto · " + (if (state.results.any { it.foundIn == "meaning" }) "per significato" else "per nome")
+            else "${state.results.size} file · nome e contenuto · " + (folders?.folders?.joinToString(", ") { it.name } ?: "cartelle autorizzate"),
         )
-        if (state.searched && state.results.isEmpty()) Text("Nessun file trovato. Prova altre parole o un altro filtro.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        state.results.forEach { f -> ResultCard(f) { fc.select(f) } }
+        if (state.searched && state.results.isEmpty() && similarTo == null) Text("Nessun file trovato. Prova altre parole o un altro filtro.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (pictures) {
+            // Photos as a grid of previews made on the PC (never stored on the phone).
+            state.results.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { f -> PhotoTile(f, Modifier.weight(1f)) { fc.select(f) } }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+            if (state.results.any { it.foundIn == "meaning" }) Row(
+                Modifier.fillMaxWidth().background(Tokens.cyan.copy(alpha = 0.10f), RoundedCornerShape(Tokens.radiusS)).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, null, tint = Tokens.cyan, modifier = Modifier.size(18.dp))
+                Text("Trovate guardando le foto, non i nomi. Tutto sul PC.", color = Tokens.cyan, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp))
+            }
+        } else state.results.forEach { f -> ResultCard(f) { fc.select(f) } }
         TextButton(onClick = { showFolders = true }) {
             Icon(Icons.Rounded.Folder, null, modifier = Modifier.size(18.dp))
             Text("Cartelle autorizzate" + (folders?.let { " (${it.folders.size})" } ?: ""), modifier = Modifier.padding(start = 6.dp))
         }
-        Text("Puoi anche chiederlo ad Aurora: «cercami il contratto d'affitto», «aprimi la bolletta della luce».",
+        Text("Puoi anche chiederlo ad Aurora: «cercami il contratto d'affitto», «trovami le foto del mare».",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
-    state.selected?.let { f -> FileActions(f, folders, onDismiss = { fc.select(null) }, onAnalyze = { fc.select(null); onAnalyze(f) }) }
+    state.selected?.let { f ->
+        FileActions(f, folders, meaningOn = folders?.options?.searchByMeaning == true,
+            onDismiss = { fc.select(null) }, onAnalyze = { fc.select(null); onAnalyze(f) })
+    }
 
     state.confirm?.let { message ->
         AlertDialog(
@@ -170,12 +212,48 @@ private fun kindLook(ext: String): Pair<ImageVector, Color> = when (ext.lowercas
     else -> Icons.AutoMirrored.Rounded.InsertDriveFile to Tokens.cyan
 }
 
+/** Previews of found pictures, kept only in memory while the app runs. */
+private val thumbs = LruCache<Long, ImageBitmap>(90)
+
+/** The PC's small preview of a found picture; null while loading or when there is none. */
+@Composable
+private fun rememberThumb(f: FoundFile): ImageBitmap? {
+    val fc = LocalContainer.current.files
+    val bitmap by produceState<ImageBitmap?>(thumbs.get(f.id), f.id) {
+        if (value == null && f.picture) {
+            value = fc.thumbnail(f)?.let { b ->
+                withContext(Dispatchers.Default) { runCatching { BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }.getOrNull() }
+            }?.also { thumbs.put(f.id, it) }
+        }
+    }
+    return bitmap
+}
+
+@Composable
+private fun Thumb(f: FoundFile, modifier: Modifier) {
+    val bmp = rememberThumb(f)
+    Box(modifier.background(Tokens.violet.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+        if (bmp != null) Image(bmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else Icon(Icons.Rounded.Image, null, tint = Tokens.violetLight, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun PhotoTile(f: FoundFile, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clip(RoundedCornerShape(Tokens.radiusS)).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClickLabel = f.name, onClick = onClick)) {
+        Thumb(f, Modifier.fillMaxWidth().aspectRatio(1f))
+        Text(f.name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
+    }
+}
+
 @Composable
 private fun ResultCard(f: FoundFile, onClick: () -> Unit) {
     val (icon, tint) = kindLook(f.extension)
     PccCard(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.size(40.dp).background(tint.copy(alpha = 0.16f), RoundedCornerShape(Tokens.radiusS)), contentAlignment = Alignment.Center) {
+            if (f.picture) Thumb(f, Modifier.size(40.dp).clip(RoundedCornerShape(Tokens.radiusS)))
+            else Box(Modifier.size(40.dp).background(tint.copy(alpha = 0.16f), RoundedCornerShape(Tokens.radiusS)), contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -190,7 +268,7 @@ private fun ResultCard(f: FoundFile, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FileActions(f: FoundFile, folders: SearchFolders?, onDismiss: () -> Unit, onAnalyze: () -> Unit) {
+private fun FileActions(f: FoundFile, folders: SearchFolders?, meaningOn: Boolean, onDismiss: () -> Unit, onAnalyze: () -> Unit) {
     val fc = LocalContainer.current.files
     val scope = rememberCoroutineScope()
     val changes = folders?.options?.allowChanges == true
@@ -199,10 +277,15 @@ private fun FileActions(f: FoundFile, folders: SearchFolders?, onDismiss: () -> 
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            if (f.picture) Thumb(f, Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(Tokens.radiusM)))
+            if (f.picture) Spacer(Modifier.height(10.dp))
             Text(f.name, style = MaterialTheme.typography.titleMedium)
             Text(f.place, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
             ActionRow(Icons.AutoMirrored.Rounded.OpenInNew, "Apri sul PC", null) { scope.launch { fc.open(f) } }
             ActionRow(Icons.Rounded.FolderOpen, "Mostra nella cartella", null) { scope.launch { fc.showInFolder(f) } }
+            if (meaningOn) ActionRow(Icons.Rounded.Collections, if (f.picture) "Trova foto simili" else "Trova file simili", null, accent = true) {
+                scope.launch { fc.similar(f) }
+            }
             if (f.extension.lowercase() in DocumentsController.READABLE) ActionRow(Icons.Rounded.Summarize, "Riassumi, dati e scadenze, domande", null, onClick = onAnalyze)
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             listOf(FileChangeKind.RENAME to Icons.Rounded.Edit, FileChangeKind.MOVE to Icons.AutoMirrored.Rounded.DriveFileMove,
@@ -236,8 +319,8 @@ private fun FileActions(f: FoundFile, folders: SearchFolders?, onDismiss: () -> 
 }
 
 @Composable
-private fun ActionRow(icon: ImageVector, label: String, note: String?, dim: Boolean = false, onClick: () -> Unit) {
-    val color = if (dim) Tokens.muted else MaterialTheme.colorScheme.onSurface
+private fun ActionRow(icon: ImageVector, label: String, note: String?, dim: Boolean = false, accent: Boolean = false, onClick: () -> Unit) {
+    val color = if (dim) Tokens.muted else if (accent) Tokens.violetLight else MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = color, modifier = Modifier.size(20.dp))
         Text(label, color = color, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(start = 12.dp))
@@ -264,7 +347,10 @@ private fun FoldersView(onBack: () -> Unit) {
             fc.loadFolders()
             fc.loadMeaning()
             val busy = fc.state.value.folders?.folders?.any { it.state == "indexing" || it.state == "waiting" } == true ||
-                fc.state.value.meaning?.let { m -> (m.pullPercent ?: 100) < 100 || (m.modelReady && m.enabled && m.withVector < m.files) } == true
+                fc.state.value.meaning?.let { m ->
+                    (m.pullPercent ?: 100) < 100 || (m.modelReady && m.enabled && m.withVector < m.files) ||
+                        (m.images.pullPercent ?: 100) < 100 || (m.images.active && m.images.seen < m.images.pictures)
+                } == true
             delay(if (busy) 3_000 else 15_000)
         }
     }
@@ -310,6 +396,11 @@ private fun FoldersView(onBack: () -> Unit) {
         }
         if (m != null && FileSearchController.canDownloadMeaning(m)) OutlinedButton(onClick = { scope.launch { fc.downloadMeaningModel() } },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Scarica ${m.model} (0,35 GB, resta sul PC)") }
+        Toggle("Cerca anche nelle immagini", m?.let(FileSearchController::picturesLine)
+            ?: "Trova le foto da cosa mostrano. Le foto non lasciano mai il PC", o.imagesByMeaning) {
+            scope.launch { fc.setPictures(it) }
+        }
+        if (m != null && o.imagesByMeaning) PicturesCard(m) { scope.launch { fc.downloadPicturesModel() } }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { scope.launch { fc.reindex() } }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Aggiorna adesso") }
             OutlinedButton(onClick = { clearing = true }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Cancella l'indice", color = Tokens.danger) }
@@ -380,5 +471,42 @@ private fun Toggle(title: String, note: String, checked: Boolean, onChange: (Boo
             Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** EmbeddingGemma 2 740M: what it is, how far the PC got with the photos, and the one-model-at-a-time rule. */
+@Composable
+private fun PicturesCard(m: com.pcc.core.commands.MeaningInfo, onDownload: () -> Unit) {
+    val p = m.images
+    PccCard(Modifier.fillMaxWidth().border(1.dp, Tokens.violet, RoundedCornerShape(Tokens.radiusM))) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(40.dp).background(Tokens.violet.copy(alpha = 0.2f), RoundedCornerShape(Tokens.radiusS)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Image, null, tint = Tokens.violetLight, modifier = Modifier.size(22.dp))
+            }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text("EmbeddingGemma 2 · 740M", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Text("Sul PC con Ollama · 1,3 GB · legge testi e foto", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        FileSearchController.picturesProgress(m)?.let { progress ->
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                Text("Foto guardate", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text("%,d di %,d".format(java.util.Locale.ITALIAN, p.seen, p.pictures), style = MaterialTheme.typography.bodyMedium, color = Tokens.cyan)
+            }
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+        }
+        p.pullPercent?.takeIf { it < 100 && p.pullError == null }?.let { pct ->
+            LinearProgressIndicator(progress = { pct / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+        }
+        if (p.waitingForDocuments) Text("In pausa: Gemma 3 4B sta leggendo un documento. Riparte da sola 2 minuti dopo.",
+            style = MaterialTheme.typography.bodySmall, color = Tokens.warn,
+            modifier = Modifier.padding(top = 10.dp).fillMaxWidth().background(Tokens.warn.copy(alpha = 0.12f), RoundedCornerShape(Tokens.radiusS)).padding(10.dp))
+        Text("Un modello alla volta: prima di caricarne uno, Aurora scarica l'altro dalla memoria del PC. Ognuno si scarica da solo dopo 2 minuti di riposo.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+        if (FileSearchController.canDownloadPictures(m)) {
+            Text("Per cercare nelle foto serve EmbeddingGemma 2 da 740M. Sostituisce quello da 270M anche per i testi.",
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
+            Button(onClick = onDownload, modifier = Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp)) { Text("Scarica sul PC (1,3 GB)") }
+        }
     }
 }
