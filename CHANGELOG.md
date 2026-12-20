@@ -3,6 +3,8 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+
+## [4.0.1] - 2026-12-20
 ### Added
 - **Foto per significato** (EmbeddingGemma 2 740M sul PC, facoltativo): con «Cerca anche nelle immagini» le foto delle
   cartelle autorizzate si trovano da cosa mostrano («il mare al tramonto», «lo scontrino della farmacia»), con
