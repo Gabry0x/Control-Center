@@ -16,14 +16,18 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
     /// <summary>Local model settings (REST: /documents/model).</summary>
     public DocumentSettingsStore? Settings { get; init; }
     internal Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?> CloudModel => cloud;
+    /// <summary>Aurora's memory (notes in the memory folder), for "save the summary in Memoria"; null = not available.</summary>
+    public Func<PcControlCenter.Core.Jarvis.AuroraNotes?> Memory { get; init; } = () => null;
     private readonly object _draftLock = new();
     private (string Title, string Text)? _lastDraft;
+    /// <summary>Last summary / key data of each document (in memory only, a few), to save them in Memoria on request.</summary>
+    private readonly Dictionary<long, (string Doc, string Place, string What, string Text)> _lastResults = new();
 
     protected override string Id => PluginId;
     protected override string Name => "Documenti";
     protected override string Description => "Summaries, key data, deadlines and questions about your documents, and new letters or reports: on the PC with a local model; online only with your yes each time.";
     protected override string Icon => "description";
-    protected override string[] RequestedPermissions => new[] { P.FilesRead, P.DocumentsCreate, P.AiCloudDocuments };
+    protected override string[] RequestedPermissions => new[] { P.FilesRead, P.DocumentsCreate, P.AiCloudDocuments, P.KnowledgeWrite };
     protected override string[] Platforms => new[] { "windows", "linux", "macos" };
 
     private static readonly ParameterSpec DocId = new() { Name = "id", Kind = ParameterKind.Integer, Required = true, Min = 1, Description = "id of a file returned by search_files" };
@@ -78,6 +82,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
         }, "Risposta");
 
         yield return new DraftHandler(this);
+        yield return new RememberHandler(this);
 
         yield return new SaveHandler(this, new ActionTypeDescriptor
         {
@@ -159,6 +164,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
             try
             {
                 var (text, data) = await run(doc, model, context, ct);
+                if (what != "Risposta") plugin.KeepResult(doc, what, text);
                 return Private($"{what} di «{doc.Name}» pronto ({model.Name}).", doc, model, text, data);
             }
             catch (Exception e) when (e is HttpRequestException or InvalidOperationException or TaskCanceledException or PcControlCenter.Core.Jarvis.LlmException)
@@ -219,6 +225,73 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
             catch (Exception e) when (e is HttpRequestException or InvalidOperationException or TaskCanceledException or PcControlCenter.Core.Jarvis.LlmException)
             {
                 return ActionResult.Fail(model.IsLocal ? "Il modello locale non ha risposto: Ollama è avviato?" : "Il servizio AI online non ha risposto");
+            }
+        }
+    }
+
+    private void KeepResult(DocumentText doc, string what, string text)
+    {
+        lock (_draftLock)
+        {
+            if (_lastResults.Count >= 10 && !_lastResults.ContainsKey(doc.Id)) _lastResults.Remove(_lastResults.Keys.First());
+            _lastResults[doc.Id] = (doc.Name, doc.Place, what, text);
+        }
+    }
+
+    private (string Doc, string Place, string What, string Text)? LastResult(long id)
+    {
+        lock (_draftLock) return _lastResults.TryGetValue(id, out var r) ? r : null;
+    }
+
+    /// <summary>Default title of a document's note: "Contratto affitto (riassunto)".</summary>
+    internal static string NoteTitle(string doc, string what) => $"{Path.GetFileNameWithoutExtension(doc)} ({what.ToLowerInvariant()})";
+
+    /// <summary>
+    /// Saves the last summary (or key data) of a document as a note in Aurora's memory, with the document as its source.
+    /// Sensitive: the memory folder may be synchronised with Google Drive, so Aurora asks first.
+    /// </summary>
+    private sealed class RememberHandler(DocumentsPlugin plugin) : IActionHandler
+    {
+        public ActionTypeDescriptor Descriptor { get; } = new()
+        {
+            Type = "documents.remember", Title = "Save to Memoria", Category = "documents", Risk = RiskLevel.Sensitive,
+            Description = "Saves the last summary (or key data) made of a document as a note in the user's memory (Memoria), with the document as source. " +
+                          "Call it after summarize_document or extract_document_data when the user asks to keep it.",
+            RequiredPermissions = new[] { P.KnowledgeWrite }, AiToolName = "save_document_to_memory",
+            Parameters = new[]
+            {
+                DocId,
+                Builtin.Str("title", "Note title (default: document name + what it is)", required: false, maxLength: 100),
+                new ParameterSpec { Name = "area", Kind = ParameterKind.Enum, EnumValues = new[] { "personale", "universita", "progetti", "preferenze", "routine", "generale" } },
+            },
+        };
+
+        public string? DescribeConfirmation(ActionDefinition action)
+        {
+            var last = plugin.LastResult(DocIdOf(action));
+            if (last is null) return null;
+            var title = action.Parameters["title"]?.ToString() is { Length: > 0 } t ? t : NoteTitle(last.Value.Doc, last.Value.What);
+            return $"Salvare in Memoria la nota «{title}» ({last.Value.What.ToLowerInvariant()} di «{last.Value.Doc}»)? Va nella cartella della memoria di Aurora (su Drive, se è lì).";
+        }
+
+        public Task<ActionResult> ExecuteAsync(ActionExecutionContext context, CancellationToken ct)
+        {
+            var notes = plugin.Memory();
+            if (notes is null) return Task.FromResult(ActionResult.Fail("La memoria di Aurora non è attiva su questo PC"));
+            if (plugin.LastResult(DocIdOf(context.Action)) is not { } last)
+                return Task.FromResult(ActionResult.Fail("Non ho un riassunto recente di quel documento: prima fallo (summarize_document), poi salvalo"));
+            var title = context.GetString("title") is { Length: > 0 } t ? t.Trim() : NoteTitle(last.Doc, last.What);
+            var unique = title;
+            for (var i = 2; notes.Find(unique) is not null && i < 100; i++) unique = $"{title} {i}";
+            var area = context.GetString("area") is { Length: > 0 } a ? a : PcControlCenter.Core.Jarvis.AuroraNotes.GuessArea(last.Doc + " " + last.Text);
+            try
+            {
+                var note = notes.Save(unique, last.Text, area, source: $"documento «{last.Doc}» ({last.Place})");
+                return Task.FromResult(ActionResult.Ok($"Salvato in Memoria: «{note.Title}»", new JsonObject { ["note"] = notes.IdOf(note), ["title"] = note.Title, ["area"] = note.Area }));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                return Task.FromResult(ActionResult.Fail("Non riesco a scrivere nella cartella della memoria"));
             }
         }
     }

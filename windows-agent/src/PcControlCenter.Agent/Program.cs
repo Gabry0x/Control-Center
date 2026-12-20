@@ -48,8 +48,10 @@ var googleContext = new PcControlCenter.Plugins.Google.GoogleContext();
 var pendingActions = new PcControlCenter.Core.Jarvis.PendingActions();
 // Documents: Aurora's online model is used for a document only after the user's yes for that request (set once it exists below).
 Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? documentsCloud = null;
+// Aurora's memory notes, shared by Aurora, the Memoria screen and "save the summary in Memoria" (set once settings are read).
+PcControlCenter.Core.Jarvis.AuroraNotes? auroraNotes = null;
 platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions,
-    CloudModel = () => documentsCloud?.Invoke() };
+    CloudModel = () => documentsCloud?.Invoke(), Memory = () => auroraNotes };
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory);
 
 builder.Services.AddSingleton(options);
@@ -106,6 +108,7 @@ builder.Services.AddSingleton<PcControlCenter.Agent.Services.DesktopPrompts>();
 // JARVIS: text assistant. The LLM runs remotely (Gemini API by default, or any OpenAI-compatible endpoint) and the
 // Action Engine is its tool runner; no speech or AI model is loaded in the agent (voice is handled by the phone).
 var jarvisSettings = new JarvisSettingsStore(options.DataDirectory);
+auroraNotes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.NotesFolder, localDir: jarvisSettings.MemoryCacheFolder);
 builder.Services.AddSingleton(jarvisSettings);
 builder.Services.AddSingleton(new PcControlCenter.Core.Jarvis.JarvisMemory(Path.Combine(options.DataDirectory, "jarvis", "memory.json")));
 var jarvisConfirmations = new JarvisConfirmations();
@@ -156,7 +159,7 @@ builder.Services.AddSingleton(sp =>
         UseLocalIntents = o.LocalIntents,
         SmartToolSelection = o.SmartToolSelection,
         FastModel = () => string.IsNullOrWhiteSpace(jarvisSettings.Options.FastModel) ? null : jarvisSettings.Options.FastModel.Trim(),
-        Notes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.NotesFolder, localDir: jarvisSettings.MemoryCacheFolder),
+        Notes = auroraNotes,
         LearnFromChats = () => jarvisSettings.Options.LearnFromChats,
         Contexts = new PcControlCenter.Core.Jarvis.IAssistantContext[] { googleContext },
         Pending = pendingActions,

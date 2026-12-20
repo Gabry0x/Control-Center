@@ -75,6 +75,12 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   basandoti sul documento scelto), correggi la bozza, scegli Word, PDF o Markdown e la cartella autorizzata. La scheda
   del modello locale apre il download di Ollama sul PC, fa scegliere tra modelli piccoli (Gemma 3 4B, Qwen 3 4B,
   Gemma 3 1B) e mostra il download.
+- **Aurora OS, fase 7 (Memoria, parte PC).** La memoria di Aurora (le note nella sua cartella, anche su Drive) diventa
+  una base di conoscenza: si apre, si cerca, si modifica (anche il titolo), si cancella dall'app; le note si collegano
+  scrivendo `[[Titolo]]` e ognuna mostra i suoi collegamenti e chi la cita; quello che Aurora ha imparato da sola o
+  segnato «da verificare» si rivede con Giusto / Correggi / Cancella. «salva il riassunto del contratto in memoria»:
+  dopo un riassunto o i dati di un documento, Aurora lo salva come nota con il documento come fonte, chiedendo prima
+  (la cartella può essere su Drive) e senza mai sostituire una nota esistente. Il testo delle note non va nei registri.
 ### Fixed
 - I moduli che hanno un loro testo di conferma (es. «Attivare l'ambiente …?») mostravano quello generico.
 

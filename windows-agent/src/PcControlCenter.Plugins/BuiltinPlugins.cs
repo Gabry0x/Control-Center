@@ -35,6 +35,8 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public HttpMessageHandler? OllamaHandler { get; init; }
     /// <summary>Aurora's online model and its name, for documents the user agreed to send; null = none.</summary>
     public Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? CloudModel { get; init; }
+    /// <summary>Aurora's memory notes (shared with Aurora), for saving document summaries in Memoria.</summary>
+    public Func<PcControlCenter.Core.Jarvis.AuroraNotes?>? Memory { get; init; }
     /// <summary>Keyboard input (WhatsApp send after confirmation).</summary>
     public IInputService Input { get; init; } = new UnsupportedInput();
     /// <summary>Reads web pages as text for get_page_content; null = not available.</summary>
@@ -76,7 +78,7 @@ public static class BuiltinPlugins
         new WindowsSettings.SettingsPagesPlugin(p.Shell),
         new FileSearch.FileSearchPlugin(fileSearch, p.Shell),
         new Documents.DocumentsPlugin(new PcControlCenter.Core.Documents.DocumentService(fileSearch),
-            new PcControlCenter.Core.Documents.OllamaTextModel(() => docSettings.Current, p.OllamaHandler), p.CloudModel ?? (() => null)) { Settings = docSettings },
+            new PcControlCenter.Core.Documents.OllamaTextModel(() => docSettings.Current, p.OllamaHandler), p.CloudModel ?? (() => null)) { Settings = docSettings, Memory = p.Memory ?? (() => null) },
         new Workspaces.WorkspacesPlugin(p.Ambienti ?? new PcControlCenter.Core.Workspaces.AmbienteStore(Path.Combine(dataDirectory, "workspaces", "ambienti.json"), p.Time),
             p.Displays, p.Windows, p.Apps),
         new AudioPlugin(p.Audio, p.Mixer),

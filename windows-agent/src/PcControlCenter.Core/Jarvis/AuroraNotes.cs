@@ -8,10 +8,11 @@ namespace PcControlCenter.Core.Jarvis;
 /// One note of Aurora's long-term memory. <paramref name="Area"/> is its subfolder (personale, universita, progetti,
 /// preferenze, routine; "generale" for the main folder); <paramref name="Status"/> tells a lasting decision
 /// ("definitiva") from something temporary ("provvisoria", archived after <paramref name="Expires"/>) or a guess
-/// ("da verificare"); <paramref name="Learned"/> marks what Aurora learned by herself from the conversations.
+/// ("da verificare"); <paramref name="Learned"/> marks what Aurora learned by herself from the conversations;
+/// <paramref name="Source"/> says where a note of the user came from (e.g. the summary of a document).
 /// </summary>
 public sealed record AuroraNote(string Title, string Text, DateTime Updated, string File, string Area = AuroraNotes.General,
-    string Status = AuroraNotes.Definitive, DateTime? Expires = null, bool Learned = false);
+    string Status = AuroraNotes.Definitive, DateTime? Expires = null, bool Learned = false, string? Source = null);
 
 /// <summary>A note found by <see cref="AuroraNotes.Search"/>, with the part of it that matches.</summary>
 public sealed record NoteHit(AuroraNote Note, double Score, string Excerpt);
@@ -180,7 +181,7 @@ public sealed class AuroraNotes
     /// given = those of the existing note, else "generale" / "definitiva". A temporary note without a date lasts
     /// <see cref="DefaultTemporaryDays"/> days. A note saved this way by the user (not <paramref name="learned"/>) is the user's own.
     /// </summary>
-    public AuroraNote Save(string title, string text, string? area = null, string? status = null, DateTime? expires = null, bool learned = false)
+    public AuroraNote Save(string title, string text, string? area = null, string? status = null, DateTime? expires = null, bool learned = false, string? source = null)
     {
         title = Regex.Replace(title.Trim(), @"\s+", " ");
         if (title.Length == 0) throw new ArgumentException("title is required");
@@ -201,14 +202,16 @@ public sealed class AuroraNotes
                 ? Rel(existing.File) : UniqueRel(Path.Combine(dir, Slug(title)));
             var head = new StringBuilder($"# {title}\n").Append($"stato: {st}\n");
             if (until is { } u) head.Append($"scade: {u:yyyy-MM-dd}\n");
+            source = learned ? null : CleanSource(source ?? existing?.Source);
             if (learned) head.Append($"fonte: {LearnedSource}\n");
+            else if (source is not null) head.Append($"fonte: {source}\n");
             var written = Store.Write(rel, $"{head}\n{text}\n");
             if (existing is not null && Rel(existing.File) != rel && written == rel) // moved to another area
             {
                 Store.Delete(Rel(existing.File));
                 _notes.RemoveAll(n => n.Note.File == existing.File);
             }
-            var note = new AuroraNote(written == rel ? title : $"{title} (conflitto)", text, now, Path.Combine(Folder, written), a, st, until, learned);
+            var note = new AuroraNote(written == rel ? title : $"{title} (conflitto)", text, now, Path.Combine(Folder, written), a, st, until, learned, source);
             _notes.RemoveAll(n => string.Equals(n.Note.File, note.File, StringComparison.OrdinalIgnoreCase));
             _notes.Add((note, Words(note.Title).ToArray(), Words(text).ToArray()));
             return note;
@@ -307,6 +310,101 @@ public sealed class AuroraNotes
         }
     }
 
+    // ------------------------------------------------------------------ knowledge base (Aurora OS → Memoria)
+
+    /// <summary>Id of a note for the app: its path inside the memory folder, with '/' (never a full path).</summary>
+    public string IdOf(AuroraNote note) => Rel(note.File).Replace('\\', '/');
+
+    /// <summary>The note with this id, or null (ids outside the memory folder are refused).</summary>
+    public AuroraNote? ById(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id) || id.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(id)) return null;
+        lock (_lock)
+        {
+            Load();
+            return _notes.Select(n => n.Note).FirstOrDefault(n => string.Equals(IdOf(n), id.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    /// <summary>
+    /// The user edits a note (also its title): it becomes the user's own (no longer "learned"), keeps its source, and a
+    /// new title must not belong to another note. <paramref name="id"/> null = a new note.
+    /// </summary>
+    public AuroraNote Edit(string? id, string title, string text, string? area, string? status, DateTime? expires)
+    {
+        lock (_lock)
+        {
+            var old = id is null ? null : ById(id) ?? throw new ArgumentException("La nota non c'è più: ricarica l'elenco");
+            var same = Find(title);
+            if (same is not null && (old is null || same.File != old.File))
+                throw new ArgumentException($"C'è già una nota «{same.Title}»: cambia titolo o modifica quella");
+            var saved = Save(title, text, area ?? old?.Area, status ?? old?.Status, expires, learned: false, source: old?.Source);
+            if (old is not null && !string.Equals(old.File, saved.File, StringComparison.OrdinalIgnoreCase) && Fold(old.Title) != Fold(saved.Title))
+            {
+                Store.Delete(Rel(old.File));
+                _notes.RemoveAll(n => n.Note.File == old.File);
+            }
+            return saved;
+        }
+    }
+
+    /// <summary>"Giusto": a note Aurora learned or marked to verify becomes a lasting note of the user.</summary>
+    public AuroraNote? Confirm(string id)
+    {
+        lock (_lock)
+        {
+            var n = ById(id);
+            if (n is null) return null;
+            return Save(n.Title, n.Text, n.Area, n.Status == ToVerify ? Definitive : n.Status, n.Expires, learned: false, source: n.Source);
+        }
+    }
+
+    public bool DeleteById(string id)
+    {
+        lock (_lock)
+        {
+            var n = ById(id);
+            if (n is null) return false;
+            Store.Delete(Rel(n.File));
+            _notes.RemoveAll(x => x.Note.File == n.File);
+            return true;
+        }
+    }
+
+    /// <summary>Notes to review: learned by Aurora or to verify (daily conversation summaries excluded).</summary>
+    public IReadOnlyList<AuroraNote> ToReview()
+    {
+        lock (_lock)
+        {
+            Load();
+            return _notes.Select(n => n.Note).Where(n => n.Area != Conversations && (n.Learned || n.Status == ToVerify)).OrderByDescending(n => n.Updated).ToList();
+        }
+    }
+
+    /// <summary>Titles written as [[Titolo]] in a text.</summary>
+    public static IReadOnlyList<string> LinkTitles(string text) =>
+        Regex.Matches(text, @"\[\[([^\[\]\n]{1,100})\]\]").Select(m => m.Groups[1].Value.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Notes this one links to with [[…]] (that exist) and notes that link to it.</summary>
+    public (IReadOnlyList<AuroraNote> Links, IReadOnlyList<AuroraNote> Backlinks) Links(AuroraNote note)
+    {
+        lock (_lock)
+        {
+            Load();
+            var links = LinkTitles(note.Text).Select(Find).OfType<AuroraNote>().Where(n => n.File != note.File).ToList();
+            var me = Fold(note.Title);
+            var back = _notes.Select(n => n.Note).Where(n => n.File != note.File && LinkTitles(n.Text).Any(t => Fold(t) == me)).OrderByDescending(n => n.Updated).ToList();
+            return (links, back);
+        }
+    }
+
+    private static string? CleanSource(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return null;
+        s = Regex.Replace(s, @"\s+", " ").Trim();
+        return s.Length > 160 ? s[..160] : s;
+    }
+
     /// <summary>True when the request shares any keyword with the user's profile (e.g. a hobby or a project named there).</summary>
     public bool TouchesProfile(string query) => Search(query, int.MaxValue, minScore: 0, excerptChars: 1).Any(h => IsProfile(h.Note));
 
@@ -360,8 +458,9 @@ public sealed class AuroraNotes
             var status = meta.TryGetValue("stato", out var ms) ? NormalizeStatus(ms) : Definitive;
             DateTime? expires = meta.TryGetValue("scade", out var me) && DateTime.TryParseExact(me, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var e) ? e : null;
             if (status == Temporary && expires is { } until && until < today) { Store.Archive(rel, Path.Combine(ArchiveFolder, area, Path.GetFileName(rel))); continue; }
-            var learned = meta.TryGetValue("fonte", out var mf) && Fold(mf).Contains("aurora");
-            notes.Add((new AuroraNote(title, text, modified, Path.Combine(dir, rel), area, status, expires, learned), Words(title).ToArray(), Words(text).ToArray()));
+            var learned = meta.TryGetValue("fonte", out var mf) && Fold(mf).StartsWith("imparat", StringComparison.Ordinal) && Fold(mf).Contains("aurora", StringComparison.Ordinal);
+            var source = !learned && mf is { Length: > 0 } ? mf : null;
+            notes.Add((new AuroraNote(title, text, modified, Path.Combine(dir, rel), area, status, expires, learned, source), Words(title).ToArray(), Words(text).ToArray()));
         }
         _notes = notes;
         _loadedFrom = dir;

@@ -145,6 +145,24 @@ document and the service named). Results carry `userOnly` (text) and `private` (
 `userOnly` to the user word for word and removes both from what her online model receives. Parameters marked private
 (`text`, `question`, `request`) are logged only as their length (audit and diagnostics).
 
+## Memoria (Aurora OS, phase 7)
+
+Aurora's notes in the memory folder (often synchronised by Google Drive). Ids are paths inside that folder
+(`routine/palestra.md`), never full paths; these calls are not actions, so note text never reaches the audit log.
+Links between notes are written `[[Titolo]]` in the text.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/memory/notes?q=&area=&filter=review` | `{notes:[{id,title,area,status,expires,learned,source,updated,excerpt}], status:{online,count,pending,conflicts,toReview,synced,areas}}`; `filter=review` = learned by Aurora or to verify |
+| GET | `/memory/note?id=` | full note + `links`, `backlinks` (`{id,title}`), `missingLinks` (titles without a note) |
+| PUT | `/memory/note` | `{id?, title, text, area?, status?, expires?}`: create or edit (a new title renames; an edited note becomes the user's own, keeps its source); 400 if another note has that title |
+| DELETE | `/memory/note?id=` | deletes the note file |
+| POST | `/memory/note/confirm?id=` | "Giusto": learned / to-verify note becomes a lasting note of the user |
+| POST | `/memory/sync` | re-reads the folder, writes queued changes |
+
+Action `documents.remember` (`save_document_to_memory`, sensitive, permission `knowledge.write`): saves the last
+summary or key data of a document as a note (`fonte: documento «…» (…)`); never replaces an existing note.
+
 ## Smart home (`com.pcc.smarthome`)
 
 Device and account management (control goes through the `smarthome.*` actions). Secrets are write-only: no
