@@ -3,6 +3,13 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+### Added
+- **Foto per significato** (EmbeddingGemma 2 740M sul PC, facoltativo): con «Cerca anche nelle immagini» le foto delle
+  cartelle autorizzate si trovano da cosa mostrano («il mare al tramonto», «lo scontrino della farmacia»), con
+  miniature nell'app e «Trova foto simili». Anche a voce: «Aurora, trovami le foto della neve». Le foto non lasciano mai
+  il PC (copie rimpicciolite solo in memoria).
+- **Un modello alla volta**: Gemma 3 4B (documenti) ed EmbeddingGemma non vengono mai caricati insieme; prima di caricarne
+  uno l'agent scarica l'altro da Ollama, e l'indicizzazione in sottofondo aspetta mentre si legge un documento.
 
 ## [4.0.0] - 2026-12-20
 ### Added
