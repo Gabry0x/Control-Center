@@ -55,6 +55,10 @@ public static class ToolSelector
         // File search: "cercami la bolletta della luce", "dove ho messo il contratto", "spostalo in Documenti/Casa".
         (Rx(@"cerca|trova|ritrov|dove (?:ho messo|sta|e finit)|rinomin|cestin|sposta\w* .*(?:in |nella |nel )|copia\w* .*(?:in |nella |nel )|annulla l ultima|bollett|fattur|contratt|ricevut|preventiv|pdf|foto|immagin|scansion|cartelle autorizzat|autorizz\w* .*cartell"),
             new[] { "files" }, Array.Empty<string>()),
+        // Projects: "aggiungi alla tesi rileggere il capitolo 3", "cosa devo fare questa settimana", "segna come fatta…".
+        (Rx(@"progett|attivit|\btask\b|cose da fare|da fare (?:oggi|domani|questa settimana)|cosa devo fare|devo ancora|segna\w* (?:come )?fatt|fatt[ao] (?:la|il|l')|in ritardo|priorit|tesi\b|scadenz"),
+            new[] { "projects" }, Array.Empty<string>()),
+        (Rx(@"(?:attivit|cose da fare|task).{0,40}(?:document|contratt|bando|pdf|lettera)|(?:document|contratt|bando|pdf).{0,40}(?:attivit|cose da fare|task)"), new[] { "documents", "projects" }, Array.Empty<string>()),
         // Documents: "riassumimi il contratto", "che scadenze ha la bolletta", "scrivimi una lettera di disdetta", "salvala come pdf".
         (Rx(@"riassum|riassunt|sintesi|scadenz|cosa dice|di cosa parla|dati (?:del|della|dal)|estra[ie]|nel (?:contratto|documento|pdf)|lettera|bozza|verbale|relazione|document|salva\w* (?:come|in) |pdf|word\b|ollama|modello locale"),
             new[] { "documents", "files" }, Array.Empty<string>()),

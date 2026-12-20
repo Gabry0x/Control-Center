@@ -86,6 +86,16 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   modifichi (titolo, area, stato, scadenza) o la elimini; «Rivedi» mostra quello che Aurora ha imparato da sola con
   Giusto / Correggi / Cancella. In Documenti, «Salva in Memoria» sotto il riassunto e i dati. I moduli in alto
   scorrono di lato quando non stanno nello schermo.
+- **Aurora OS, fase 8 (Progetti, parte PC).** Progetti con attività, scadenze e priorità, salvati nella cartella della
+  memoria (anche su Drive, con un backup al giorno). «aggiungi alla tesi rileggere il capitolo 3 entro venerdì», «cosa
+  devo fare questa settimana?», «segna come fatta la bozza», «sposta la scadenza a lunedì»: Aurora legge liberamente,
+  ma prima di aggiungere, cambiare o completare ti mostra cosa cambia (vecchio → nuovo) e aspetta il tuo sì; cancellare
+  un'attività chiede sempre conferma. «crea le attività dal bando»: il modello locale trova le cose da fare nel
+  documento e te le propone; niente viene aggiunto finché non dici in quale progetto.
+### Changed
+- Il registro delle azioni non salva più il testo delle richieste di conferma (che può contenere messaggi, titoli o
+  nomi di file): scrive solo «conferma chiesta». I titoli delle attività e i nomi dei progetti scritti da Aurora non
+  finiscono nel registro.
 ### Fixed
 - I moduli che hanno un loro testo di conferma (es. «Attivare l'ambiente …?») mostravano quello generico.
 

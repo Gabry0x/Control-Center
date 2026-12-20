@@ -10,6 +10,8 @@ public sealed record DocumentText(long Id, string Name, string Place, string Tex
 
 public sealed record ExtractedField(string Label, string Value);
 public sealed record ExtractedDate(string What, string Date);
+/// <summary>A task found in a document, proposed to the user (never added by itself).</summary>
+public sealed record ProposedTask(string Title, string? Due);
 public sealed record Extraction(IReadOnlyList<ExtractedField> Fields, IReadOnlyList<ExtractedDate> Dates);
 
 /// <summary>
@@ -117,6 +119,46 @@ public sealed class DocumentService(FileSearchService files)
         }
         return (fields, dates);
         static string Str(JsonNode? n, params string[] keys) => keys.Select(k => n?[k]?.ToString()?.Trim()).FirstOrDefault(v => !string.IsNullOrEmpty(v)) ?? "";
+    }
+
+    /// <summary>
+    /// Things the user has to do that the document asks for (fill in, send, pay, bring…), with their dates when the text
+    /// gives them: a proposal the user checks before anything is added to a project.
+    /// </summary>
+    public async Task<IReadOnlyList<ProposedTask>> ProposeTasksAsync(DocumentText doc, ITextModel model, CancellationToken ct)
+    {
+        const string system = "Trova nei documenti le cose concrete che il lettore deve fare (compilare, inviare, pagare, portare, firmare, " +
+                              "rinnovare…). Rispondi solo con JSON nella forma {\"attivita\":[{\"titolo\":\"…\",\"entro\":\"AAAA-MM-GG\"}]}. " +
+                              "titolo: breve, inizia con un verbo all'infinito. entro: solo se la data è scritta nel testo, altrimenti null. " +
+                              "Massimo 10 attività, non inventare nulla. " + Guard;
+        var tasks = new List<ProposedTask>();
+        foreach (var chunk in Chunks(doc.Text))
+        {
+            foreach (var t in ParseTasks(await model.ChatAsync(system, $"Documento «{doc.Name}»:\n\n{chunk}", true, ct)))
+                if (!tasks.Any(x => Same(x.Title, t.Title))) tasks.Add(t);
+            if (tasks.Count >= 15) break;
+        }
+        return tasks.Take(15).ToList();
+    }
+
+    /// <summary>Reads the proposed tasks tolerantly; dates only yyyy-MM-dd, titles 3-200 characters.</summary>
+    public static List<ProposedTask> ParseTasks(string reply)
+    {
+        var list = new List<ProposedTask>();
+        var start = reply.IndexOf('{');
+        var end = reply.LastIndexOf('}');
+        if (start < 0 || end <= start) return list;
+        JsonObject? o;
+        try { o = JsonNode.Parse(reply[start..(end + 1)])?.AsObject(); }
+        catch (System.Text.Json.JsonException) { return list; }
+        foreach (var n in (o?["attivita"] ?? o?["attività"] ?? o?["tasks"]) as JsonArray ?? new JsonArray())
+        {
+            var title = (n?["titolo"] ?? n?["title"])?.ToString().Trim() ?? "";
+            var due = (n?["entro"] ?? n?["due"] ?? n?["data"])?.ToString().Trim();
+            if (title.Length is < 3 or > 200) continue;
+            list.Add(new ProposedTask(title, due is { Length: 10 } && DateOnly.TryParseExact(due, "yyyy-MM-dd", out _) ? due : null));
+        }
+        return list;
     }
 
     /// <summary>Answers from the most relevant pieces of the document (words in common with the question).</summary>

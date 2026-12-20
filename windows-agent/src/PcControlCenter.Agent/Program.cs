@@ -50,8 +50,11 @@ var pendingActions = new PcControlCenter.Core.Jarvis.PendingActions();
 Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? documentsCloud = null;
 // Aurora's memory notes, shared by Aurora, the Memoria screen and "save the summary in Memoria" (set once settings are read).
 PcControlCenter.Core.Jarvis.AuroraNotes? auroraNotes = null;
+// Projects live in the same memory folder (progetti/progetti.json); the folder is known once the settings are read.
+Func<string>? memoryFolder = null;
+var projectStore = new PcControlCenter.Core.Projects.ProjectStore(() => memoryFolder?.Invoke() ?? Path.Combine(options.DataDirectory, "jarvis", "notes"));
 platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions,
-    CloudModel = () => documentsCloud?.Invoke(), Memory = () => auroraNotes };
+    CloudModel = () => documentsCloud?.Invoke(), Memory = () => auroraNotes, Projects = projectStore };
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory);
 
 builder.Services.AddSingleton(options);
@@ -108,6 +111,8 @@ builder.Services.AddSingleton<PcControlCenter.Agent.Services.DesktopPrompts>();
 // JARVIS: text assistant. The LLM runs remotely (Gemini API by default, or any OpenAI-compatible endpoint) and the
 // Action Engine is its tool runner; no speech or AI model is loaded in the agent (voice is handled by the phone).
 var jarvisSettings = new JarvisSettingsStore(options.DataDirectory);
+memoryFolder = () => jarvisSettings.NotesFolder;
+builder.Services.AddSingleton(projectStore);
 auroraNotes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.NotesFolder, localDir: jarvisSettings.MemoryCacheFolder);
 builder.Services.AddSingleton(jarvisSettings);
 builder.Services.AddSingleton(new PcControlCenter.Core.Jarvis.JarvisMemory(Path.Combine(options.DataDirectory, "jarvis", "memory.json")));

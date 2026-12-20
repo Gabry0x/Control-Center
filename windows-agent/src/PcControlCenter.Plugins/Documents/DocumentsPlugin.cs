@@ -18,6 +18,10 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
     internal Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?> CloudModel => cloud;
     /// <summary>Aurora's memory (notes in the memory folder), for "save the summary in Memoria"; null = not available.</summary>
     public Func<PcControlCenter.Core.Jarvis.AuroraNotes?> Memory { get; init; } = () => null;
+    /// <summary>Projects, for adding the tasks found in a document; null = not available.</summary>
+    public PcControlCenter.Core.Projects.ProjectStore? Projects { get; init; }
+    /// <summary>Last tasks proposed from each document (in memory only), to add them once the user agrees.</summary>
+    private readonly Dictionary<long, (string Doc, IReadOnlyList<ProposedTask> Tasks)> _proposals = new();
     private readonly object _draftLock = new();
     private (string Title, string Text)? _lastDraft;
     /// <summary>Last summary / key data of each document (in memory only, a few), to save them in Memoria on request.</summary>
@@ -27,7 +31,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
     protected override string Name => "Documenti";
     protected override string Description => "Summaries, key data, deadlines and questions about your documents, and new letters or reports: on the PC with a local model; online only with your yes each time.";
     protected override string Icon => "description";
-    protected override string[] RequestedPermissions => new[] { P.FilesRead, P.DocumentsCreate, P.AiCloudDocuments, P.KnowledgeWrite };
+    protected override string[] RequestedPermissions => new[] { P.FilesRead, P.DocumentsCreate, P.AiCloudDocuments, P.KnowledgeWrite, P.ProjectsWrite };
     protected override string[] Platforms => new[] { "windows", "linux", "macos" };
 
     private static readonly ParameterSpec DocId = new() { Name = "id", Kind = ParameterKind.Integer, Required = true, Min = 1, Description = "id of a file returned by search_files" };
@@ -80,6 +84,27 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
             var answer = await docs.AskAsync(doc, ctx.RequireString("question"), model, ct);
             return (answer, new JsonObject { ["answer"] = answer });
         }, "Risposta");
+
+        yield return new AnalysisHandler(this, new ActionTypeDescriptor
+        {
+            Type = "documents.propose_tasks", Title = "Tasks from a document", Category = "documents", ReadOnly = true,
+            Description = "Finds the things the user has to do in a document (with dates) and shows them to the user as a proposal; nothing is added. " +
+                          "If the user wants them, call add_proposed_tasks.",
+            RequiredPermissions = new[] { P.FilesRead }, AiToolName = "propose_tasks_from_document", Parameters = new[] { DocId, Cloud },
+        }, async (doc, model, _, ct) =>
+        {
+            var tasks = await docs.ProposeTasksAsync(doc, model, ct);
+            lock (_draftLock)
+            {
+                if (_proposals.Count >= 10 && !_proposals.ContainsKey(doc.Id)) _proposals.Remove(_proposals.Keys.First());
+                _proposals[doc.Id] = (doc.Name, tasks);
+            }
+            var text = tasks.Count == 0 ? "Non ho trovato cose da fare in questo documento."
+                : "Attività che ho trovato (non le ho ancora aggiunte):\n" + string.Join("\n", tasks.Select((t, i) => $"{i + 1}. {t.Title}" + (t.Due is { } d ? $" (entro il {d})" : "")));
+            return (text, new JsonObject { ["tasks"] = new JsonArray(tasks.Select(t => (JsonNode)new JsonObject { ["title"] = t.Title, ["due"] = t.Due }).ToArray()) });
+        }, "Attività");
+
+        yield return new AddProposedHandler(this);
 
         yield return new DraftHandler(this);
         yield return new RememberHandler(this);
@@ -164,7 +189,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
             try
             {
                 var (text, data) = await run(doc, model, context, ct);
-                if (what != "Risposta") plugin.KeepResult(doc, what, text);
+                if (what is not ("Risposta" or "Attività")) plugin.KeepResult(doc, what, text);
                 return Private($"{what} di «{doc.Name}» pronto ({model.Name}).", doc, model, text, data);
             }
             catch (Exception e) when (e is HttpRequestException or InvalidOperationException or TaskCanceledException or PcControlCenter.Core.Jarvis.LlmException)
@@ -293,6 +318,69 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
             {
                 return Task.FromResult(ActionResult.Fail("Non riesco a scrivere nella cartella della memoria"));
             }
+        }
+    }
+
+    /// <summary>
+    /// Adds the tasks proposed from a document to a project (all, or the numbers the user chose). Sensitive: Aurora asks
+    /// first; the confirmation names the document, the project and how many tasks (the user saw the list just before).
+    /// </summary>
+    private sealed class AddProposedHandler(DocumentsPlugin plugin) : IActionHandler
+    {
+        public ActionTypeDescriptor Descriptor { get; } = new()
+        {
+            Type = "documents.add_proposed_tasks", Title = "Add proposed tasks", Category = "documents", Risk = RiskLevel.Sensitive,
+            Description = "Adds the tasks proposed with propose_tasks_from_document to a project (new_project=true creates it). " +
+                          "which: the numbers the user chose (default all).",
+            RequiredPermissions = new[] { P.ProjectsWrite }, AiToolName = "add_proposed_tasks",
+            Parameters = new[]
+            {
+                DocId, Builtin.Str("project", "Project name", maxLength: 80),
+                new ParameterSpec { Name = "new_project", Kind = ParameterKind.Boolean },
+                new ParameterSpec { Name = "which", Kind = ParameterKind.StringList, Description = "numbers of the proposed tasks, e.g. [\"1\",\"3\"]" },
+            },
+        };
+
+        private (string Doc, List<ProposedTask> Tasks)? Chosen(ActionDefinition a)
+        {
+            (string Doc, IReadOnlyList<ProposedTask> Tasks) p;
+            lock (plugin._draftLock) { if (!plugin._proposals.TryGetValue(DocIdOf(a), out p)) return null; }
+            var which = a.Parameters["which"] is JsonArray arr ? arr.Select(n => int.TryParse(n?.ToString(), out var i) ? i : 0).Where(i => i >= 1 && i <= p.Tasks.Count).Distinct().ToList() : new List<int>();
+            return (p.Doc, which.Count == 0 ? p.Tasks.ToList() : which.Select(i => p.Tasks[i - 1]).ToList());
+        }
+
+        public IEnumerable<string> Validate(ActionDefinition action)
+        {
+            if (plugin.Projects is null) yield return "Projects are not available";
+            else if (Chosen(action) is not { Tasks.Count: > 0 }) yield return "No proposal for this document: call propose_tasks_from_document first";
+            else if (!WantsNew(action) && plugin.Projects.Find(action.Parameters["project"]?.ToString() ?? "") is null)
+                yield return "No project with that name: ask the user which project, or call again with new_project=true";
+        }
+
+        private static bool WantsNew(ActionDefinition a) => a.Parameters["new_project"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+
+        public string? DescribeConfirmation(ActionDefinition action)
+        {
+            if (Chosen(action) is not { } c) return null;
+            var project = action.Parameters["project"]?.ToString() ?? "";
+            var name = WantsNew(action) ? $"nel nuovo progetto «{project}»" : $"al progetto «{plugin.Projects?.Find(project)?.Name ?? project}»";
+            return $"Aggiungere {c.Tasks.Count} attività trovate in «{c.Doc}» {name}? " + string.Join("; ", c.Tasks.Select(t => t.Title + (t.Due is { } d ? $" (entro il {d})" : "")));
+        }
+
+        public Task<ActionResult> ExecuteAsync(ActionExecutionContext context, CancellationToken ct)
+        {
+            var store = plugin.Projects!;
+            var c = Chosen(context.Action)!.Value;
+            try
+            {
+                var name = context.RequireString("project");
+                var p = WantsNew(context.Action) ? store.Find(name) ?? store.Create(name) : store.Find(name)!;
+                foreach (var t in c.Tasks)
+                    store.AddTask(p.Id, t.Title, t.Due, source: $"documento «{c.Doc}»", byAurora: true);
+                return Task.FromResult(ActionResult.Ok($"Aggiunte {c.Tasks.Count} attività a «{p.Name}»", new JsonObject { ["project"] = p.Name, ["added"] = c.Tasks.Count }));
+            }
+            catch (ArgumentException e) { return Task.FromResult(ActionResult.Fail(e.Message)); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Task.FromResult(ActionResult.Fail("Non riesco a scrivere nella cartella della memoria")); }
         }
     }
 

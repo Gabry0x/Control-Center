@@ -170,7 +170,9 @@ public sealed class ActionEngine : IActionDispatcher
             if (_handlers.TryGetValue(action.Type, out var h))
                 foreach (var spec in h.Descriptor.Parameters.Where(p => p.Private))
                     if (logged[spec.Name] is { } v) logged[spec.Name] = $"[{v.ToString().Length} caratteri, non registrati]";
-            _audit.Record(new AuditEntry(DateTimeOffset.UtcNow, correlationId, source, action.Type, action.Name, r.Status, r.Message, depth, pluginId, logged));
+            // A confirmation text names exactly what is approved (a message, a task, a file): the user sees it, the log does not keep it.
+            var message = r.Status == ActionStatus.ConfirmationRequired ? $"confirmation asked ({r.Risk?.ToString().ToLowerInvariant() ?? "sensitive"})" : r.Message;
+            _audit.Record(new AuditEntry(DateTimeOffset.UtcNow, correlationId, source, action.Type, action.Name, r.Status, message, depth, pluginId, logged));
             return r;
         }
     }

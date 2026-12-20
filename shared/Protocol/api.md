@@ -163,6 +163,27 @@ Links between notes are written `[[Titolo]]` in the text.
 Action `documents.remember` (`save_document_to_memory`, sensitive, permission `knowledge.write`): saves the last
 summary or key data of a document as a note (`fonte: documento «…» (…)`); never replaces an existing note.
 
+## Progetti (Aurora OS, phase 8, module `com.pcc.projects`)
+
+Projects and tasks in the memory folder (`progetti/progetti.json`, daily backups in `progetti/backup`). These REST calls
+are the user's own changes and are not actions (names and titles never reach the audit log).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/projects` | `{projects:[{id,name,description,status,deadline,color,notes,tasks:[{id,title,done,due,priority,note,source,byAurora,created,doneAt}],created,updated}], agenda:[{projectId,project,color,taskId,title,due,daysLeft,priority}]}` (agenda: open tasks of active projects late or due within 7 days) |
+| POST | `/projects` | `{name, description?, deadline?, color?, notes?}` |
+| PUT | `/projects/{id}` | `{name?, description?, status? (attivo, in pausa, concluso), deadline? ("" clears), color?, notes?}` |
+| DELETE | `/projects/{id}` | |
+| POST | `/projects/{id}/tasks` | `{tasks:[{title, due?, priority? (alta, media, bassa), note?, source?}]}` (up to 50) → project |
+| PUT | `/projects/{id}/tasks/{taskId}` | `{title?, due? ("" clears), priority?, note?, done?}` → project |
+| DELETE | `/projects/{id}/tasks/{taskId}` | → project |
+
+Actions for Aurora: `projects.list`, `projects.show`, `projects.agenda` (read); `projects.create`, `projects.add_task`,
+`projects.complete_task`, `projects.change_task`, `projects.set_status` (sensitive: Aurora asks first, showing old and
+new values); `projects.remove_task` (critical). From a document: `documents.propose_tasks` (private proposal, nothing
+added) and `documents.add_proposed_tasks` (sensitive). Confirmation texts are shown to the user but no longer written
+to the audit log (it records "confirmation asked").
+
 ## Smart home (`com.pcc.smarthome`)
 
 Device and account management (control goes through the `smarthome.*` actions). Secrets are write-only: no
