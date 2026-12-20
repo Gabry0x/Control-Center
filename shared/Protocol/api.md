@@ -110,9 +110,11 @@ credential folders). The index (SQLite FTS5) is local, in the agent's data folde
 | GET | `/files/folders` | `{folders: [{id, name, path, addedAt, state: waiting\|indexing\|ready\|missing\|error, files, processed, lastIndexed?, problem?}], options: {readContents, autoUpdate, allowChanges}, indexBytes}` |
 | POST | `/files/folders` | `{path, name?}` authorises a folder (400 with the reason when refused). |
 | DELETE | `/files/folders/{id}` | stops searching it and drops its part of the index; files are not touched. |
-| PUT | `/files/options` | `{readContents, autoUpdate, allowChanges}`. `allowChanges` (rename/move/copy/recycle) starts off and is never changed by an action. Turning `readContents` on or off rebuilds the index. |
+| PUT | `/files/options` | `{readContents, autoUpdate, allowChanges, searchByMeaning}`. `searchByMeaning` (default on) adds search by meaning with the local embedding model; turning it off deletes the vectors. `allowChanges` (rename/move/copy/recycle) starts off and is never changed by an action. Turning `readContents` on or off rebuilds the index. |
 | POST | `/files/reindex` | rescans every folder (only changed files are read again). |
-| GET | `/files/search?q=&kind=&days=&max=` | `[{id, name, place: "Documenti › Casa", extension, size, modified, foundIn: name\|text\|name+text, snippet?}]`. The snippet (matching words in «») is for the paired app only. |
+| GET | `/files/search?q=&kind=&days=&max=` | `[{id, name, place: "Documenti › Casa", extension, size, modified, foundIn: name\|text\|name+text\|meaning, snippet?}]`. Words (FTS5) and meaning (EmbeddingGemma in the local Ollama, when downloaded) are merged by rank; without the model it is words only. The snippet (matching words in «») is for the paired app only. |
+| GET | `/files/meaning` | `{enabled, modelReady, model, withVector, files, ollama, pullPercent?, pullError?}`: search by meaning, how many files already have a vector (max 50,000, files with text first). |
+| POST | `/files/meaning/pull` | downloads the embedding model (`embeddinggemma`) into the local Ollama in the background; progress in GET. |
 | GET | `/files/browse?path=` | folder picker: no `path` → usual folders and drives; else `{path, parent, refusal?, dirs: [{name, path}]}`. |
 
 Actions (category `files`; they take the `id` from a search, so no disk path reaches the AI or the audit log; the AI gets
@@ -133,7 +135,7 @@ addresses are accepted.
 |---|---|---|
 | GET | `/documents/model` | `{state: ready\|modelMissing\|notInstalled, model, installed: [..], pulling?, pullPercent?, pullError?, ollamaUrl, suggested: [{name, label, size, note}]}` |
 | PUT | `/documents/model` | `{ollamaUrl?, localModel?}` (400 for a non-local address or a bad name) |
-| POST | `/documents/model/pull` | downloads the chosen model through Ollama in the background (progress in GET). |
+| POST | `/documents/model/pull?model=` | downloads the chosen model through Ollama in the background (progress in GET); `model=embedding` downloads the embedding model instead. GET also reports `embeddingModel` and `embeddingReady`. |
 | POST | `/documents/model/install` | opens Ollama's download page on the PC. |
 
 Actions (category `documents`, take a file `id` from `files.search`): `documents.summarize`, `documents.extract`
@@ -153,7 +155,7 @@ Links between notes are written `[[Titolo]]` in the text.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/memory/notes?q=&area=&filter=review` | `{notes:[{id,title,area,status,expires,learned,source,updated,excerpt}], status:{online,count,pending,conflicts,toReview,synced,areas}}`; `filter=review` = learned by Aurora or to verify |
+| GET | `/memory/notes?q=&area=&filter=review` | `{notes:[{id,title,area,status,expires,learned,source,updated,excerpt}], status:{online,count,pending,conflicts,toReview,synced,areas}}`; `filter=review` = learned by Aurora or to verify. With the embedding model, `q` also finds notes by meaning (vectors kept only in the agent's data folder). |
 | GET | `/memory/note?id=` | full note + `links`, `backlinks` (`{id,title}`), `missingLinks` (titles without a note) |
 | PUT | `/memory/note` | `{id?, title, text, area?, status?, expires?}`: create or edit (a new title renames; an edited note becomes the user's own, keeps its source); 400 if another note has that title |
 | DELETE | `/memory/note?id=` | deletes the note file |

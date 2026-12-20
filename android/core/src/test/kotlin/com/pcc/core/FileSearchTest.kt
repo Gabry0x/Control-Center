@@ -8,6 +8,7 @@ import com.pcc.core.commands.FileSearchController
 import com.pcc.core.commands.FileSearchOptions
 import com.pcc.core.commands.FilesApi
 import com.pcc.core.commands.FoundFile
+import com.pcc.core.commands.MeaningInfo
 import com.pcc.core.commands.SearchFolderInfo
 import com.pcc.core.commands.SearchFolders
 import com.pcc.core.model.ActionDefinition
@@ -47,6 +48,10 @@ class FileSearchTest {
         override suspend fun reindex() = folders
         override suspend fun browse(path: String?) = BrowseResult(path, null, null, emptyList())
         override suspend fun clearIndex() {}
+        var meaningInfo = MeaningInfo(enabled = true, ollama = true, modelReady = false)
+        var pulls = 0
+        override suspend fun meaning() = meaningInfo.copy(enabled = folders.options.searchByMeaning)
+        override suspend fun pullMeaningModel(): MeaningInfo { pulls++; meaningInfo = meaningInfo.copy(pullPercent = 0); return meaning() }
         override suspend fun execute(action: ActionDefinition, confirmationToken: String?): ActionResult {
             executed += action to confirmationToken
             if (action.type != "files.open_found" && confirmationToken == null)
@@ -55,6 +60,30 @@ class FileSearchTest {
                 return ActionResult(ActionStatus.DENIED, "Le modifiche ai file sono spente")
             return ActionResult(ActionStatus.SUCCEEDED, if (action.type == "files.open_found") "Aperto «Bolletta_luce_dic.pdf»" else "Spostato in Documenti › Casa › 2026")
         }
+    }
+
+    @Test
+    fun search_by_meaning_card_follows_the_pc_state() = runTest {
+        val api = FakeApi()
+        val c = FileSearchController { api }
+        c.loadMeaning()
+        val m = c.state.value.meaning!!
+        assertEquals("Manca embeddinggemma (circa 0,6 GB): scaricalo per cercare anche per significato", FileSearchController.meaningLine(m))
+        assertTrue(FileSearchController.canDownloadMeaning(m))
+        c.downloadMeaningModel()
+        assertEquals(1, api.pulls)
+        val pulling = c.state.value.meaning!!
+        assertEquals("Scarico embeddinggemma… 0%", FileSearchController.meaningLine(pulling))
+        assertTrue(!FileSearchController.canDownloadMeaning(pulling), "no second download while one runs")
+
+        val ready = MeaningInfo(enabled = true, ollama = true, modelReady = true, withVector = 1200, files = 3400)
+        assertEquals("Preparo i file: 1.200 di 3.400", FileSearchController.meaningLine(ready))
+        assertEquals("Attiva su 3.400 file", FileSearchController.meaningLine(ready.copy(withVector = 3400)))
+        assertEquals("Serve Ollama sul PC (lo installi da Documenti)", FileSearchController.meaningLine(MeaningInfo(enabled = true)))
+
+        c.setOptions(FileSearchOptions(searchByMeaning = false))
+        assertEquals("Spenta: cerco solo per parole", FileSearchController.meaningLine(c.state.value.meaning!!))
+        assertEquals(false, api.folders.options.searchByMeaning)
     }
 
     @Test

@@ -11,7 +11,14 @@ public sealed record IndexedFile(long Id, string FolderId, string RelativePath, 
     public string RelativeDirectory => Path.GetDirectoryName(RelativePath.Replace('\\', '/'))?.Replace('\\', '/') ?? "";
 }
 
-public sealed record FileHit(IndexedFile File, bool InName, bool InText, string? Snippet, double Rank);
+public sealed record FileHit(IndexedFile File, bool InName, bool InText, string? Snippet, double Rank)
+{
+    /// <summary>Found by meaning (EmbeddingGemma), not by the words typed.</summary>
+    public bool BySense { get; init; }
+}
+
+/// <summary>What the embedding model reads for one file: its name, place and the start of its text.</summary>
+public sealed record VectorWork(long Id, long Stamp, string Name, string Place, string Text);
 
 /// <summary>Kinds of file the search can be narrowed to.</summary>
 public static class FileKinds
@@ -48,7 +55,13 @@ public sealed class FileIndex : IDisposable
                CREATE INDEX files_modified ON files(modified);
                CREATE VIRTUAL TABLE files_fts USING fts5(name, place, body, tokenize = 'unicode61 remove_diacritics 2');
                """),
+        new(2, """
+               CREATE TABLE vectors(id INTEGER PRIMARY KEY, stamp INTEGER NOT NULL, model TEXT NOT NULL, vec BLOB NOT NULL);
+               """),
     };
+
+    /// <summary>At most this many files get a vector (the rest stay findable by words).</summary>
+    public const int MaxVectors = 50_000;
 
     /// <summary>Words that say what to do, not what to find ("cercami il file della luce").</summary>
     private static readonly HashSet<string> StopWords = new(StringComparer.Ordinal)
@@ -126,7 +139,7 @@ public sealed class FileIndex : IDisposable
 
     public void Remove(long id) => Db.InTransaction((c, tx) =>
     {
-        foreach (var sql in new[] { "DELETE FROM files_fts WHERE rowid = $id", "DELETE FROM files WHERE id = $id" })
+        foreach (var sql in new[] { "DELETE FROM files_fts WHERE rowid = $id", "DELETE FROM vectors WHERE id = $id", "DELETE FROM files WHERE id = $id" })
         {
             using var cmd = LocalDatabase.Command(c, sql, ("$id", id));
             cmd.Transaction = tx;
@@ -136,7 +149,7 @@ public sealed class FileIndex : IDisposable
 
     public void RemoveFolder(string folderId) => Db.InTransaction((c, tx) =>
     {
-        foreach (var sql in new[] { "DELETE FROM files_fts WHERE rowid IN (SELECT id FROM files WHERE folder = $f)", "DELETE FROM files WHERE folder = $f" })
+        foreach (var sql in new[] { "DELETE FROM files_fts WHERE rowid IN (SELECT id FROM files WHERE folder = $f)", "DELETE FROM vectors WHERE id IN (SELECT id FROM files WHERE folder = $f)", "DELETE FROM files WHERE folder = $f" })
         {
             using var cmd = LocalDatabase.Command(c, sql, ("$f", folderId));
             cmd.Transaction = tx;
@@ -213,6 +226,68 @@ public sealed class FileIndex : IDisposable
             }
             return list;
         });
+    }
+
+    // ---- Search by meaning ------------------------------------------------------------------------------------
+    /// <summary>Files without an up-to-date vector of <paramref name="model"/>, files with text first, newest first.</summary>
+    public IReadOnlyList<VectorWork> NeedingVectors(string model, int max) => Db.Use(c =>
+    {
+        using var cmd = LocalDatabase.Command(c, """
+            SELECT f.id, f.modified, files_fts.name, files_fts.place, substr(files_fts.body, 1, 1500)
+            FROM files f JOIN files_fts ON files_fts.rowid = f.id LEFT JOIN vectors v ON v.id = f.id
+            WHERE (v.id IS NULL OR v.stamp <> f.modified OR v.model <> $m)
+              AND f.id IN (SELECT id FROM files ORDER BY has_text DESC, modified DESC LIMIT $cap)
+            ORDER BY f.has_text DESC, f.modified DESC LIMIT $max
+            """, ("$m", model), ("$cap", MaxVectors), ("$max", Math.Max(1, max)));
+        using var r = cmd.ExecuteReader();
+        var list = new List<VectorWork>();
+        while (r.Read()) list.Add(new VectorWork(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), r.IsDBNull(4) ? "" : r.GetString(4)));
+        return list;
+    });
+
+    public void SetVector(long id, long stamp, string model, float[] vector) =>
+        Db.Execute("INSERT INTO vectors(id, stamp, model, vec) SELECT $id, $s, $m, $v WHERE EXISTS(SELECT 1 FROM files WHERE id = $id) " +
+                   "ON CONFLICT(id) DO UPDATE SET stamp = $s, model = $m, vec = $v",
+            ("$id", id), ("$s", stamp), ("$m", model), ("$v", Vectors.ToBytes(vector)));
+
+    public int VectorCount(string model) => (int)Db.Scalar<long>("SELECT COUNT(*) FROM vectors WHERE model = $m", ("$m", model));
+
+    public void ClearVectors() => Db.Execute("DELETE FROM vectors");
+
+    /// <summary>
+    /// The files closest in meaning to <paramref name="query"/> (a normalised vector), with the same filters as
+    /// <see cref="Search"/>. Only similarities of at least <paramref name="minScore"/> count.
+    /// </summary>
+    public IReadOnlyList<FileHit> SemanticSearch(float[] query, string model, string? kind = null, DateTimeOffset? since = null, int max = 10,
+        IReadOnlyCollection<string>? folderIds = null, float minScore = 0.4f)
+    {
+        var filters = new List<string> { "v.model = $m" };
+        var args = new List<(string, object?)> { ("$m", model) };
+        if (kind is not null && FileKinds.Extensions.TryGetValue(kind, out var exts))
+        {
+            filters.Add("f.ext IN (" + string.Join(",", exts.Select((_, i) => "$e" + i)) + ")");
+            args.AddRange(exts.Select((e, i) => ("$e" + i, (object?)e)));
+        }
+        if (since is { } s) { filters.Add("f.modified >= $since"); args.Add(("$since", s.UtcTicks)); }
+        if (folderIds is { Count: > 0 })
+        {
+            filters.Add("f.folder IN (" + string.Join(",", folderIds.Select((_, i) => "$d" + i)) + ")");
+            args.AddRange(folderIds.Select((d, i) => ("$d" + i, (object?)d)));
+        }
+        var best = new List<(float Score, long Id)>();
+        Db.Use(c =>
+        {
+            using var cmd = LocalDatabase.Command(c, "SELECT v.id, v.vec FROM vectors v JOIN files f ON f.id = v.id WHERE " + string.Join(" AND ", filters), args.ToArray());
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                var score = Vectors.Dot(query, Vectors.FromBytes((byte[])r.GetValue(1)));
+                if (score >= minScore) best.Add((score, r.GetInt64(0)));
+            }
+        });
+        return best.OrderByDescending(b => b.Score).Take(Math.Clamp(max, 1, 50))
+            .Select(b => Get(b.Id) is { } f ? new FileHit(f, false, false, null, -b.Score) { BySense = true } : null)
+            .Where(h => h is not null).Select(h => h!).ToList();
     }
 
     private static IndexedFile Read(SqliteDataReader r) => new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetInt64(5),

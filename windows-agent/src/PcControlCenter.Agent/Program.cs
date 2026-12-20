@@ -114,6 +114,11 @@ var jarvisSettings = new JarvisSettingsStore(options.DataDirectory);
 memoryFolder = () => jarvisSettings.NotesFolder;
 builder.Services.AddSingleton(projectStore);
 auroraNotes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.NotesFolder, localDir: jarvisSettings.MemoryCacheFolder);
+// Search by meaning in Memoria: vectors only on this PC (agent data folder), deletable like the file index.
+var noteMeaning = fileSearch.Embedder is { } embedder
+    ? new PcControlCenter.Core.Jarvis.NoteMeaning(auroraNotes, embedder, Path.Combine(options.DataDirectory, "memory", "vectors.db"))
+    : null;
+if (noteMeaning is not null) localData.Register(noteMeaning);
 builder.Services.AddSingleton(jarvisSettings);
 builder.Services.AddSingleton(new PcControlCenter.Core.Jarvis.JarvisMemory(Path.Combine(options.DataDirectory, "jarvis", "memory.json")));
 var jarvisConfirmations = new JarvisConfirmations();
@@ -165,6 +170,7 @@ builder.Services.AddSingleton(sp =>
         SmartToolSelection = o.SmartToolSelection,
         FastModel = () => string.IsNullOrWhiteSpace(jarvisSettings.Options.FastModel) ? null : jarvisSettings.Options.FastModel.Trim(),
         Notes = auroraNotes,
+        NotesByMeaning = noteMeaning,
         LearnFromChats = () => jarvisSettings.Options.LearnFromChats,
         Contexts = new PcControlCenter.Core.Jarvis.IAssistantContext[] { googleContext },
         Pending = pendingActions,

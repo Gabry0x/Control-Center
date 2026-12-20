@@ -97,6 +97,8 @@ public sealed class JarvisAssistant
     public TimeSpan ToolTimeout { get; set; } = TimeSpan.FromSeconds(25);
     /// <summary>Long-term memory (notes in a folder, possibly synchronised with a cloud drive); null = none.</summary>
     public AuroraNotes? Notes { get; init; }
+    /// <summary>Search by meaning in the notes (local embedding model); null = by words only.</summary>
+    public NoteMeaning? NotesByMeaning { get; init; }
     /// <summary>Context of recent operations kept by modules (Gmail/Calendar: listed emails, selected event…), shown in the prompt.</summary>
     public IReadOnlyList<IAssistantContext> Contexts { get; init; } = Array.Empty<IAssistantContext>();
     /// <summary>Sensitive operations prepared by tools and waiting for the user's "sì" (see <see cref="PendingActions"/>).</summary>
@@ -1024,7 +1026,7 @@ public sealed class JarvisAssistant
             save["properties"]!["giorni"] = new JsonObject { ["type"] = "integer", ["description"] = "days a temporary note lasts" };
             tools.Add(Tool(SaveNoteTool, "Saves a note in your long-term memory (a file the user can read): facts worth keeping about the user, " +
                 "people, dates, projects, decisions, or anything the user asks you to remember. Same title = the note is updated (rewrite it whole).", save));
-            tools.Add(Tool(SearchNotesTool, "Searches your long-term memory notes by keywords. Use it before saying you don't know something about the user.",
+            tools.Add(Tool(SearchNotesTool, "Searches your long-term memory notes by keywords and meaning. Use it before saying you don't know something about the user.",
                 Schema(("query", "keywords"))));
             if (Regex.IsMatch(IntentRouter.Norm(userText), @"cosa (?:sai|hai imparato|ricordi|ti ricordi)|che cosa sai|hai imparato|tuoi appunti|tua memoria|cosa hai (?:salvato|segnato)"))
             {
@@ -1142,6 +1144,12 @@ public sealed class JarvisAssistant
         }
 
         if (def is null && call.Name == TaskTool) return BackgroundTaskTool(args);
+        if (def is null && call.Name == SearchNotesTool && NotesByMeaning is { } meaning && Notes is not null)
+        {
+            var found = await meaning.SearchAsync(args["query"]?.ToString() ?? "", 5, ct: ct);
+            var rows = new JsonArray(found.Select(h => (JsonNode)Describe(h.Note, h.Excerpt)).ToArray());
+            return (ToolResult("succeeded", found.Count == 0 ? "No note matches" : $"{found.Count} note(s) found", rows), "succeeded");
+        }
         if (def is null && call.Name is SaveNoteTool or SearchNotesTool or DeleteNoteTool or ListNotesTool or SyncMemoryTool) return NoteTool(call.Name, args);
         if (def is null) // memory tools
         {

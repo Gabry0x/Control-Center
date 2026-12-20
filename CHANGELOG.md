@@ -96,6 +96,12 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   avanzamento e prossima scadenza; in alto «Oggi e in ritardo»; dentro un progetto le attività divise in In ritardo,
   Da fare e Fatte di recente, da spuntare, aggiungere, modificare (scadenza, priorità, nota) o cancellare. In Documenti,
   la scheda Attività: il PC trova le cose da fare nel documento, scegli quali e in quale progetto (anche nuovo).
+- **Aurora OS, fase 9 (ricerca per significato).** Con EmbeddingGemma (circa 0,6 GB) nell'Ollama del PC, la ricerca
+  file e la Memoria trovano anche per significato: «quanto ho speso di corrente» trova «Enel_dicembre.pdf», «quando scade
+  l'assicurazione» trova la nota «Polizza auto». I risultati per parole e per significato vengono uniti; senza il
+  modello si cerca per parole come prima. Il modello si scarica da Aurora OS → File → Cartelle autorizzate, lavora solo
+  sul PC, si carica quando serve e si scarica dopo 2 minuti. I vettori stanno nella cartella dati dell'agent (mai su
+  Drive), si cancellano con l'indice o spegnendo l'interruttore «Cerca anche per significato».
 ### Changed
 - Il registro delle azioni non salva più il testo delle richieste di conferma (che può contenere messaggi, titoli o
   nomi di file): scrive solo «conferma chiesta». I titoli delle attività e i nomi dei progetti scritti da Aurora non

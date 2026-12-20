@@ -182,7 +182,7 @@ private fun ResultCard(f: FoundFile, onClick: () -> Unit) {
                 Text(f.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(listOf(f.place, f.modified.take(10), FileSearchController.size(f.size)).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(f.snippet ?: "Nel nome", style = MaterialTheme.typography.bodySmall, color = Tokens.cyan, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(f.snippet ?: if (f.foundIn == "meaning") "Per significato" else "Nel nome", style = MaterialTheme.typography.bodySmall, color = Tokens.cyan, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -262,7 +262,9 @@ private fun FoldersView(onBack: () -> Unit) {
     LaunchedEffect(Unit) {
         while (true) {
             fc.loadFolders()
-            val busy = fc.state.value.folders?.folders?.any { it.state == "indexing" || it.state == "waiting" } == true
+            fc.loadMeaning()
+            val busy = fc.state.value.folders?.folders?.any { it.state == "indexing" || it.state == "waiting" } == true ||
+                fc.state.value.meaning?.let { m -> (m.pullPercent ?: 100) < 100 || (m.modelReady && m.enabled && m.withVector < m.files) } == true
             delay(if (busy) 3_000 else 15_000)
         }
     }
@@ -302,6 +304,12 @@ private fun FoldersView(onBack: () -> Unit) {
             if (it) enableChanges = true else scope.launch { fc.setOptions(o.copy(allowChanges = false)) }
         }
         Toggle("Aggiorna da solo", "Quando un file cambia in queste cartelle", o.autoUpdate) { scope.launch { fc.setOptions(o.copy(autoUpdate = it)) } }
+        val m = state.meaning
+        Toggle("Cerca anche per significato", m?.let(FileSearchController::meaningLine) ?: "Con EmbeddingGemma sul PC: «corrente» trova anche la bolletta Enel", o.searchByMeaning) {
+            scope.launch { fc.setOptions(o.copy(searchByMeaning = it)) }
+        }
+        if (m != null && FileSearchController.canDownloadMeaning(m)) OutlinedButton(onClick = { scope.launch { fc.downloadMeaningModel() } },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Scarica ${m.model} (0,6 GB, resta sul PC)") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { scope.launch { fc.reindex() } }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Aggiorna adesso") }
             OutlinedButton(onClick = { clearing = true }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Cancella l'indice", color = Tokens.danger) }

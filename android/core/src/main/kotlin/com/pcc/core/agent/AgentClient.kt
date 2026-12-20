@@ -333,6 +333,8 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
             com.pcc.core.commands.BrowseResult.serializer(), timeoutMs = 10_000)
         override suspend fun clearIndex() { call("DELETE", "/storage/file-index", JsonElement.serializer(), timeoutMs = 15_000) }
         override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = this@AgentClient.execute(action, ActionSource.USER, confirmationToken)
+        override suspend fun meaning() = call("GET", "/files/meaning", com.pcc.core.commands.MeaningInfo.serializer(), timeoutMs = 10_000)
+        override suspend fun pullMeaningModel() = call("POST", "/files/meaning/pull", com.pcc.core.commands.MeaningInfo.serializer(), "{}", timeoutMs = 15_000)
     }
 
     /** Documents on the PC: the local model (Ollama) and the actions documents.* (results come back only to the app). */

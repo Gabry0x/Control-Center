@@ -29,10 +29,10 @@ public sealed class FileSearchPlugin(FileSearchService service, IShellOpener she
 
     protected override IEnumerable<IActionHandler> Build()
     {
-        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "files.search", Title = "Search files", Category = "files", ReadOnly = true,
-            Description = "Searches the user's files by name, folder and text content, ONLY in the folders the user authorised. " +
+            Description = "Searches the user's files by name, folder, text content and meaning, ONLY in the folders the user authorised. " +
                           "Returns id, name, place and date of each file; use the id with open_found_file and the other *_found_file tools.",
             RequiredPermissions = new[] { P.FilesIndex }, AiToolName = "search_files",
             Parameters = new[]
@@ -42,7 +42,7 @@ public sealed class FileSearchPlugin(FileSearchService service, IShellOpener she
                 new ParameterSpec { Name = "days", Kind = ParameterKind.Integer, Min = 1, Max = 3650, Description = "Only files changed in the last N days" },
                 new ParameterSpec { Name = "max", Kind = ParameterKind.Integer, Min = 1, Max = 20, Description = "How many results (default 8)" },
             },
-        }, ctx => Search(ctx.RequireString("query"), ctx.GetString("kind"), ctx.GetInt("days"), ctx.GetInt("max") ?? 8));
+        }, (ctx, ct) => SearchAsync(ctx.RequireString("query"), ctx.GetString("kind"), ctx.GetInt("days"), ctx.GetInt("max") ?? 8, ct));
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
         {
@@ -149,18 +149,18 @@ public sealed class FileSearchPlugin(FileSearchService service, IShellOpener she
 
     private const string GoneMessage = "Non trovo più il file (spostato, cancellato o cartella non più autorizzata): rifai la ricerca";
 
-    private ActionResult Search(string query, string? kind, int? days, int max)
+    private async Task<ActionResult> SearchAsync(string query, string? kind, int? days, int max, CancellationToken ct)
     {
         if (service.Folders.Folders.Count == 0)
             return ActionResult.Fail("Nessuna cartella autorizzata per la ricerca: aggiungine una in Aurora OS → File, oppure chiedimi di autorizzare Documenti");
         var since = days is { } d ? DateTimeOffset.UtcNow.AddDays(-d) : (DateTimeOffset?)null;
-        var hits = service.Index.Search(query, kind, since, max);
+        var hits = await service.SearchAsync(query, kind, since, max, ct);
         var folders = service.Folders.Folders.ToDictionary(f => f.Id);
         var list = hits.Where(h => folders.ContainsKey(h.File.FolderId)).Select(h => (JsonNode)new JsonObject
         {
             ["id"] = h.File.Id, ["name"] = h.File.Name, ["place"] = FileSearchService.Place(folders[h.File.FolderId], h.File),
             ["modified"] = h.File.Modified.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["sizeKb"] = (h.File.Size + 1023) / 1024,
-            ["foundIn"] = h.InName && h.InText ? "name+text" : h.InText ? "text" : "name",
+            ["foundIn"] = h.BySense ? "meaning" : h.InName && h.InText ? "name+text" : h.InText ? "text" : "name",
         }).ToArray();
         var indexing = service.Folders.Folders.Any(f => service.Status(f.Id).State is FolderIndexState.Waiting or FolderIndexState.Indexing);
         var msg = list.Length switch { 0 => "Nessun file trovato", 1 => "1 file trovato", _ => $"{list.Length} file trovati" } + (indexing ? " (indicizzazione ancora in corso)" : "");

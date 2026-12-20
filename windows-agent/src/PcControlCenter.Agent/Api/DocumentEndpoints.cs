@@ -36,9 +36,10 @@ public static class DocumentEndpoints
             catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
         });
 
-        secured.MapPost("/documents/model/pull", async (DocumentsPlugin docs, CancellationToken ct) =>
+        // model=embedding downloads the model for search by meaning (EmbeddingGemma) instead of the documents one.
+        secured.MapPost("/documents/model/pull", async (string? model, DocumentsPlugin docs, CancellationToken ct) =>
         {
-            docs.Local.StartPull();
+            docs.Local.StartPull(model == "embedding" ? docs.Local.EmbeddingModel : null);
             return Results.Ok(await State(docs, ct));
         });
 
@@ -57,6 +58,7 @@ public static class DocumentEndpoints
             state = s.State switch { LocalModelState.Ready => "ready", LocalModelState.ModelMissing => "modelMissing", _ => "notInstalled" },
             model = s.Model, installed = s.Installed, pulling = s.Pulling, pullPercent = s.PullPercent, pullError = s.PullError,
             ollamaUrl = docs.Settings?.Current.OllamaUrl ?? DocumentSettings.DefaultUrl, suggested = Suggested,
+            embeddingModel = docs.Local.EmbeddingModel, embeddingReady = s.State != LocalModelState.NotInstalled && s.Installed.Any(n => OllamaTextModel.Same(n, docs.Local.EmbeddingModel)),
         };
     }
 }

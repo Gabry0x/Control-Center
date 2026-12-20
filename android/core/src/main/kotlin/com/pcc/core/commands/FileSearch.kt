@@ -22,7 +22,7 @@ data class FoundFile(
     val extension: String = "",
     val size: Long = 0,
     val modified: String = "",
-    /** name, text or name+text. */
+    /** name, text, name+text, or meaning (found by the local embedding model, not by the words). */
     val foundIn: String = "name",
     /** Matching words of the text in «», read on the PC (shown only here, never sent to the AI). */
     val snippet: String? = null,
@@ -43,7 +43,27 @@ data class SearchFolderInfo(
 )
 
 @Serializable
-data class FileSearchOptions(val readContents: Boolean = true, val autoUpdate: Boolean = true, val allowChanges: Boolean = false)
+data class FileSearchOptions(
+    val readContents: Boolean = true,
+    val autoUpdate: Boolean = true,
+    val allowChanges: Boolean = false,
+    /** Also find files by meaning with EmbeddingGemma on the PC (works once the model is downloaded). */
+    val searchByMeaning: Boolean = true,
+)
+
+/** Search by meaning on the PC (GET /files/meaning). */
+@Serializable
+data class MeaningInfo(
+    val enabled: Boolean = false,
+    val modelReady: Boolean = false,
+    val model: String = "embeddinggemma",
+    val withVector: Int = 0,
+    val files: Int = 0,
+    /** Ollama answers on the PC. */
+    val ollama: Boolean = false,
+    val pullPercent: Int? = null,
+    val pullError: String? = null,
+)
 
 @Serializable
 data class SearchFolders(val folders: List<SearchFolderInfo> = emptyList(), val options: FileSearchOptions = FileSearchOptions(), val indexBytes: Long = 0)
@@ -67,6 +87,10 @@ interface FilesApi {
     suspend fun clearIndex()
     /** Runs one files.* action on the PC as the user (critical ones come back asking confirmation). */
     suspend fun execute(action: ActionDefinition, confirmationToken: String? = null): ActionResult
+    /** Search by meaning: model present, files that can be found by meaning, download progress. */
+    suspend fun meaning(): MeaningInfo = MeaningInfo()
+    /** Starts downloading EmbeddingGemma into the PC's Ollama. */
+    suspend fun pullMeaningModel(): MeaningInfo = meaning()
 }
 
 /** Filters offered under the search box (the PC's kinds). */
@@ -93,6 +117,7 @@ data class FilesUiState(
     val confirm: String? = null,
     /** Outcome of the last open/change, as the PC said it. */
     val notice: String? = null,
+    val meaning: MeaningInfo? = null,
 )
 
 /**
@@ -129,7 +154,18 @@ class FileSearchController(private val api: () -> FilesApi?) {
         runCatching { a.clearIndex() }.onSuccess { loadFolders(); _state.update { it.copy(notice = "Indice cancellato: lo ricreo dalle cartelle autorizzate") } }
             .onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
-    suspend fun setOptions(o: FileSearchOptions) = folderCall { it.setOptions(o) }
+    suspend fun setOptions(o: FileSearchOptions) { folderCall { it.setOptions(o) }; loadMeaning() }
+
+    suspend fun loadMeaning() {
+        val a = api() ?: return
+        runCatching { a.meaning() }.onSuccess { m -> _state.update { it.copy(meaning = m) } }
+    }
+
+    suspend fun downloadMeaningModel() {
+        val a = api() ?: return fail(NO_PC)
+        runCatching { a.pullMeaningModel() }.onSuccess { m -> _state.update { it.copy(meaning = m, error = null) } }
+            .onFailure { e -> fail(CommandCenterController.explain(e)) }
+    }
 
     suspend fun browse(path: String?) {
         val a = api() ?: return fail(NO_PC)
@@ -206,6 +242,21 @@ class FileSearchController(private val api: () -> FilesApi?) {
             bytes < 1024 * 1024 -> "${(bytes + 1023) / 1024} KB"
             else -> String.format(java.util.Locale.ITALIAN, "%.1f MB", bytes / (1024.0 * 1024.0))
         }
+
+        /** What the search-by-meaning card says, from the PC's real state. */
+        fun meaningLine(m: MeaningInfo): String = when {
+            !m.enabled -> "Spenta: cerco solo per parole"
+            m.pullError != null -> "Download non riuscito: ${m.pullError}"
+            m.pullPercent != null && m.pullPercent < 100 -> "Scarico ${m.model}… ${m.pullPercent}%"
+            !m.ollama -> "Serve Ollama sul PC (lo installi da Documenti)"
+            !m.modelReady -> "Manca ${m.model} (circa 0,6 GB): scaricalo per cercare anche per significato"
+            m.files == 0 -> "Pronta: aggiungi una cartella"
+            m.withVector < m.files -> "Preparo i file: %,d di %,d".format(java.util.Locale.ITALIAN, m.withVector, m.files)
+            else -> "Attiva su %,d file".format(java.util.Locale.ITALIAN, m.files)
+        }
+
+        /** The download button is offered only when it would do something. */
+        fun canDownloadMeaning(m: MeaningInfo): Boolean = m.enabled && m.ollama && !m.modelReady && (m.pullPercent == null || m.pullPercent >= 100 || m.pullError != null)
 
         /** "Ready · 1.240 file" etc. for a folder row. */
         fun folderState(f: SearchFolderInfo): String = when (f.state) {

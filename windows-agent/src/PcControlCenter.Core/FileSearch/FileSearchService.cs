@@ -14,6 +14,9 @@ public sealed record FolderStatus(FolderIndexState State, int Files, int Process
 /// <summary>Result of a change to a file (rename, move, copy, recycle, undo).</summary>
 public sealed record FileChange(bool Ok, string Message, long? NewId = null);
 
+/// <summary>Search by meaning: on (option), model present in Ollama, files with a vector out of those that can have one.</summary>
+public sealed record MeaningStatus(bool Enabled, bool ModelReady, string Model, int WithVector, int Files);
+
 /// <summary>
 /// The file search module: keeps the index of the authorised folders up to date (in the background, incrementally, and
 /// on changes when allowed) and makes the changes the user confirms. Paths never go to logs: only counts and the
@@ -43,6 +46,12 @@ public sealed class FileSearchService : IClearableData, IDisposable
     public FileIndex Index { get; }
     /// <summary>Wait after the last change in a folder before updating its index.</summary>
     public TimeSpan WatchDelay { get; set; } = TimeSpan.FromSeconds(8);
+    /// <summary>The local embedding model for search by meaning; null = search by words only.</summary>
+    public ITextEmbedder? Embedder { get; set; }
+    /// <summary>Files embedded per call to the model, and pause between calls (the PC stays usable).</summary>
+    public int EmbedBatch { get; set; } = 16;
+    public TimeSpan EmbedPause { get; set; } = TimeSpan.FromMilliseconds(400);
+    private readonly SemaphoreSlim _embedSignal = new(0);
 
     public FileSearchService(SearchFolderStore folders, FileIndex index, IRecycleBin recycle, ILogger? log = null, TimeProvider? time = null)
     {
@@ -83,6 +92,7 @@ public sealed class FileSearchService : IClearableData, IDisposable
         {
             SyncWatchers();
             Request(null);
+            _ = Task.Run(() => EmbedLoopAsync(ct), ct);
             await foreach (var folderId in _queue.Reader.ReadAllAsync(ct))
             {
                 var targets = folderId is null ? Folders.Folders : Folders.Folders.Where(f => f.Id == folderId).ToList();
@@ -92,6 +102,7 @@ public sealed class FileSearchService : IClearableData, IDisposable
                     await Task.Run(() => Scan(f, ct), ct);
                 }
                 if (folderId is null) DropUnauthorised();
+                WakeEmbedder();
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
@@ -186,6 +197,103 @@ public sealed class FileSearchService : IClearableData, IDisposable
         }
     }
 
+    // ---- Search ------------------------------------------------------------------------------------------------
+    /// <summary>
+    /// Finds files by the words typed and, when the embedding model is there, by meaning ("la bolletta della luce" finds
+    /// "Enel fattura dicembre.pdf"). The two lists are merged by rank (reciprocal rank fusion). If the model does not
+    /// answer, the search by words is returned as it is.
+    /// </summary>
+    public async Task<IReadOnlyList<FileHit>> SearchAsync(string query, string? kind, DateTimeOffset? since, int max, CancellationToken ct)
+    {
+        var words = Index.Search(query, kind, since, max);
+        if (Embedder is not { } e || !Folders.Options.SearchByMeaning || string.IsNullOrWhiteSpace(query)) return words;
+        IReadOnlyList<FileHit> sense;
+        try
+        {
+            if (!await e.ReadyAsync(ct) || Index.VectorCount(e.Model) == 0) return words;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+            var q = (await e.EmbedAsync(new[] { query.Trim() }, query: true, timeout.Token))[0];
+            sense = Index.SemanticSearch(q, e.Model, kind, since, max);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            _log.LogWarning("File search: search by meaning failed ({Error}), using words only", ex.GetType().Name);
+            return words;
+        }
+        return Merge(words, sense, max);
+    }
+
+    /// <summary>Reciprocal rank fusion of the two lists; a file in both keeps the words hit (with its snippet).</summary>
+    public static IReadOnlyList<FileHit> Merge(IReadOnlyList<FileHit> words, IReadOnlyList<FileHit> sense, int max)
+    {
+        const double K = 60;
+        var score = new Dictionary<long, (double Score, FileHit Hit)>();
+        for (var i = 0; i < words.Count; i++) score[words[i].File.Id] = (1 / (K + i + 1), words[i]);
+        for (var i = 0; i < sense.Count; i++)
+        {
+            var id = sense[i].File.Id;
+            score[id] = score.TryGetValue(id, out var have) ? (have.Score + 1 / (K + i + 1), have.Hit) : (1 / (K + i + 1), sense[i]);
+        }
+        return score.Values.OrderByDescending(v => v.Score).Take(Math.Max(1, max)).Select(v => v.Hit).ToList();
+    }
+
+    public async Task<MeaningStatus> MeaningStatusAsync(CancellationToken ct)
+    {
+        var e = Embedder;
+        var ready = false;
+        if (e is not null)
+            try { ready = await e.ReadyAsync(ct); }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested) { }
+        return new MeaningStatus(Folders.Options.SearchByMeaning, ready, e?.Model ?? "", e is null ? 0 : Index.VectorCount(e.Model), Math.Min(Index.Count(), FileIndex.MaxVectors));
+    }
+
+    /// <summary>Wakes the background embedding (after a scan, a download of the model, an option turned on).</summary>
+    public void WakeEmbedder()
+    {
+        if (_embedSignal.CurrentCount == 0) _embedSignal.Release();
+    }
+
+    /// <summary>
+    /// Gives a vector to the files that miss one, a few at a time, only when search by meaning is on and the model is
+    /// installed. Returns how many files got one. Public for tests.
+    /// </summary>
+    public async Task<int> EmbedPendingAsync(CancellationToken ct, int maxBatches = int.MaxValue)
+    {
+        if (Embedder is not { } e || !Folders.Options.SearchByMeaning || !await e.ReadyAsync(ct)) return 0;
+        var done = 0;
+        for (var b = 0; b < maxBatches; b++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var model = e.Model;
+            var work = Index.NeedingVectors(model, EmbedBatch);
+            if (work.Count == 0) break;
+            var vectors = await e.EmbedAsync(work.Select(w => OllamaEmbedder.Document(w.Name, (w.Place + ". " + w.Text).Trim())).ToList(), query: false, ct);
+            for (var i = 0; i < work.Count; i++) Index.SetVector(work[i].Id, work[i].Stamp, model, vectors[i]);
+            done += work.Count;
+            if (EmbedPause > TimeSpan.Zero) await Task.Delay(EmbedPause, ct);
+        }
+        if (done > 0) _log.LogInformation("File index: {Count} files can now be found by meaning", done);
+        return done;
+    }
+
+    private async Task EmbedLoopAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            var wait = TimeSpan.FromMinutes(10);
+            try { await EmbedPendingAsync(ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException or Microsoft.Data.Sqlite.SqliteException)
+            {
+                _log.LogWarning("File index: search by meaning paused ({Error})", ex.GetType().Name);
+                wait = TimeSpan.FromMinutes(15);
+            }
+            try { await _embedSignal.WaitAsync(wait, ct); }
+            catch (OperationCanceledException) { return; }
+        }
+    }
+
     // ---- Watchers ----------------------------------------------------------------------------------------------
     private void SyncWatchers()
     {
@@ -225,6 +333,8 @@ public sealed class FileSearchService : IClearableData, IDisposable
         Folders.SetOptions(options);
         if (before.ReadContents != options.ReadContents)
             lock (_scanLock) foreach (var f in Folders.Folders) Index.RemoveFolder(f.Id);
+        if (!options.SearchByMeaning) Index.ClearVectors();
+        else if (!before.SearchByMeaning) WakeEmbedder();
         return options;
     }
 
@@ -359,5 +469,6 @@ public sealed class FileSearchService : IClearableData, IDisposable
     {
         StopWatchers();
         Index.Dispose();
+        _embedSignal.Dispose();
     }
 }

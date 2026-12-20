@@ -71,6 +71,9 @@ public static class BuiltinPlugins
             new PcControlCenter.Core.FileSearch.FileIndex(Path.Combine(dataDirectory, "files", "index.db")), p.RecycleBin, time: p.Time);
         var projects = p.Projects ?? new PcControlCenter.Core.Projects.ProjectStore(() => Path.Combine(dataDirectory, "memoria"), p.Time);
         var docSettings = p.DocumentSettings ?? new PcControlCenter.Core.Documents.DocumentSettingsStore(Path.Combine(dataDirectory, "documents", "settings.json"));
+        var ollama = new PcControlCenter.Core.Documents.OllamaTextModel(() => docSettings.Current, p.OllamaHandler);
+        // Search by meaning: EmbeddingGemma in the same local Ollama, used only once the user has downloaded it.
+        fileSearch.Embedder ??= new PcControlCenter.Core.FileSearch.OllamaEmbedder(ollama, p.Time);
         return new IPlugin[]
     {
         new ApplicationsPlugin(p.Apps, tracker ?? new LaunchTracker(), p.AppIcons, p.Windows),
@@ -81,7 +84,7 @@ public static class BuiltinPlugins
         new WindowsSettings.SettingsPagesPlugin(p.Shell),
         new FileSearch.FileSearchPlugin(fileSearch, p.Shell),
         new Documents.DocumentsPlugin(new PcControlCenter.Core.Documents.DocumentService(fileSearch),
-            new PcControlCenter.Core.Documents.OllamaTextModel(() => docSettings.Current, p.OllamaHandler), p.CloudModel ?? (() => null)) { Settings = docSettings, Memory = p.Memory ?? (() => null), Projects = projects },
+            ollama, p.CloudModel ?? (() => null)) { Settings = docSettings, Memory = p.Memory ?? (() => null), Projects = projects },
         new Projects.ProjectsPlugin(projects),
         new Workspaces.WorkspacesPlugin(p.Ambienti ?? new PcControlCenter.Core.Workspaces.AmbienteStore(Path.Combine(dataDirectory, "workspaces", "ambienti.json"), p.Time),
             p.Displays, p.Windows, p.Apps),

@@ -23,6 +23,9 @@ public sealed record DocumentSettings
     public string OllamaUrl { get; init; } = DefaultUrl;
     /// <summary>Small on purpose: about 3.3 GB, fits a 6 GB graphics card.</summary>
     public string LocalModel { get; init; } = DefaultModel;
+    public const string DefaultEmbeddingModel = "embeddinggemma";
+    /// <summary>For search by meaning (files, Memoria): about 0.6 GB, loaded only while it works.</summary>
+    public string EmbeddingModel { get; init; } = DefaultEmbeddingModel;
 }
 
 /// <summary><c>documents/settings.json</c>.</summary>
@@ -46,7 +49,9 @@ public sealed class DocumentSettingsStore
             throw new ArgumentException("Ollama must run on this PC (http://127.0.0.1:11434 or http://localhost:…)");
         if (string.IsNullOrWhiteSpace(s.LocalModel) || s.LocalModel.Length > 80 || s.LocalModel.Any(c => char.IsWhiteSpace(c) || c is '"' or '\\'))
             throw new ArgumentException("Invalid model name");
-        s = s with { OllamaUrl = s.OllamaUrl.TrimEnd('/'), LocalModel = s.LocalModel.Trim() };
+        if (string.IsNullOrWhiteSpace(s.EmbeddingModel) || s.EmbeddingModel.Length > 80 || s.EmbeddingModel.Any(c => char.IsWhiteSpace(c) || c is '"' or '\\'))
+            throw new ArgumentException("Invalid embedding model name");
+        s = s with { OllamaUrl = s.OllamaUrl.TrimEnd('/'), LocalModel = s.LocalModel.Trim(), EmbeddingModel = s.EmbeddingModel.Trim() };
         lock (_lock)
         {
             _file.Save(s);
@@ -105,15 +110,57 @@ public sealed class OllamaTextModel : ITextModel
     }
 
     /// <summary>"gemma3:4b" is installed as "gemma3:4b"; a name without tag means ":latest".</summary>
-    private static bool Same(string installed, string wanted) =>
+    public static bool Same(string installed, string wanted) =>
         string.Equals(installed, wanted, StringComparison.OrdinalIgnoreCase) || (!wanted.Contains(':') && string.Equals(installed, wanted + ":latest", StringComparison.OrdinalIgnoreCase));
 
     public async Task<bool> IsReadyAsync(CancellationToken ct) => (await StatusAsync(ct)).State == LocalModelState.Ready;
 
-    /// <summary>Downloads the configured model in the background (progress in <see cref="StatusAsync"/>).</summary>
-    public bool StartPull()
+    /// <summary>True when Ollama answers and has the model for search by meaning.</summary>
+    public async Task<bool> HasEmbeddingModelAsync(CancellationToken ct)
     {
-        var model = _settings().LocalModel;
+        var s = await StatusAsync(ct);
+        return s.State != LocalModelState.NotInstalled && s.Installed.Any(n => Same(n, _settings().EmbeddingModel));
+    }
+
+    public string EmbeddingModel => _settings().EmbeddingModel;
+
+    /// <summary>
+    /// Vectors for search by meaning (<c>/api/embed</c>), on this PC. Texts are cut to <see cref="MaxEmbedChars"/>; the model
+    /// stays loaded only <see cref="KeepAlive"/> after use. Vectors are returned normalised (length 1).
+    /// </summary>
+    public async Task<float[][]> EmbedAsync(IReadOnlyList<string> texts, CancellationToken ct)
+    {
+        var body = new JsonObject
+        {
+            ["model"] = _settings().EmbeddingModel, ["keep_alive"] = KeepAlive, ["truncate"] = true,
+            ["input"] = new JsonArray(texts.Select(t => (JsonNode)JsonValue.Create(t.Length > MaxEmbedChars ? t[..MaxEmbedChars] : t)!).ToArray()),
+        };
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromMinutes(2));
+        using var resp = await _http.PostAsync(Url("/api/embed"), new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), timeout.Token);
+        var text = await resp.Content.ReadAsStringAsync(timeout.Token);
+        if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"Ollama: {(int)resp.StatusCode} {Short(text)}");
+        var list = JsonNode.Parse(text)?["embeddings"] as JsonArray ?? throw new InvalidOperationException("Ollama: no embeddings");
+        if (list.Count != texts.Count) throw new InvalidOperationException("Ollama: wrong number of embeddings");
+        return list.Select(v => Normalize((v as JsonArray ?? new JsonArray()).Select(x => x!.GetValue<float>()).ToArray())).ToArray();
+    }
+
+    public const int MaxEmbedChars = 2000;
+
+    public static float[] Normalize(float[] v)
+    {
+        double n = 0;
+        foreach (var x in v) n += x * x;
+        if (n <= 0) return v;
+        var k = (float)(1 / Math.Sqrt(n));
+        for (var i = 0; i < v.Length; i++) v[i] *= k;
+        return v;
+    }
+
+    /// <summary>Downloads a model in the background (default: the documents model; progress in <see cref="StatusAsync"/>).</summary>
+    public bool StartPull(string? which = null)
+    {
+        var model = which ?? _settings().LocalModel;
         lock (_pullLock)
         {
             if (_pull is { Error: null, Percent: not 100 }) return false;

@@ -13,14 +13,16 @@ public static class MemoryEndpoints
 
     public static void Map(RouteGroupBuilder secured)
     {
-        secured.MapGet("/memory/notes", (string? q, string? area, string? filter, JarvisAssistant jarvis) =>
+        secured.MapGet("/memory/notes", async (string? q, string? area, string? filter, JarvisAssistant jarvis, CancellationToken ct) =>
         {
             if (jarvis.Notes is not { } notes) return Results.NotFound(new { error = "La memoria di Aurora non è attiva" });
             var a = string.IsNullOrWhiteSpace(area) ? null : AuroraNotes.NormalizeArea(area);
             IEnumerable<(AuroraNote Note, string Excerpt)> list = filter == "review"
                 ? notes.ToReview().Select(n => (n, Short(n.Text)))
                 : !string.IsNullOrWhiteSpace(q)
-                    ? notes.Search(q.Trim(), 100, excerptChars: 220, area: a).Select(h => (h.Note, h.Excerpt))
+                    ? (jarvis.NotesByMeaning is { } meaning
+                        ? await meaning.SearchAsync(q.Trim(), 100, excerptChars: 220, area: a, ct: ct)
+                        : notes.Search(q.Trim(), 100, excerptChars: 220, area: a)).Select(h => (h.Note, h.Excerpt))
                     : notes.All().Select(n => (n, Short(n.Text)));
             if (a is not null) list = list.Where(x => x.Note.Area == a);
             return Results.Ok(new

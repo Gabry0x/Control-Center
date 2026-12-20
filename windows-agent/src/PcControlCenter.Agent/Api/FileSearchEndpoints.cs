@@ -1,3 +1,4 @@
+using PcControlCenter.Core.Documents;
 using System.Globalization;
 using PcControlCenter.Core.FileSearch;
 
@@ -38,18 +39,29 @@ public static class FileSearchEndpoints
             return Results.Ok(Folders(s));
         });
 
-        secured.MapGet("/files/search", (string? q, string? kind, int? days, int? max, FileSearchService s) =>
+        secured.MapGet("/files/search", async (string? q, string? kind, int? days, int? max, FileSearchService s, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(q)) return Results.Ok(Array.Empty<object>());
             var folders = s.Folders.Folders.ToDictionary(f => f.Id);
             var since = days is > 0 ? DateTimeOffset.UtcNow.AddDays(-days.Value) : (DateTimeOffset?)null;
-            var hits = s.Index.Search(q, string.IsNullOrWhiteSpace(kind) ? null : kind, since, Math.Clamp(max ?? 30, 1, 50));
+            var hits = await s.SearchAsync(q, string.IsNullOrWhiteSpace(kind) ? null : kind, since, Math.Clamp(max ?? 30, 1, 50), ct);
             return Results.Ok(hits.Where(h => folders.ContainsKey(h.File.FolderId)).Select(h => new
             {
                 id = h.File.Id, name = h.File.Name, place = FileSearchService.Place(folders[h.File.FolderId], h.File),
                 extension = h.File.Extension, size = h.File.Size, modified = h.File.Modified,
-                foundIn = h.InName && h.InText ? "name+text" : h.InText ? "text" : "name", snippet = h.Snippet,
+                foundIn = h.BySense ? "meaning" : h.InName && h.InText ? "name+text" : h.InText ? "text" : "name", snippet = h.Snippet,
             }));
+        });
+
+        // Search by meaning (EmbeddingGemma on this PC): on/off, model present, how many files can be found by meaning.
+        secured.MapGet("/files/meaning", async (FileSearchService s, PcControlCenter.Plugins.Documents.DocumentsPlugin docs, CancellationToken ct) =>
+            Results.Ok(await Meaning(s, docs, ct)));
+
+        // Downloads EmbeddingGemma into the local Ollama (about 0.6 GB); progress in GET /files/meaning.
+        secured.MapPost("/files/meaning/pull", async (FileSearchService s, PcControlCenter.Plugins.Documents.DocumentsPlugin docs, CancellationToken ct) =>
+        {
+            docs.Local.StartPull(docs.Local.EmbeddingModel);
+            return Results.Ok(await Meaning(s, docs, ct));
         });
 
         secured.MapGet("/files/browse", (string? path) =>
@@ -63,6 +75,21 @@ public static class FileSearchEndpoints
             var parent = Directory.GetParent(full)?.FullName;
             return Results.Ok(new { path = full, parent, refusal = SearchFolderStore.Refusal(full), dirs });
         });
+    }
+
+    private static async Task<object> Meaning(FileSearchService s, PcControlCenter.Plugins.Documents.DocumentsPlugin docs, CancellationToken ct)
+    {
+        var o = await docs.Local.StatusAsync(ct);
+        if (s.Embedder is PcControlCenter.Core.FileSearch.OllamaEmbedder oe && o.Pulling == docs.Local.EmbeddingModel && o.PullPercent == 100) oe.Refresh();
+        var m = await s.MeaningStatusAsync(ct);
+        if (m.Enabled && m.ModelReady && m.WithVector < m.Files) s.WakeEmbedder();
+        var mine = o.Pulling == docs.Local.EmbeddingModel;
+        return new
+        {
+            enabled = m.Enabled, modelReady = m.ModelReady, model = m.Model, withVector = m.WithVector, files = m.Files,
+            ollama = o.State != LocalModelState.NotInstalled,
+            pullPercent = mine ? o.PullPercent : null, pullError = mine ? o.PullError : null,
+        };
     }
 
     private static object Folders(FileSearchService s) => new

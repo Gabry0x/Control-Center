@@ -21,6 +21,8 @@ public sealed record FileSearchOptions
     public bool AutoUpdate { get; init; } = true;
     /// <summary>Allow rename, move, copy and Recycle Bin. Off until the user turns it on; never changed by the AI.</summary>
     public bool AllowChanges { get; init; }
+    /// <summary>Also find files by meaning with the local embedding model (only when it is installed in Ollama).</summary>
+    public bool SearchByMeaning { get; init; } = true;
 }
 
 public sealed class SearchFoldersDocument
