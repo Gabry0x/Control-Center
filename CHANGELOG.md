@@ -62,6 +62,11 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Unreleased]
+### Corretto
+- **Notifiche → scelta dei file di Firebase**: il selettore mostra tutti i file (prima i `.json` potevano non comparire),
+  i due file si scelgono insieme o uno alla volta e l'app riconosce da sola quale è quale.
+
 ## [4.1.0] - 2026-12-20
 Pull request: [#59](https://github.com/Gabry0x/Control-Center/pull/59), [#60](https://github.com/Gabry0x/Control-Center/pull/60).
 

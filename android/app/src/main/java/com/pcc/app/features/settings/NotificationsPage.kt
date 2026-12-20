@@ -76,7 +76,14 @@ fun NotificationsPage(onBack: (() -> Unit)?) {
         }
     }
 
-    fun readText(uri: Uri?): String? = uri?.let { u -> runCatching { context.contentResolver.openInputStream(u)!!.use { it.readBytes().decodeToString() } }.getOrNull() }
+    // At most 256 kB: the Firebase files are a few kB, a photo or video picked by mistake is not read whole.
+    fun readText(uri: Uri?): String? = uri?.let { u ->
+        runCatching { context.contentResolver.openInputStream(u)!!.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            while (out.size() < 256 * 1024) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n) }
+            out.toByteArray().decodeToString() } }.getOrNull()
+    }
     fun uploadWhenReady() {
         val sa = serviceAccount ?: return
         val gs = googleServices ?: return
@@ -84,8 +91,21 @@ fun NotificationsPage(onBack: (() -> Unit)?) {
         serviceAccount = null; googleServices = null
         scope.launch { c.syncPush().join() }
     }
-    val pickAccount = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> readText(uri)?.let { serviceAccount = it; uploadWhenReady() } }
-    val pickServices = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> readText(uri)?.let { googleServices = it; uploadWhenReady() } }
+    // Every file is offered ("*/*"): many file managers give .json no type or a different one and would hide it. Which
+    // file is which is recognised from its content, so they can be picked together or one at a time, in any order.
+    val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        var unknown = 0
+        uris.forEach { uri ->
+            val text = readText(uri)
+            when (text?.let(::firebaseFileKind)) {
+                FirebaseFile.SERVICE_ACCOUNT -> serviceAccount = text
+                FirebaseFile.GOOGLE_SERVICES -> googleServices = text
+                else -> unknown++
+            }
+        }
+        if (unknown > 0) scope.launch { snackbar.showSnackbar("Questo non è uno dei due file di Firebase: servono la chiave dell'account di servizio e google-services.json") }
+        uploadWhenReady()
+    }
     val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = it }
 
     SettingsPageScaffold(SettingsPage.NOTIFICATIONS, onBack, false, {}) {
@@ -127,10 +147,10 @@ fun NotificationsPage(onBack: (() -> Unit)?) {
                 SettingsButton("Scollega Firebase", { send("Firebase scollegato") { it.clearPushFirebase() } }, ButtonKind.DANGER, enabled = connected && !busy)
             } else {
                 SettingsNote("Gratis, con il tuo account Google. Su console.firebase.google.com: crea un progetto, aggiungi un'app Android con nome pacchetto com.pcc.app e scarica google-services.json; poi in Impostazioni progetto → Account di servizio → «Genera nuova chiave privata». La guida passo passo è nel README (documentation/NOTIFICHE.md).")
-                SettingsButton(if (serviceAccount == null) "1 · Scegli la chiave dell'account di servizio (.json)" else "1 · Chiave scelta ✓", { pickAccount.launch(arrayOf("application/json", "application/octet-stream", "*/*")) },
-                    enabled = connected && !busy)
-                SettingsButton(if (googleServices == null) "2 · Scegli google-services.json" else "2 · google-services.json scelto ✓", { pickServices.launch(arrayOf("application/json", "application/octet-stream", "*/*")) },
-                    enabled = connected && !busy)
+                SettingsButton("Scegli i due file di Firebase", { pickFiles.launch(arrayOf("*/*")) }, ButtonKind.PRIMARY, enabled = connected && !busy)
+                SettingsNote((if (serviceAccount == null) "○" else "✓") + " Chiave dell'account di servizio (.json)\n" +
+                    (if (googleServices == null) "○" else "✓") + " google-services.json\n" +
+                    "Nel selettore apri la cartella dove li hai salvati (di solito Download, dal menu ☰ in alto a sinistra). Puoi sceglierli insieme tenendo premuto il primo.")
                 if (!connected) SettingsNote("Collega il PC: i file vengono salvati lì, cifrati.")
             }
         }
@@ -200,4 +220,16 @@ private fun TimeField(label: String, value: String, enabled: Boolean, modifier: 
         supportingText = if (valid) null else ({ Text("Formato HH:MM, per esempio 07:30") }),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
+}
+
+private enum class FirebaseFile { SERVICE_ACCOUNT, GOOGLE_SERVICES }
+
+/** Which Firebase file this is, from its content (the PC checks it again in full). */
+private fun firebaseFileKind(text: String): FirebaseFile? {
+    val root = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject }.getOrNull() ?: return null
+    return when {
+        (root["type"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "service_account" -> FirebaseFile.SERVICE_ACCOUNT
+        root.containsKey("project_info") -> FirebaseFile.GOOGLE_SERVICES
+        else -> null
+    }
 }

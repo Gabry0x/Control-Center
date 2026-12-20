@@ -24,8 +24,8 @@ e gli appuntamenti che stanno per iniziare.
    conferma. Si scarica un file `.json`: è la chiave per inviare le notifiche, tienila per te.
 5. Metti i due file sul telefono (per esempio nella cartella Download, o su Drive).
 6. Nell'app, con il PC collegato: **Impostazioni → App → Notifiche**:
-   - tocca **1 · Scegli la chiave dell'account di servizio** e scegli il file del passo 4;
-   - tocca **2 · Scegli google-services.json** e scegli il file del passo 3.
+   tocca **Scegli i due file di Firebase**, apri la cartella dove li hai messi (di solito *Download*, dal menu ☰ in
+   alto a sinistra del selettore) e scegli i due file `.json`, insieme (tieni premuto il primo) o uno alla volta.
    L'app li manda al PC, che li controlla e li salva cifrati. Lo stato diventa **Attive**.
 7. Tocca **Invia una prova**: in pochi secondi arriva «Prova notifiche».
 8. Su ogni altro telefono o tablet basta aprire l'app con il PC collegato: si registra da solo.
