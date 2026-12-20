@@ -40,6 +40,9 @@ public sealed class NoteMeaning : IClearableData, IDisposable
 
     private LocalDatabase Db { get { lock (_lock) return _db; } }
 
+    /// <summary>The user's switch «Cerca anche per significato»; when off, the vectors are deleted and only words are used.</summary>
+    public Func<bool> Enabled { get; init; } = () => true;
+
     // ---- IClearableData ----
     public string Id => "memory-vectors";
     public string Title => "Ricerca per significato nella Memoria";
@@ -66,6 +69,11 @@ public sealed class NoteMeaning : IClearableData, IDisposable
     {
         var words = _notes.Search(query, max, excerptChars: excerptChars, area: area);
         if (string.IsNullOrWhiteSpace(query)) return words;
+        if (!Enabled())
+        {
+            if (VectorCount() > 0) Clear();
+            return words;
+        }
         try
         {
             if (!await _embedder.ReadyAsync(ct)) return words;

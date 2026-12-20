@@ -218,6 +218,19 @@ public class MeaningSearchTests
         Assert.Equal(0, meaning.VectorCount());
     }
 
+    [Fact]
+    public async Task Turning_meaning_off_deletes_the_note_vectors()
+    {
+        var (notes, _, e) = Notes();
+        var on = true;
+        var meaning = new NoteMeaning(notes, e, Path.Combine(Directory.CreateTempSubdirectory("pcc-vec-").FullName, "vectors.db")) { Enabled = () => on };
+        await meaning.SearchAsync("assicurazione");
+        Assert.Equal(3, meaning.VectorCount());
+        on = false;
+        Assert.Empty(await meaning.SearchAsync("quando scade l'assicurazione"));
+        Assert.Equal(0, meaning.VectorCount());
+    }
+
     // ---- Ollama ----------------------------------------------------------------------------------------------
 
     private sealed class EmbedOllama(string[] models) : HttpMessageHandler

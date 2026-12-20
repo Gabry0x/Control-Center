@@ -331,7 +331,11 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         override suspend fun reindex() = call("POST", "/files/reindex", folders, "{}", timeoutMs = 10_000)
         override suspend fun browse(path: String?) = call("GET", "/files/browse" + (path?.let { "?path=${enc(it)}" } ?: ""),
             com.pcc.core.commands.BrowseResult.serializer(), timeoutMs = 10_000)
-        override suspend fun clearIndex() { call("DELETE", "/storage/file-index", JsonElement.serializer(), timeoutMs = 15_000) }
+        override suspend fun clearIndex() {
+            call("DELETE", "/storage/file-index", JsonElement.serializer(), timeoutMs = 15_000)
+            // The Memoria's vectors for search by meaning go too (missing when the PC has no embedding model wired).
+            runCatching { call("DELETE", "/storage/memory-vectors", JsonElement.serializer(), timeoutMs = 15_000) }
+        }
         override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = this@AgentClient.execute(action, ActionSource.USER, confirmationToken)
         override suspend fun meaning() = call("GET", "/files/meaning", com.pcc.core.commands.MeaningInfo.serializer(), timeoutMs = 10_000)
         override suspend fun pullMeaningModel() = call("POST", "/files/meaning/pull", com.pcc.core.commands.MeaningInfo.serializer(), "{}", timeoutMs = 15_000)

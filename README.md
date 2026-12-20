@@ -29,6 +29,7 @@ aggiornamenti automatici · tutto in rete locale, senza cloud obbligatorio.
   - [Spotify, app, sistema e hardware](#spotify-app-sistema-e-hardware)
   - [Casa smart e sincronizzazione account](#casa-smart-e-sincronizzazione-account)
   - [Aurora, l'assistente con Gemini](#aurora-lassistente-con-gemini)
+  - [Aurora OS: comandi, ambienti, file, documenti, memoria, progetti](#aurora-os-comandi-ambienti-file-documenti-memoria-progetti)
   - [Pulsanti, macro, plugin e AI](#pulsanti-macro-plugin-e-ai)
   - [Aggiornamenti automatici](#aggiornamenti-automatici)
 - [Installazione](#installazione)
@@ -186,6 +187,22 @@ gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
 > I proxy che trasformano l'abbonamento Google AI Pro in una API (login di Gemini CLI) non sono supportati: i termini
 > di Gemini CLI lo vietano e l'account rischia la sospensione. Usa la chiave gratuita di AI Studio.
 
+### Aurora OS: comandi, ambienti, file, documenti, memoria, progetti
+
+Una scheda dell'app con sei moduli, che si usano anche parlando con Aurora
+([guida passo passo all'installazione](documentation/AURORA-OS.md)):
+
+- **Comandi**: «apri Discord e Spotify», «chiudi tutto quello che riguarda il gaming»: il comando diventa un piano di
+  azioni vere, mostrato prima di partire. Sul PC anche con **Ctrl+Alt+Spazio**.
+- **Ambienti**: un tocco (o «attiva l'ambiente Lavoro») apre le app giuste e mette le finestre sul loro monitor.
+- **File**: ricerca nelle sole cartelle autorizzate, per nome, contenuto e, con EmbeddingGemma locale, per
+  significato; rinomina, sposta, copia e Cestino spenti finché non li accendi, sempre con conferma.
+- **Documenti**: riassunti, dati, scadenze e domande su PDF, Word, Excel con Gemma 3 4B sul PC; l'AI online solo se lo
+  chiedi, una volta per volta. Crea anche documenti Word, PDF e Markdown.
+- **Memoria**: le note di Aurora (su Drive se vuoi) per area, con collegamenti e revisione di quello che ha imparato.
+- **Progetti**: attività, scadenze e priorità; Aurora chiede sempre prima di cambiare, propone le attività trovate in
+  un documento e ricorda le scadenze nel buongiorno.
+
 ### Pulsanti, macro, plugin e AI
 
 - **Pulsanti e macro senza programmare**: ogni pulsante è un'azione descritta in JSON; le macro concatenano più
@@ -242,6 +259,7 @@ dispositivi Tuya).
 | SteelSeries GG con Sonar | mixer Sonar e VU meter |
 | Chiave [Google AI Studio](https://aistudio.google.com/apikey) | Aurora con Gemini (gratis) |
 | Client OAuth "App desktop" su [Google Cloud Console](https://console.cloud.google.com/) | Aurora con Gmail e Calendar ([guida](documentation/GOOGLE.md)) |
+| [Ollama](https://ollama.com/download) con `gemma3:4b` e `embeddinggemma` | Aurora OS: documenti letti sul PC e ricerca per significato ([guida passo passo](documentation/AURORA-OS.md)) |
 
 ## Configurazione
 
@@ -396,7 +414,7 @@ verificare su hardware reale, parziale o non realizzabile con API documentate. I
 
 ## Documentazione
 
-[Architettura](documentation/ARCHITECTURE.md) · [Moduli e azioni](documentation/MODULES.md) ·
+[Aurora OS: guida all'installazione](documentation/AURORA-OS.md) · [Architettura](documentation/ARCHITECTURE.md) · [Moduli e azioni](documentation/MODULES.md) ·
 [Plugin](documentation/PLUGINS.md) · [Fuori casa](documentation/FUORI-CASA.md) · [Sicurezza](documentation/SECURITY.md) · [API](shared/Protocol/api.md) ·
 [Test](documentation/TESTING.md) · [Roadmap](documentation/ROADMAP.md) · [Changelog](CHANGELOG.md)
 

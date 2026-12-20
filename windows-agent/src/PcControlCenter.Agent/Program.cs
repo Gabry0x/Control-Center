@@ -117,6 +117,9 @@ auroraNotes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.N
 // Search by meaning in Memoria: vectors only on this PC (agent data folder), deletable like the file index.
 var noteMeaning = fileSearch.Embedder is { } embedder
     ? new PcControlCenter.Core.Jarvis.NoteMeaning(auroraNotes, embedder, Path.Combine(options.DataDirectory, "memory", "vectors.db"))
+    {
+        Enabled = () => fileSearch.Folders.Options.SearchByMeaning,
+    }
     : null;
 if (noteMeaning is not null) localData.Register(noteMeaning);
 builder.Services.AddSingleton(jarvisSettings);
