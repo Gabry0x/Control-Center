@@ -338,7 +338,14 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         }
         override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = this@AgentClient.execute(action, ActionSource.USER, confirmationToken)
         override suspend fun meaning() = call("GET", "/files/meaning", com.pcc.core.commands.MeaningInfo.serializer(), timeoutMs = 10_000)
-        override suspend fun pullMeaningModel() = call("POST", "/files/meaning/pull", com.pcc.core.commands.MeaningInfo.serializer(), "{}", timeoutMs = 15_000)
+        override suspend fun pullMeaningModel(images: Boolean) = call("POST", "/files/meaning/pull" + (if (images) "?which=images" else ""),
+            com.pcc.core.commands.MeaningInfo.serializer(), "{}", timeoutMs = 15_000)
+        override suspend fun similar(id: Long, kind: String?) = call("GET", "/files/$id/similar" + (kind?.let { "?kind=${enc(it)}" } ?: ""),
+            ListSerializer(com.pcc.core.commands.FoundFile.serializer()), timeoutMs = 15_000)
+        override suspend fun thumbnail(id: Long): ByteArray? {
+            val r = call("GET", "/files/$id/thumbnail", JsonObject.serializer(), timeoutMs = 15_000)
+            return r["jpeg"]?.jsonPrimitive?.content?.let { java.util.Base64.getDecoder().decode(it) }
+        }
     }
 
     /** Documents on the PC: the local model (Ollama) and the actions documents.* (results come back only to the app). */

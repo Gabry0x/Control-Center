@@ -18,9 +18,14 @@ Aurora OS è la scheda dell'app con sei moduli: **Comandi**, **Ambienti**, **Fil
 | [Ollama](https://ollama.com/download) (gratis) | fa girare i modelli sul PC, senza internet | circa 1 GB |
 | Modello **gemma3:4b** | legge e riassume i documenti, trova scadenze e attività | circa 3,3 GB |
 | Modello **embeddinggemma-2:270m** (EmbeddingGemma 2, solo testo) | ricerca per significato in File e Memoria | circa 0,35 GB |
+| Facoltativo: modello **embeddinggemma-2:740m** (EmbeddingGemma 2 con le immagini) | trova anche le foto da cosa mostrano; se lo usi, sostituisce il 270m | circa 1,3 GB |
 
-I due modelli sono piccoli apposta: stanno in una scheda video da 6 GB e si caricano solo quando servono (si
-scaricano dalla memoria 2 minuti dopo l'ultimo uso). Funzionano anche senza scheda video, solo più lenti.
+I modelli sono piccoli apposta e si caricano solo quando servono (si scaricano dalla memoria 2 minuti dopo l'ultimo
+uso). Funzionano anche senza scheda video, solo più lenti.
+
+**Mai due modelli insieme.** Aurora usa un modello alla volta: prima di caricare EmbeddingGemma scarica Gemma 3 4B dalla
+memoria, e viceversa. Mentre Gemma legge un documento (e per 2 minuti dopo), la preparazione delle foto e dei file in
+sottofondo si mette in pausa e poi riparte da sola. Così il PC non deve mai tenere tutti e due i modelli in memoria.
 
 ---
 
@@ -93,6 +98,33 @@ Da quel momento:
 
 Per spegnerla basta togliere l'interruttore: i dati della ricerca per significato (file e Memoria) vengono cancellati.
 
+### Facoltativo: cercare anche nelle foto (EmbeddingGemma 2 740M)
+
+Con il modello da 740M Aurora guarda le foto e le trova da cosa mostrano, anche se si chiamano «IMG_2034.jpg»:
+«il mare al tramonto», «lo scontrino della farmacia», «lo screenshot con l'errore rosso».
+
+**Dall'app:** *Aurora OS → File → Cartelle autorizzate*, accendi **Cerca anche nelle immagini** e premi
+**Scarica sul PC (1,3 GB)**. La riga «Foto guardate: 120 di 2.140» mostra a che punto è.
+
+**A mano:**
+
+```
+ollama pull embeddinggemma-2:740m
+```
+
+Da quel momento il 740M fa tutto (testi e foto): il 270m non serve più e puoi toglierlo con
+`ollama rm embeddinggemma-2:270m`. Al primo avvio il PC rifà i calcoli di tutti i file, un po' alla volta.
+
+- Le foto non lasciano mai il PC: ad Ollama arriva una copia rimpicciolita (massimo 1024 pixel) creata in memoria,
+  e nessuna copia viene salvata su disco. Lo stesso vale per le miniature che vedi nell'app.
+- Si leggono JPG, PNG, GIF, WebP e BMP. Le foto HEIC dell'iPhone e i file SVG si trovano solo per nome.
+- Su una foto trovata puoi premere **Trova foto simili**: usa i dati già calcolati, senza caricare il modello.
+- Spegnendo l'interruttore Aurora torna al 270m (se c'è) e cancella i dati delle foto.
+
+**Consigliato (una volta sola):** perché nemmeno altri programmi che usano Ollama carichino due modelli insieme, apri
+*Impostazioni di Windows → Sistema → Informazioni → Impostazioni di sistema avanzate → Variabili d'ambiente*, aggiungi
+nelle variabili utente `OLLAMA_MAX_LOADED_MODELS` con valore `1`, poi chiudi e riapri Ollama.
+
 ## Passo 6. Scegli le cartelle che Aurora può usare
 
 Aurora non guarda mai tutto il disco: cerca solo nelle cartelle che autorizzi tu.
@@ -128,6 +160,7 @@ una copia anche sul cloud e su altri PC.
 | Comandi | *Aurora OS → Comandi*, scrivi o detta; sul PC **Ctrl+Alt+Spazio** | «apri Discord e Spotify», «chiudi tutto quello che riguarda il gaming» |
 | Ambienti | *Aurora OS → Ambienti* | «attiva l'ambiente Lavoro», «salva le finestre come ambiente Studio» |
 | File | *Aurora OS → File* | «cerca il file della bolletta», «apri il contratto d'affitto» |
+| Foto (con il 740M) | *Aurora OS → File*, filtro Immagini | «trovami le foto della neve», «trova altre foto simili a questa» |
 | Documenti | *Aurora OS → Documenti* | «riassumi il bando», «quali scadenze ci sono nel contratto?» |
 | Memoria | *Aurora OS → Memoria* | «ricordati che la palestra è alle 18», «cosa sai della mia assicurazione?» |
 | Progetti | *Aurora OS → Progetti* | «aggiungi alla tesi rileggere il capitolo 3 entro venerdì», «cosa devo fare questa settimana?» |
@@ -154,7 +187,9 @@ scadenza oggi e domani.
 | «Serve Ollama sul PC» anche dopo averlo installato | Controlla che l'icona di Ollama ci sia vicino all'orologio; se no, avvialo dal menu Start. Poi riapri la pagina. |
 | Il download del modello si ferma con un errore | Controlla la connessione e lo spazio su disco, poi premi di nuovo Scarica (oppure usa `ollama pull …`). |
 | I riassunti sono molto lenti | È normale la prima volta (il modello si carica). Chiudi i giochi pesanti: liberano la memoria della scheda video. |
-| La ricerca per significato non trova niente | Aspetta che la riga dica «Attiva su … file»; i file senza testo (foto, video) si trovano solo per nome e cartella. |
+| La ricerca per significato non trova niente | Aspetta che la riga dica «Attiva su … file»; i file senza testo (video, e foto senza il 740M) si trovano solo per nome e cartella. |
+| «Foto guardate» non avanza | È in pausa mentre Gemma legge un documento: riparte 2 minuti dopo. Controlla anche che il 740M sia scaricato. |
+| Il PC rallenta quando cerco nelle foto | Imposta `OLLAMA_MAX_LOADED_MODELS=1` (vedi Passo 5) e chiudi i giochi: liberano la scheda video. |
 | L'app dice «PC non collegato» | PC acceso, agent avviato, stessa rete Wi‑Fi. Se serve, ricollega col QR (Passo 2). |
 
 Per tornare indietro: disinstalla Ollama da *Impostazioni di Windows → App* e cancella gli indici dall'app. Le tue

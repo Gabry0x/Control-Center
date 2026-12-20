@@ -50,17 +50,44 @@ public static class FileSearchEndpoints
                 id = h.File.Id, name = h.File.Name, place = FileSearchService.Place(folders[h.File.FolderId], h.File),
                 extension = h.File.Extension, size = h.File.Size, modified = h.File.Modified,
                 foundIn = h.BySense ? "meaning" : h.InName && h.InText ? "name+text" : h.InText ? "text" : "name", snippet = h.Snippet,
+                picture = ImagePrep.IsReadable(h.File.Extension),
             }));
+        });
+
+        // Files that look like / mean the same as one file (stored vectors only: no model is loaded).
+        secured.MapGet("/files/{id:long}/similar", (long id, string? kind, int? max, FileSearchService s) =>
+        {
+            if (s.Resolve(id) is null) return Results.NotFound(new { error = "File not found" });
+            var folders = s.Folders.Folders.ToDictionary(f => f.Id);
+            return Results.Ok(s.Similar(id, string.IsNullOrWhiteSpace(kind) ? null : kind, Math.Clamp(max ?? 24, 1, 50))
+                .Where(h => folders.ContainsKey(h.File.FolderId)).Select(h => new
+                {
+                    id = h.File.Id, name = h.File.Name, place = FileSearchService.Place(folders[h.File.FolderId], h.File),
+                    extension = h.File.Extension, size = h.File.Size, modified = h.File.Modified, foundIn = "meaning", snippet = (string?)null,
+                    picture = ImagePrep.IsReadable(h.File.Extension),
+                }));
+        });
+
+        // A small preview of a found picture for the paired app: made in memory, never stored, only files of authorised folders.
+        // As JSON with base64, like the application icons (the app's HTTP client reads text).
+        secured.MapGet("/files/{id:long}/thumbnail", async (long id, FileSearchService s, HttpContext http, CancellationToken ct) =>
+        {
+            if (s.Resolve(id) is not { } r || !ImagePrep.IsReadable(r.File.Extension)) return Results.NotFound(new { error = "No preview" });
+            var jpeg = await Task.Run(() => ImagePrep.Thumbnail(r.FullPath), ct);
+            if (jpeg is null) return Results.NotFound(new { error = "No preview" });
+            http.Response.Headers.CacheControl = "private, no-store";
+            return Results.Ok(new { jpeg = Convert.ToBase64String(jpeg) });
         });
 
         // Search by meaning (EmbeddingGemma on this PC): on/off, model present, how many files can be found by meaning.
         secured.MapGet("/files/meaning", async (FileSearchService s, PcControlCenter.Plugins.Documents.DocumentsPlugin docs, CancellationToken ct) =>
             Results.Ok(await Meaning(s, docs, ct)));
 
-        // Downloads EmbeddingGemma into the local Ollama (text-only EmbeddingGemma 2, about 0.35 GB); progress in GET /files/meaning.
-        secured.MapPost("/files/meaning/pull", async (FileSearchService s, PcControlCenter.Plugins.Documents.DocumentsPlugin docs, CancellationToken ct) =>
+        // Downloads EmbeddingGemma into the local Ollama: text-only EmbeddingGemma 2 (about 0.35 GB) or, with
+        // ?which=images, the multimodal 740M (about 1.3 GB) for search in pictures; progress in GET /files/meaning.
+        secured.MapPost("/files/meaning/pull", async (string? which, FileSearchService s, PcControlCenter.Plugins.Documents.DocumentsPlugin docs, CancellationToken ct) =>
         {
-            docs.Local.StartPull(docs.Local.EmbeddingModel);
+            docs.Local.StartPull(which == "images" ? docs.Local.ImageEmbeddingModel : docs.Local.EmbeddingModel);
             return Results.Ok(await Meaning(s, docs, ct));
         });
 
@@ -80,15 +107,24 @@ public static class FileSearchEndpoints
     private static async Task<object> Meaning(FileSearchService s, PcControlCenter.Plugins.Documents.DocumentsPlugin docs, CancellationToken ct)
     {
         var o = await docs.Local.StatusAsync(ct);
-        if (s.Embedder is PcControlCenter.Core.FileSearch.OllamaEmbedder oe && o.Pulling == docs.Local.EmbeddingModel && o.PullPercent == 100) oe.Refresh();
+        string text = docs.Local.EmbeddingModel, image = docs.Local.ImageEmbeddingModel;
+        if (s.Embedder is PcControlCenter.Core.FileSearch.OllamaEmbedder oe && (o.Pulling == text || o.Pulling == image) && o.PullPercent == 100) oe.Refresh();
         var m = await s.MeaningStatusAsync(ct);
-        if (m.Enabled && m.ModelReady && m.WithVector < m.Files) s.WakeEmbedder();
-        var mine = o.Pulling == docs.Local.EmbeddingModel;
+        if (m.Enabled && m.ModelReady && (m.WithVector < m.Files || m.PicturesOn && m.PicturesSeen < m.Pictures)) s.WakeEmbedder();
+        var mine = o.Pulling == text;
+        var mineImages = o.Pulling == image;
         return new
         {
             enabled = m.Enabled, modelReady = m.ModelReady, model = m.Model, withVector = m.WithVector, files = m.Files,
             ollama = o.State != LocalModelState.NotInstalled,
             pullPercent = mine ? o.PullPercent : null, pullError = mine ? o.PullError : null,
+            // Search in pictures (EmbeddingGemma 2 740M): switch, model, progress, waiting while a document is read.
+            images = new
+            {
+                enabled = m.PicturesWanted, model = image, modelReady = o.Installed.Any(n => OllamaTextModel.Same(n, image)), active = m.PicturesOn,
+                pictures = m.Pictures, seen = m.PicturesSeen, waitingForDocuments = m.WaitingForDocuments,
+                pullPercent = mineImages ? o.PullPercent : null, pullError = mineImages ? o.PullError : null,
+            },
         };
     }
 

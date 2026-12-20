@@ -26,6 +26,8 @@ data class FoundFile(
     val foundIn: String = "name",
     /** Matching words of the text in «», read on the PC (shown only here, never sent to the AI). */
     val snippet: String? = null,
+    /** A picture the PC can show a preview of (JPG, PNG, GIF, WebP, BMP). */
+    val picture: Boolean = false,
 )
 
 @Serializable
@@ -49,6 +51,24 @@ data class FileSearchOptions(
     val allowChanges: Boolean = false,
     /** Also find files by meaning with EmbeddingGemma on the PC (works once the model is downloaded). */
     val searchByMeaning: Boolean = true,
+    /** Also look at the pictures with EmbeddingGemma 2 740M (photos found by what they show). Off until turned on. */
+    val imagesByMeaning: Boolean = false,
+)
+
+/** Search in pictures (part of GET /files/meaning). */
+@Serializable
+data class PicturesInfo(
+    val enabled: Boolean = false,
+    val model: String = "embeddinggemma-2:740m",
+    val modelReady: Boolean = false,
+    /** The multimodal model is in use (switch on and model installed). */
+    val active: Boolean = false,
+    val pictures: Int = 0,
+    val seen: Int = 0,
+    /** Paused while Gemma 3 4B reads a document (the two models never share the PC's memory). */
+    val waitingForDocuments: Boolean = false,
+    val pullPercent: Int? = null,
+    val pullError: String? = null,
 )
 
 /** Search by meaning on the PC (GET /files/meaning). */
@@ -63,6 +83,7 @@ data class MeaningInfo(
     val ollama: Boolean = false,
     val pullPercent: Int? = null,
     val pullError: String? = null,
+    val images: PicturesInfo = PicturesInfo(),
 )
 
 @Serializable
@@ -89,8 +110,12 @@ interface FilesApi {
     suspend fun execute(action: ActionDefinition, confirmationToken: String? = null): ActionResult
     /** Search by meaning: model present, files that can be found by meaning, download progress. */
     suspend fun meaning(): MeaningInfo = MeaningInfo()
-    /** Starts downloading EmbeddingGemma into the PC's Ollama. */
-    suspend fun pullMeaningModel(): MeaningInfo = meaning()
+    /** Starts downloading EmbeddingGemma into the PC's Ollama (images: the multimodal 740M). */
+    suspend fun pullMeaningModel(images: Boolean = false): MeaningInfo = meaning()
+    /** Files close to file [id] by the PC's stored vectors (no model is loaded). */
+    suspend fun similar(id: Long, kind: String?): List<FoundFile> = emptyList()
+    /** A small JPEG preview of a found picture, made on the PC in memory; null when there is none. */
+    suspend fun thumbnail(id: Long): ByteArray? = null
 }
 
 /** Filters offered under the search box (the PC's kinds). */
@@ -118,6 +143,8 @@ data class FilesUiState(
     /** Outcome of the last open/change, as the PC said it. */
     val notice: String? = null,
     val meaning: MeaningInfo? = null,
+    /** Showing the files similar to this one instead of the search results. */
+    val similarTo: FoundFile? = null,
 )
 
 /**
@@ -136,6 +163,7 @@ class FileSearchController(private val api: () -> FilesApi?) {
     fun dismissNotice() = _state.update { it.copy(notice = null, error = null) }
 
     suspend fun search() {
+        _state.update { it.copy(similarTo = null) }
         val s = _state.value
         if (s.query.isBlank()) return _state.update { it.copy(results = emptyList(), searched = false) }
         val a = api() ?: return fail(NO_PC)
@@ -159,6 +187,41 @@ class FileSearchController(private val api: () -> FilesApi?) {
     suspend fun loadMeaning() {
         val a = api() ?: return
         runCatching { a.meaning() }.onSuccess { m -> _state.update { it.copy(meaning = m) } }
+    }
+
+    /** "Trova foto simili": the PC compares stored vectors, so this is quick and loads no model. */
+    suspend fun similar(f: FoundFile) {
+        val a = api() ?: return fail(NO_PC)
+        _state.update { it.copy(busy = true, error = null, selected = null) }
+        runCatching { a.similar(f.id, if (f.picture) FileKind.IMAGES.wire else null) }
+            .onSuccess { r ->
+                _state.update { it.copy(results = r, searched = true, busy = false, similarTo = f,
+                    notice = if (r.isEmpty()) "Nessun file simile: forse il PC non l'ha ancora guardato" else null) }
+            }
+            .onFailure { e -> fail(CommandCenterController.explain(e)) }
+    }
+
+    /** Back from the similar files to the last search. */
+    suspend fun backToSearch() = search()
+
+    suspend fun thumbnail(f: FoundFile): ByteArray? {
+        if (!f.picture) return null
+        val a = api() ?: return null
+        return runCatching { a.thumbnail(f.id) }.getOrNull()
+    }
+
+    /** Turns search in pictures on (and starts the 740M download if missing) or off. */
+    suspend fun setPictures(on: Boolean) {
+        val o = _state.value.folders?.options ?: FileSearchOptions()
+        setOptions(o.copy(imagesByMeaning = on, searchByMeaning = if (on) true else o.searchByMeaning))
+        val m = _state.value.meaning
+        if (on && m != null && canDownloadPictures(m)) downloadPicturesModel()
+    }
+
+    suspend fun downloadPicturesModel() {
+        val a = api() ?: return fail(NO_PC)
+        runCatching { a.pullMeaningModel(images = true) }.onSuccess { m -> _state.update { it.copy(meaning = m, error = null) } }
+            .onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
 
     suspend fun downloadMeaningModel() {
@@ -253,6 +316,29 @@ class FileSearchController(private val api: () -> FilesApi?) {
             m.files == 0 -> "Pronta: aggiungi una cartella"
             m.withVector < m.files -> "Preparo i file: %,d di %,d".format(java.util.Locale.ITALIAN, m.withVector, m.files)
             else -> "Attiva su %,d file".format(java.util.Locale.ITALIAN, m.files)
+        }
+
+        /** What the search-in-pictures card says, from the PC's real state. */
+        fun picturesLine(m: MeaningInfo): String {
+            val p = m.images
+            return when {
+                !p.enabled -> "Spenta: le foto si trovano per nome"
+                p.pullError != null -> "Download non riuscito: ${p.pullError}"
+                p.pullPercent != null && p.pullPercent < 100 -> "Scarico ${p.model}… ${p.pullPercent}%"
+                !m.ollama -> "Serve Ollama sul PC (lo installi da Documenti)"
+                !p.modelReady -> "Manca ${p.model} (circa 1,3 GB): scaricalo per cercare nelle foto"
+                p.waitingForDocuments -> "In pausa: Gemma 3 4B sta leggendo un documento. Riparte da sola 2 minuti dopo"
+                p.pictures == 0 -> "Pronta: nessuna foto nelle cartelle autorizzate"
+                p.seen < p.pictures -> "Foto guardate: %,d di %,d".format(java.util.Locale.ITALIAN, p.seen, p.pictures)
+                else -> "Attiva su %,d foto".format(java.util.Locale.ITALIAN, p.pictures)
+            }
+        }
+
+        /** 0..1 progress of the pictures looked at (null when there is nothing to show). */
+        fun picturesProgress(m: MeaningInfo): Float? = m.images.takeIf { it.active && it.pictures > 0 }?.let { (it.seen.toFloat() / it.pictures).coerceIn(0f, 1f) }
+
+        fun canDownloadPictures(m: MeaningInfo): Boolean = m.images.let { p ->
+            p.enabled && m.ollama && !p.modelReady && (p.pullPercent == null || p.pullPercent >= 100 || p.pullError != null)
         }
 
         /** The download button is offered only when it would do something. */

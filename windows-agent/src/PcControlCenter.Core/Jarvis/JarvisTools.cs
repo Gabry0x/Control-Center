@@ -53,7 +53,7 @@ public static class ToolSelector
             new[] { "find_windows_settings", "open_windows_settings" }),
         (Rx(@"chiudi tutt|grupp|gaming|giochi|videogiochi|launcher"), Array.Empty<string>(), new[] { "close_application_group", "list_application_groups" }),
         // File search: "cercami la bolletta della luce", "dove ho messo il contratto", "spostalo in Documenti/Casa".
-        (Rx(@"cerca|trova|ritrov|dove (?:ho messo|sta|e finit)|rinomin|cestin|sposta\w* .*(?:in |nella |nel )|copia\w* .*(?:in |nella |nel )|annulla l ultima|bollett|fattur|contratt|ricevut|preventiv|pdf|foto|immagin|scansion|cartelle autorizzat|autorizz\w* .*cartell"),
+        (Rx(@"cerca|trova|ritrov|dove (?:ho messo|sta|e finit)|rinomin|cestin|sposta\w* .*(?:in |nella |nel )|copia\w* .*(?:in |nella |nel )|annulla l ultima|bollett|fattur|contratt|ricevut|preventiv|pdf|foto|immagin|screenshot|schermat|scatt|simil|somiglia|scansion|cartelle autorizzat|autorizz\w* .*cartell"),
             new[] { "files" }, Array.Empty<string>()),
         // Projects: "aggiungi alla tesi rileggere il capitolo 3", "cosa devo fare questa settimana", "segna come fatta…".
         (Rx(@"progett|attivit|\btask\b|cose da fare|da fare (?:oggi|domani|questa settimana)|cosa devo fare|devo ancora|segna\w* (?:come )?fatt|fatt[ao] (?:la|il|l')|in ritardo|priorit|tesi\b|scadenz"),

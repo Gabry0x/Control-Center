@@ -33,6 +33,8 @@ public sealed class FileSearchPlugin(FileSearchService service, IShellOpener she
         {
             Type = "files.search", Title = "Search files", Category = "files", ReadOnly = true,
             Description = "Searches the user's files by name, folder, text content and meaning, ONLY in the folders the user authorised. " +
+                          "When search in pictures is on, photos are also found by what they show: describe it in query and set kind 'immagini' " +
+                          "(e.g. 'mare al tramonto', 'scontrino della farmacia'). " +
                           "Returns id, name, place and date of each file; use the id with open_found_file and the other *_found_file tools.",
             RequiredPermissions = new[] { P.FilesIndex }, AiToolName = "search_files",
             Parameters = new[]
@@ -43,6 +45,28 @@ public sealed class FileSearchPlugin(FileSearchService service, IShellOpener she
                 new ParameterSpec { Name = "max", Kind = ParameterKind.Integer, Min = 1, Max = 20, Description = "How many results (default 8)" },
             },
         }, (ctx, ct) => SearchAsync(ctx.RequireString("query"), ctx.GetString("kind"), ctx.GetInt("days"), ctx.GetInt("max") ?? 8, ct));
+
+        yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
+        {
+            Type = "files.similar", Title = "Find similar files", Category = "files", ReadOnly = true,
+            Description = "Finds files that look like or mean the same as a file found with search_files (e.g. other photos of the same " +
+                          "place). Works only with search by meaning; photos are compared by what they show when search in pictures is on.",
+            RequiredPermissions = new[] { P.FilesIndex }, AiToolName = "find_similar_files",
+            Parameters = new[]
+            {
+                FileId,
+                new ParameterSpec { Name = "kind", Kind = ParameterKind.Enum, EnumValues = FileKinds.Names, Description = "Only this kind of file" },
+                new ParameterSpec { Name = "max", Kind = ParameterKind.Integer, Min = 1, Max = 20, Description = "How many results (default 8)" },
+            },
+        }, ctx =>
+        {
+            var id = ctx.GetInt("id")!.Value;
+            if (service.Resolve(id) is null) return ActionResult.Fail(GoneMessage);
+            var hits = service.Similar(id, ctx.GetString("kind"), ctx.GetInt("max") ?? 8);
+            if (hits.Count == 0 && !service.Folders.Options.SearchByMeaning)
+                return ActionResult.Fail("Per trovare file simili serve la ricerca per significato: attivala in Aurora OS → File → Cartelle autorizzate");
+            return Found(hits, "simile");
+        });
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
         {
@@ -155,6 +179,11 @@ public sealed class FileSearchPlugin(FileSearchService service, IShellOpener she
             return ActionResult.Fail("Nessuna cartella autorizzata per la ricerca: aggiungine una in Aurora OS → File, oppure chiedimi di autorizzare Documenti");
         var since = days is { } d ? DateTimeOffset.UtcNow.AddDays(-d) : (DateTimeOffset?)null;
         var hits = await service.SearchAsync(query, kind, since, max, ct);
+        return Found(hits, "trovato");
+    }
+
+    private ActionResult Found(IReadOnlyList<FileHit> hits, string verb)
+    {
         var folders = service.Folders.Folders.ToDictionary(f => f.Id);
         var list = hits.Where(h => folders.ContainsKey(h.File.FolderId)).Select(h => (JsonNode)new JsonObject
         {
@@ -163,7 +192,8 @@ public sealed class FileSearchPlugin(FileSearchService service, IShellOpener she
             ["foundIn"] = h.BySense ? "meaning" : h.InName && h.InText ? "name+text" : h.InText ? "text" : "name",
         }).ToArray();
         var indexing = service.Folders.Folders.Any(f => service.Status(f.Id).State is FolderIndexState.Waiting or FolderIndexState.Indexing);
-        var msg = list.Length switch { 0 => "Nessun file trovato", 1 => "1 file trovato", _ => $"{list.Length} file trovati" } + (indexing ? " (indicizzazione ancora in corso)" : "");
+        var plural = verb[..^1] + "i";
+        var msg = list.Length switch { 0 => "Nessun file " + verb, 1 => "1 file " + verb, _ => $"{list.Length} file {plural}" } + (indexing ? " (indicizzazione ancora in corso)" : "");
         return ActionResult.Ok(msg, new JsonArray(list));
     }
 
