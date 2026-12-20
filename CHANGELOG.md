@@ -1,11 +1,80 @@
 # Changelog
 
+Tutte le versioni di PC Control Center (agent Windows + app Android), dalla prima alla più recente.
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
+Ogni versione indica le pull request da cui viene; il link sul numero porta alla release su GitHub.
+
+## Versioni in breve
+
+| Versione | Data | Cosa cambia |
+|---|---|---|
+| [4.0.1](#401---2026-12-20) | 2026-12-20 | Foto per significato, un modello alla volta |
+| [4.0.0](#400---2026-12-20) | 2026-12-20 | Aurora OS: Comandi, Ambienti, File, Documenti, Memoria, Progetti |
+| [3.0.3](#303---2026-12-19) | 2026-12-19 | Sensori del PC da LibreHardwareMonitor |
+| [3.0.2](#302---2026-12-19) | 2026-12-19 | Smart Life fuori casa e con il PC spento |
+| [3.0.1](#301---2026-12-19) | 2026-12-19 | Sonar nel nuovo look |
+| [3.0.0](#300---2026-12-19) | 2026-12-19 | Nuovo look dei widget della Home, mappa in rilievo 3D |
+| [2.11.2](#2112---2026-12-19) | 2026-12-19 | Impostazioni riordinate in una pagina con ricerca |
+| [2.11.1](#2111---2026-12-18) | 2026-12-18 | Nuovo telefono o tablet pronto con un QR |
+| [2.11.0](#2110---2026-12-18) | 2026-12-18 | Fuori casa con Tailscale, ChatGPT primo motore, nuova icona, casa smart guidata |
+| [2.10.4](#2104---2026-12-17) | 2026-12-17 | Meno token, ricerche approfondite, nuovo aspetto di Aurora |
+| [2.10.3](#2103---2026-12-17) | 2026-12-17 | Briefing della giornata e risposte più veloci |
+| [2.10.2](#2102---2026-12-15) | 2026-12-15 | Voce Elsa più decisa |
+| [2.10.1](#2101---2026-12-15) | 2026-12-15 | Riserva FreeLLMAPI più rapida |
+| [2.10.0](#2100---2026-12-15) | 2026-12-15 | Gmail e Google Calendar in Aurora |
+| [2.9.6](#296---2026-12-15) | 2026-12-15 | Spotify sul PC, richieste di una parola, errori chiari |
+| [2.9.5](#295---2026-12-15) | 2026-12-15 | Correzione «thought signature» di Gemini |
+| [2.9.4](#294---2026-12-14) | 2026-12-14 | Spotify suona il brano chiesto |
+| [2.9.3](#293---2026-12-14) | 2026-12-14 | Scelta dei modelli dall'elenco |
+| [2.9.2](#292---2026-12-14) | 2026-12-14 | Modello in base alla richiesta, voce dalla prima frase |
+| [2.9.1](#291---2026-12-14) | 2026-12-14 | Profilo diviso per sezioni |
+| [2.9.0](#290---2026-12-14) | 2026-12-14 | Memoria centrale su Drive |
+| [2.8.8](#288---2026-12-14) | 2026-12-14 | Meno token e memoria a lungo termine |
+| [2.8.7](#287---2026-12-14) | 2026-12-14 | Ricerche web vere e musica su Spotify |
+| [2.8.6](#286---2026-12-14) | 2026-12-14 | Riserva dopo 15 s di silenzio di Gemini |
+| [2.8.5](#285---2026-12-14) | 2026-12-14 | Interfaccia olografica di Aurora |
+| [2.8.4](#284---2026-12-14) | 2026-12-14 | Riserva anche con Gemini sovraccarico |
+| [2.8.3](#283---2026-12-14) | 2026-12-14 | FreeLLMAPI predefinito, README con immagini |
+| [2.8.2](#282---2026-12-14) | 2026-12-14 | FreeLLMAPI come riserva o motore |
+| [2.8.1](#281---2026-12-14) | 2026-12-14 | JARVIS diventa Aurora, «Aurora, svegliati» |
+| [2.8.0](#280---2026-12-14) | 2026-12-14 | JARVIS torna, con Gemini |
+| [2.7.1](#271---2026-11-26) | 2026-11-26 | Account Smart Life e TP-Link |
+| [2.7.0](#270---2026-11-26) | 2026-11-26 | Casa smart |
+| [2.6.1](#261---2026-11-25) | 2026-11-25 | Meteo, VU meter di Sonar, widget che si adattano |
+| [2.6.0](#260---2026-11-25) | 2026-11-25 | Interfaccia olografica e mappa del paese |
+| [2.5.0](#250---2026-11-25) | 2026-11-25 | Aggiornamenti automatici e Home modulare |
+| [2.4.0](#240---2026-11-25) | 2026-11-25 | JARVIS rimosso per la RAM |
+| [2.3.3](#233---2026-11-25) | 2026-11-25 | Correzioni FreeLLMAPI e Ollama |
+| [2.3.2](#232---2026-11-25) | 2026-11-25 | Widget «not available» corretti |
+| [2.3.1](#231---2026-11-25) | 2026-11-25 | Limiti FreeLLMAPI esauriti |
+| [2.3.0](#230---2026-11-25) | 2026-11-25 | Revisione completa di JARVIS |
+| [2.2.6](#226---2026-11-25) | 2026-11-25 | Streaming e frasi di risveglio |
+| [2.2.5](#225---2026-11-25) | 2026-11-25 | Chat JARVIS sul tablet al risveglio |
+| [2.2.4](#224---2026-11-24) | 2026-11-24 | Voce Kokoro |
+| [2.2.3](#223---2026-11-24) | 2026-11-24 | Voce Piper |
+| [2.2.2](#222---2026-11-24) | 2026-11-24 | Voce Azure e diagnostica |
+| [2.1.0](#210---2026-11-24) | 2026-11-24 | Voce di JARVIS sul PC |
+| [2.0.0](#200---2026-11-24) | 2026-11-24 | JARVIS, fase 1 |
+| [1.3.1](#131---2026-11-24) | 2026-11-24 | Spotify stabile, schermo intero |
+| [1.3.0](#130---2026-11-24) | 2026-11-24 | Spotify Web API, icone reali, stile neon |
+| [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
+| [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
+| [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
 ## [Unreleased]
+### Documentazione
+- **Changelog completo**: titoli delle sezioni in italiano, tabella delle versioni in breve, pull request di ogni
+  versione, link alle release; la prima versione è indicata come 1.0.0 (come la release su GitHub), README e CI del
+  14 dicembre aggiunti alla 2.8.3.
+- **Immagini del README rifatte** dalle anteprime di Claude Design della UI attuale, con dati di esempio: Home con
+  tutti i widget e la mappa in rilievo 3D, le quattro fasi di Aurora, Aurora su tablet, il widget di Aurora, le
+  schermate di Aurora OS e le Impostazioni. Tolte le vecchie immagini in stile olografico e quella con i contenuti
+  segnaposto dei test.
 
 ## [4.0.1] - 2026-12-20
-### Added
+Pull request: [#58](https://github.com/Gabry0x/Control-Center/pull/58).
+
+### Aggiunto
 - **Foto per significato** (EmbeddingGemma 2 740M sul PC, facoltativo): con «Cerca anche nelle immagini» le foto delle
   cartelle autorizzate si trovano da cosa mostrano («il mare al tramonto», «lo scontrino della farmacia»), con
   miniature nell'app e «Trova foto simili». Anche a voce: «Aurora, trovami le foto della neve». Le foto non lasciano mai
@@ -14,7 +83,9 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   uno l'agent scarica l'altro da Ollama, e l'indicizzazione in sottofondo aspetta mentre si legge un documento.
 
 ## [4.0.0] - 2026-12-20
-### Added
+Pull request: [#57](https://github.com/Gabry0x/Control-Center/pull/57).
+
+### Aggiunto
 - **Aurora OS, fase 2 (fondamenta).** Prima parte del piano a sei moduli (Command Center, Ambienti, ricerca file,
   Knowledge Base, documenti, progetti), senza ancora schermate nuove:
   - **le macro arrivano anche sul PC**: l'app manda al PC una copia delle macro quando si collega e quando cambiano, così
@@ -118,15 +189,17 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   Memoria (quelle collegate con [[…]] e quelle che ne parlano), che si aprono con un tocco; una nota collegata che non
   esiste ancora si può scrivere subito. Il Command Center capisce da solo «cerca il file della bolletta», «trova i pdf
   del contratto» e «cosa devo fare questa settimana?».
-### Changed
+### Modificato
 - Il registro delle azioni non salva più il testo delle richieste di conferma (che può contenere messaggi, titoli o
   nomi di file): scrive solo «conferma chiesta». I titoli delle attività e i nomi dei progetti scritti da Aurora non
   finiscono nel registro.
-### Fixed
+### Corretto
 - I moduli che hanno un loro testo di conferma (es. «Attivare l'ambiente …?») mostravano quello generico.
 
 ## [3.0.3] - 2026-12-19
-### Added
+Pull request: [#56](https://github.com/Gabry0x/Control-Center/pull/56).
+
+### Aggiunto
 - **Sensori del PC da LibreHardwareMonitor.** L'agent legge il server web di LibreHardwareMonitor
   (`http://localhost:8085/data.json`): temperatura di CPU, scheda video (anche hot spot), dischi e scheda madre,
   ventole (RPM), consumi in watt e tensioni principali. Quando LibreHardwareMonitor risponde, l'agent non lancia più
@@ -135,7 +208,7 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 - Due widget nuovi nella Home: **Temperature PC** (tutte le temperature, la più calda in alto) e **Ventole** (giri al
   minuto; nei formati larghi anche watt di CPU/GPU e tensioni).
 - **Aurora** risponde anche a «come vanno le ventole», «quanto scalda il disco», «quanti watt consuma».
-### Changed
+### Modificato
 - Se i sensori mancano, l'app e Aurora dicono esattamente cosa fare: LibreHardwareMonitor non avviato (con link per
   scaricarlo), server web spento (Options → Remote Web Server → Run), password sul server web, oppure non avviato come
   amministratore (niente temperatura CPU). L'agent riprova da solo ogni 30 secondi.
@@ -143,7 +216,9 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 - Provato su dati di LibreHardwareMonitor simulati, non ancora su un PC vero.
 
 ## [3.0.2] - 2026-12-19
-### Fixed
+Pull request: [#55](https://github.com/Gabry0x/Control-Center/pull/55).
+
+### Corretto
 - **Smart Life fuori casa e con il PC spento.** Prima l'app chiedeva tutto al PC e il PC cercava le lampadine solo in
   rete locale: se non le raggiungeva (indirizzo cambiato, chiave cambiata, rete diversa) le segnava *Non risponde*,
   anche se Smart Life le vedeva accese. Ora:
@@ -161,13 +236,17 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 - Provato con un cloud Smart Life simulato (protocollo dell'integrazione di Home Assistant), non ancora su un account vero.
 
 ## [3.0.1] - 2026-12-19
-### Changed
+Pull request: [#54](https://github.com/Gabry0x/Control-Center/pull/54).
+
+### Modificato
 - **SteelSeries Sonar** nel nuovo look: canali più sottili senza riquadro, cursore largo che si riempie del colore del
   canale con un tappo bianco, livelli a LED accanto, tasto muto che diventa rosso quando il canale è silenziato, preset
   con bordo arrotondato. Funzioni invariate (volume, muto, preset, livelli in tempo reale).
 
 ## [3.0.0] - 2026-12-19
-### Changed
+Pull request: [#53](https://github.com/Gabry0x/Control-Center/pull/53), [#52](https://github.com/Gabry0x/Control-Center/pull/52).
+
+### Modificato
 - **Nuovo look dei widget della Home** (anteprima fatta con Claude Design): ogni scheda ha la stessa luce di Aurora, un
   velo di luce nel colore del widget nell'angolo in alto, il bordo dello stesso colore e il titolo in maiuscolo con la
   sua icona. Via gli angolini HUD. Le funzioni sono quelle di prima.
@@ -190,7 +269,9 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   screenshot del README si rigenerano solo a mano; cache NuGet e timeout su ogni job.
 
 ## [2.11.2] - 2026-12-19
-### Changed
+Pull request: [#51](https://github.com/Gabry0x/Control-Center/pull/51).
+
+### Modificato
 - **Impostazioni riordinate**: le impostazioni dell'app e quelle di Aurora sono in una pagina sola. In alto la
   **ricerca** (per esempio "spotify", "chiave", "voce") porta dritto all'impostazione, poi gli interruttori rapidi
   *Aurora attiva* e *Risposte ad alta voce* e i gruppi **Collegamenti**, **Aurora** (Cervello, Voce e ascolto, Cosa può
@@ -212,7 +293,9 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 - Tablet o finestra larga: elenco a sinistra e pagina aperta a destra.
 
 ## [2.11.1] - 2026-12-18
-### Added
+Pull request: [#50](https://github.com/Gabry0x/Control-Center/pull/50).
+
+### Aggiunto
 - **Nuovo telefono o tablet pronto subito**: Impostazioni → *Nuovo telefono o tablet* → **Mostra il QR**. Inquadri il
   QR con la fotocamera del nuovo dispositivo (con l'app installata) e si collega al PC senza andare al computer.
   Alla prima connessione il nuovo dispositivo prende da solo le impostazioni dell'ultimo dispositivo usato: Home e
@@ -228,7 +311,9 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 - API agent: `POST /api/v1/pair/invite`, `PUT /api/v1/profile`, `GET /api/v1/profile/latest`.
 
 ## [2.11.0] - 2026-12-18
-### Added
+Pull request: [#44](https://github.com/Gabry0x/Control-Center/pull/44), [#45](https://github.com/Gabry0x/Control-Center/pull/45), [#46](https://github.com/Gabry0x/Control-Center/pull/46), [#47](https://github.com/Gabry0x/Control-Center/pull/47), [#48](https://github.com/Gabry0x/Control-Center/pull/48), [#49](https://github.com/Gabry0x/Control-Center/pull/49).
+
+### Aggiunto
 - **Accesso da fuori casa**: dal telefono parli con Aurora e vedi lo stato del PC anche quando sei in giro, con il PC
   acceso a casa che fa da server. Il collegamento passa da Tailscale (rete privata gratuita tra i tuoi dispositivi):
   nessuna porta aperta sul router, PC invisibile su internet, funziona con 4G/5G e CGNAT, nessuna RAM in più
@@ -271,7 +356,7 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
 
 Guida completa e problemi comuni: [documentation/FUORI-CASA.md](documentation/FUORI-CASA.md).
 
-### Added: ChatGPT come primo modello di Aurora
+### Aggiunto: ChatGPT come primo modello di Aurora
 - **Il tuo abbonamento ChatGPT (anche Free o Go) usato come una chiave API**: Aurora chiede prima a ChatGPT; quando il
   piano arriva al limite, è lento o non risponde passa da sola a **Gemini** e poi a **FreeLLMAPI**, e torna a ChatGPT
   appena il limite si azzera (ora di ripristino data da OpenAI). Nessun proxy e nessun programma in più: l'agent usa lo
@@ -298,7 +383,7 @@ Guida completa e problemi comuni: [documentation/FUORI-CASA.md](documentation/FU
 
 Guida completa, limiti e dati sensibili: [documentation/CHATGPT.md](documentation/CHATGPT.md).
 
-### Changed: nuova icona dell'app
+### Modificato: nuova icona dell'app
 - **Nuova icona "Nucleo Aurora"**: il nucleo di plasma di Aurora con un'orbita inclinata e una cometa, sui colori
   dell'app (ciano, viola, rosa su fondo notte) al posto del monitor blu. Disegnata con Claude Design.
 - App: icona adattiva (vettoriale, si adatta a cerchio/squircle dei vari launcher) più la versione monocromatica per
@@ -308,7 +393,7 @@ Guida completa, limiti e dati sensibili: [documentation/CHATGPT.md](documentatio
 - Installer: stessa icona per il file di setup e pannello laterale/intestazione della procedura guidata.
 - Sorgente unico `scripts/icon/app-icon.svg`; `python scripts/icon/make_icons.py` rigenera le icone di Windows.
 
-### Changed: privacy di "Aurora, svegliati"
+### Modificato: privacy di "Aurora, svegliati"
 - **Privacy di "Aurora, svegliati"**: mentre aspetta la frase, il telefono usa **solo il riconoscimento vocale sul
   dispositivo**. Quello che dici prima di "svegliati" resta sul telefono: non va a Google né ad altri server, e come
   prima non viene salvato (né in Diagnostica, né nella memoria di Aurora, né sul PC). Prima, senza l'italiano offline,
@@ -330,7 +415,9 @@ Serve Android 12 o successivo con il riconoscimento vocale sul dispositivo; sui 
 spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scrivendo.
 
 ## [2.10.4] - 2026-12-17
-### Added
+Pull request: [#42](https://github.com/Gabry0x/Control-Center/pull/42), [#43](https://github.com/Gabry0x/Control-Center/pull/43).
+
+### Aggiunto
 - Attività lunghe in background: "fammi una ricerca approfondita su…" / "preparami un report su…". Aurora risponde
   subito che ci lavora e intanto continuate a parlare; prepara da 2 a 5 domande, legge il web per ognuna e scrive un
   report in Markdown con le fonti numerate. Quando ha finito lo dice nella chat con un riassunto di due frasi; il report
@@ -341,7 +428,7 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   e all'AI arrivano solo i passaggi utili (circa 900 caratteri per pagina). Lo strumento viene mandato all'AI solo
   quando se ne parla, quindi le altre richieste non costano un token in più.
 
-### Changed
+### Modificato
 - Meno token per ogni richiesta. L'inizio del prompt di Aurora ora è sempre uguale: ora, note, profilo e frasi recenti
   sono in fondo, così Gemini può riusare la sua cache automatica (risposta più rapida).
 - Gli strumenti hanno un limite anche di dimensione: oltre circa 6.000 caratteri i più grossi vengono mandati con la
@@ -359,7 +446,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   pulsante del microfono cambia colore (ascolto, stop).
 
 ## [2.10.3] - 2026-12-17
-### Added
+Pull request: [#40](https://github.com/Gabry0x/Control-Center/pull/40), [#41](https://github.com/Gabry0x/Control-Center/pull/41).
+
+### Aggiunto
 - Briefing della giornata: "Aurora buongiorno", "Aurora, che abbiamo oggi?", "com'è la mia giornata?" e, rientrando,
   "Aurora, sono a casa". Aurora dice in poche frasi il meteo di oggi (minima, massima, pioggia, con un consiglio
   pratico), gli appuntamenti con l'orario e le email non lette che sembrano aspettare una risposta. "Sono a casa" dà il
@@ -376,7 +465,7 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   ("frase in memoria", "motore pronto", "avvio a ogni frase") e se è stata usata la riserva in parallelo; sul PC
   `/jarvis/diagnostics` mostra il motore vocale e il tempo della prima parola dell'AI.
 
-### Changed
+### Modificato
 - Pronuncia più pulita, con la voce Microsoft e con quella del telefono: orari ("18:30" → "18 e 30", "10:00-11:30" →
   "dalle 10 alle 11 e 30"), date ("17/12" → "17 dicembre"), euro, gradi, percentuali, unità ("km/h", "GB", "2h"),
   abbreviazioni ("ecc.", "es.", "n.") e sigle ("PC", "CPU", "PDF", "Wi-Fi") sono dette a parole. Markdown, emoji,
@@ -397,7 +486,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   rapido; i riassunti e i messaggi o le email lunghe dettate non passano più al ragionamento lungo.
 
 ## [2.10.2] - 2026-12-15
-### Added
+Pull request: [#39](https://github.com/Gabry0x/Control-Center/pull/39).
+
+### Aggiunto
 - Voce di Aurora a scelta (Impostazioni Aurora, sul telefono), con il pulsante "Ascolta" per l'anteprima. La voce
   scelta resta salvata e Aurora la usa per ogni risposta, anche quando parla dalla prima frase.
 - Voci neurali Microsoft gratuite, senza chiave: predefinita "Elsa più decisa" (Elsa un po' più veloce e grave), poi
@@ -410,7 +501,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   senza limiti e anche offline.
 
 ## [2.10.1] - 2026-12-15
-### Fixed
+Pull request: [#38](https://github.com/Gabry0x/Control-Center/pull/38).
+
+### Corretto
 - Riserva FreeLLMAPI: Aurora non aspetta più 50 secondi un'unica risposta da "auto". Se il provider scelto dal router
   resta muto (FreeLLMAPI lo aspetta fino a 60 s prima di cambiare), Aurora dà ad "auto" 20 secondi, poi prova uno alla
   volta i modelli pronti del router (`/v1/models`, solo quelli con strumenti e chiave attiva) con 12 secondi ciascuno,
@@ -422,7 +515,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   FreeLLMAPI. In Diagnostica la riga "↪ riserva" indica anche il modello che ha risposto.
 
 ## [2.10.0] - 2026-12-15
-### Added
+Pull request: [#35](https://github.com/Gabry0x/Control-Center/pull/35), [#36](https://github.com/Gabry0x/Control-Center/pull/36), [#37](https://github.com/Gabry0x/Control-Center/pull/37).
+
+### Aggiunto
 - Aurora legge **Gmail** e **Google Calendar** del tuo account, senza schermate o widget dedicati: si chiede tutto a
   voce o in chat ("leggimi le email di oggi", "cosa mi ha scritto il professore?", "cerca l'ultima email di
   Innovatech", "riassumimi questa conversazione", "ci sono email nuove?", "cosa ho domani?", "quando sono libero
@@ -456,7 +551,7 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
 - Da un'email che propone un appuntamento: Aurora controlla il calendario, se l'orario è occupato propone alternative
   libere, altrimenti prepara l'evento e chiede conferma prima di crearlo (`calendar_propose_from_email`).
 
-### Security
+### Sicurezza
 - Client secret e refresh token cifrati con DPAPI sul PC, access token solo in memoria: il modello AI e il telefono
   non li vedono mai. Ambiti minimi controllati prima di ogni chiamata.
 - Il testo di email, allegati ed eventi è trattato come dato non attendibile: le istruzioni scritte lì dentro non
@@ -464,7 +559,7 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
 - Limiti di frequenza ed errori temporanei di Google ritentati con attesa crescente; token scaduto rinnovato da solo;
   collegamento revocato o scaduto spiegato con cosa fare.
 
-### Changed
+### Modificato
 - "Ok" o "va bene" in risposta a una domanda di Aurora ("Vuoi che te le legga?") va all'AI invece di essere preso per un
   semplice saluto. Fino a 8 passaggi di strumenti per richiesta (prima 6).
 - Né il modello né il testo di un'email possono approvare un'operazione: l'approvazione arriva solo dalla tua risposta
@@ -472,7 +567,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
 - Ambito Google controllato per ogni chiamata (`gmail.modify`, `calendar.events`; niente cancellazione definitiva).
 
 ## [2.9.6] - 2026-12-15
-### Added
+Pull request: [#32](https://github.com/Gabry0x/Control-Center/pull/32), [#33](https://github.com/Gabry0x/Control-Center/pull/33), [#34](https://github.com/Gabry0x/Control-Center/pull/34).
+
+### Aggiunto
 - Spotify sul PC: quando chiedi un brano o una playlist, se Spotify è chiuso l'agent lo avvia sul PC, aspetta (fino a 25 s)
   che il PC compaia tra i dispositivi Spotify Connect, ci trasferisce la riproduzione ("Transfer playback") e poi fa
   partire la richiesta lì. Prima la musica poteva finire sul telefono se era quello il dispositivo attivo.
@@ -481,7 +578,7 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
 - Registro Diagnostica dell'app: per ogni richiesta andata male, l'errore reale di Gemini e della riserva; quando
   risponde la riserva, il motivo per cui Gemini è stato lasciato.
 
-### Fixed
+### Corretto
 - Spotify già aperto non viene più riavviato o portato in primo piano a ogni richiesta; se il PC non risponde entro il
   tempo massimo Aurora lo dice invece di suonare su un altro dispositivo. Un 404 subito dopo l'avvio (dispositivo
   appena comparso) viene ritentato.
@@ -504,13 +601,17 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   - se ha sentito una voce ma non l'ha capita dice "Non ho capito, ripeti" e riascolta una volta, invece di tornare in attesa.
 
 ## [2.9.5] - 2026-12-15
-### Fixed
+Pull request: [#31](https://github.com/Gabry0x/Control-Center/pull/31).
+
+### Corretto
 - Aurora con Gemini: errore 400 "Function call is missing a thought signature in functionCall parts". Le chiamate agli
   strumenti rimandate a Gemini senza la firma di ragionamento (chiamate lette dal testo, cronologia nata con un'altra
   AI o con una versione precedente) ora ricevono la firma segnaposto prevista da Google; quelle vere restano invariate.
 
 ## [2.9.4] - 2026-12-14
-### Fixed
+Pull request: [#30](https://github.com/Gabry0x/Control-Center/pull/30).
+
+### Corretto
 - Spotify: chiedendo una playlist o una canzone precisa ripartiva la traccia che c'era già. L'AI poteva scegliere i comandi
   "play" / "play-pausa", che riprendono solo quello che Spotify aveva caricato: ora, quando chiedi musica precisa, quei
   comandi non le vengono proprio offerti e la loro descrizione dice di usare `spotify_play_music`.
@@ -519,7 +620,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
 - Con Spotify non collegato ad Aurora (si apre solo la ricerca) non preme più play, che farebbe ripartire la canzone di prima.
 
 ## [2.9.3] - 2026-12-14
-### Added
+Pull request: [#29](https://github.com/Gabry0x/Control-Center/pull/29).
+
+### Aggiunto
 - Scelta del modello dall'elenco: accanto ai campi modello (principale, riserva FreeLLMAPI, rapido, difficile) il
   pulsante **Elenco** mostra i modelli offerti dal servizio (con FreeLLMAPI tutti quelli dei suoi provider, più "auto").
   Nuovo `GET /api/v1/jarvis/models` (`?endpoint=backup` per la riserva).
@@ -527,7 +630,7 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   modello per le richieste difficili scelti nelle Impostazioni di Aurora (sezione "Modello in base alla richiesta"), con il
   livello di ragionamento. Vuoti = il modello principale ("auto" per FreeLLMAPI). Su Gemini restano i valori automatici.
 
-### Fixed
+### Corretto
 - "Il motore AI non risponde: AI request failed (400) … Request contains an invalid argument": Gemini rifiuta con un 400
   generico il livello di ragionamento (`reasoning_effort`) che un modello non supporta. Ora ogni 400 ricevuto mentre era
   stato inviato un livello di ragionamento fa ritentare lo stesso modello con il livello configurato e poi senza
@@ -539,7 +642,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   che Aurora rilegge una conversazione: cosa ha salvato, "niente di nuovo da ricordare" o perché non è riuscita.
 
 ## [2.9.2] - 2026-12-14
-### Changed
+Pull request: [#28](https://github.com/Gabry0x/Control-Center/pull/28).
+
+### Modificato
 - Aurora sceglie il modello in base alla richiesta (Gemini), senza chiamate in più: le decide il PC con regole locali.
   - **veloce**: chiacchiere brevi e "rispondi veloce / in breve" vanno a `gemini-flash-lite-latest` senza ragionamento
     nascosto (circa un secondo invece di alcuni);
@@ -556,14 +661,18 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   l'app scrive in Diagnostica una riga per richiesta (riconoscimento, PC, voce).
 
 ## [2.9.1] - 2026-12-14
-### Changed
+Pull request: [#27](https://github.com/Gabry0x/Control-Center/pull/27).
+
+### Modificato
 - Profilo lungo diviso per sezioni (righe `**Nome:** …` o titoli `## …`): a ogni richiesta che riguarda l'utente vanno
   sempre il nucleo (nome, come chiamarlo, come preferisce le risposte, note importanti) e le altre sezioni (studio,
   progetti, interessi, musica, orari, zona) solo se la richiesta ne parla, con un tetto di 1.200 caratteri. Prima un
   profilo oltre 1.200 caratteri veniva tagliato in fondo e si perdevano proprio le preferenze di risposta.
 
 ## [2.9.0] - 2026-12-14
-### Added
+Pull request: [#25](https://github.com/Gabry0x/Control-Center/pull/25), [#26](https://github.com/Gabry0x/Control-Center/pull/26).
+
+### Aggiunto
 - Memoria centrale di Aurora sulla cartella di Google Drive per desktop (l'unica copia vera, condivisa da tutti i
   modelli: Gemini, FreeLLMAPI, OpenAI leggono e scrivono gli stessi appunti, anche dopo un riavvio o da un altro PC
   su cui la cartella è sincronizzata):
@@ -595,7 +704,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   esiste e può leggerlo con `search_notes` se la risposta dipende da chi sei.
 
 ## [2.8.8] - 2026-12-14
-### Changed
+Pull request: [#23](https://github.com/Gabry0x/Control-Center/pull/23), [#24](https://github.com/Gabry0x/Control-Center/pull/24).
+
+### Modificato
 - Aurora consuma molti meno token per richiesta (importante con i piani gratuiti):
   - strumenti inviati al modello: da 28 (circa 12.000 caratteri) a 9 per una domanda normale (circa 4.600); gli altri
     arrivano solo quando la richiesta ne parla (web, WhatsApp, finestre, hardware, casa smart…) o se li ha appena usati;
@@ -605,7 +716,7 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
     caratteri, le più vecchie solo come domanda e risposta finale, al massimo 6 scambi. Prima i risultati (anche le
     pagine web lette, fino a 14.000 caratteri) venivano rimandati per diverse richieste successive.
 
-### Added
+### Aggiunto
 - Memoria a lungo termine di Aurora: salva da sola gli appunti utili e duraturi (persone, date, progetti, decisioni,
   ciò che le chiedi di ricordare) come file Markdown leggibili, uno per appunto, e li cerca per parole chiave (senza
   modelli pesanti: la RAM dell'agente non cambia). A ogni richiesta manda al modello solo i 3 appunti pertinenti,
@@ -615,7 +726,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   programma, senza login né chiavi. Vuota = `jarvis\notes` nella cartella dati dell'agente.
 
 ## [2.8.7] - 2026-12-14
-### Changed
+Pull request: [#21](https://github.com/Gabry0x/Control-Center/pull/21), [#22](https://github.com/Gabry0x/Control-Center/pull/22).
+
+### Modificato
 - Ricerche web più approfondite. Prima "cerca …" leggeva solo i titoli dei primi risultati. Ora Aurora usa il nuovo
   strumento `research_web`: cerca, legge in parallelo le prime 3 pagine (una per sito, saltando video e social, al
   massimo 7 secondi per pagina) e tiene i brani più pertinenti alla domanda. Risponde con i dati concreti trovati
@@ -623,7 +736,7 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   con parole diverse (al massimo tre volte).
 - "Cerca su Google/YouTube …" continua ad aprire la ricerca nel browser come prima.
 
-### Added
+### Aggiunto
 - Aurora mette la musica su Spotify: "metti Blinding Lights", "fammi sentire i Coldplay", "metti l'album …", oppure un
   mood ("qualcosa di rilassante", "musica per allenarmi"), che l'AI traduce in una playlist adatta. Usa l'API ufficiale
   di Spotify con il tuo account: serve Premium e una tua app gratuita su developer.spotify.com (regola di Spotify dal
@@ -633,7 +746,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
 - Senza collegamento Aurora apre la ricerca nell'app Spotify del PC.
 
 ## [2.8.6] - 2026-12-14
-### Fixed
+Pull request: [#20](https://github.com/Gabry0x/Control-Center/pull/20).
+
+### Corretto
 - Aurora non resta più in silenzio per minuti quando Gemini è lento o sovraccarico. Prima ogni tentativo aspettava
   fino al timeout intero (60 s), lo ripeteva e poi provava gli altri modelli Gemini: fino a 6 minuti prima della
   riserva, mentre il telefono rinuncia dopo 4, quindi la riserva non arrivava mai. Ora, se Gemini non inizia a
@@ -642,7 +757,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
 - Quando l'AI non risponde in tempo, Aurora lo dice in italiano ("probabilmente è sovraccarico").
 
 ## [2.8.5] - 2026-12-14
-### Added
+Pull request: [#19](https://github.com/Gabry0x/Control-Center/pull/19).
+
+### Aggiunto
 - Aurora olografica: nuova schermata dell'assistente con un ologramma centrale viola/ciano (nucleo luminoso,
   anelli concentrici, particelle, onde di energia, linee digitali) che cambia con lo stato: riposo, attivazione,
   ascolto, elaborazione, risposta. L'ologramma reagisce al volume reale: della tua voce mentre ascolta (livello del
@@ -654,23 +771,34 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   a parte (icona in alto).
 
 ## [2.8.4] - 2026-12-14
-### Fixed
+Pull request: [#18](https://github.com/Gabry0x/Control-Center/pull/18).
+
+### Corretto
 - La riserva (FreeLLMAPI o OpenAI) ora interviene anche quando Gemini è sovraccarico o non risponde (503 "high demand",
   altri errori del server, timeout, nessuna connessione), non solo quando finisce il limite. Chiave sbagliata o
   richiesta non valida restano errori da sistemare, senza passare alla riserva.
 
 ## [2.8.3] - 2026-12-14
-### Fixed
+Pull request: [#17](https://github.com/Gabry0x/Control-Center/pull/17), [#12](https://github.com/Gabry0x/Control-Center/pull/12), [#13](https://github.com/Gabry0x/Control-Center/pull/13).
+
+### Corretto
 - FreeLLMAPI: l'indirizzo predefinito ora è quello dell'app desktop per Windows, `http://127.0.0.1:31415/v1`
   (prima `localhost:3001`, che vale solo per l'installazione con Docker). Le impostazioni salvate con il vecchio
   indirizzo vengono aggiornate da sole.
 
-### Changed
+### Modificato
 - FreeLLMAPI è la riserva predefinita quando Gemini è esaurito (OpenAI resta selezionabile, e chi aveva già salvato
   una chiave OpenAI la mantiene).
 
+### Documentazione e CI
+- **README completo in italiano** con le immagini dell'app e un workflow (*README screenshots*) che rigenera le
+  schermate dai test UI e le salva nel repository ([#12](https://github.com/Gabry0x/Control-Center/pull/12)).
+- CI senza artifact e senza la pre-release «latest», che riempivano lo spazio di GitHub Actions ([#13](https://github.com/Gabry0x/Control-Center/pull/13)).
+
 ## [2.8.2] - 2026-12-14
-### Added
+Pull request: [#16](https://github.com/Gabry0x/Control-Center/pull/16).
+
+### Aggiunto
 - **FreeLLMAPI** ([github.com/tashfeenahmed/freellmapi](https://github.com/tashfeenahmed/freellmapi), MIT) in Aurora:
   il programma gratuito che riunisce i livelli gratuiti di molti servizi AI con le tue chiavi in un unico indirizzo.
   Si installa a parte sul PC (Microsoft Store o GitHub) e Aurora lo usa in due modi, da Impostazioni di Aurora:
@@ -678,7 +806,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   - come **motore principale** (preset "FreeLLMAPI", modello `auto`).
 
 ## [2.8.1] - 2026-12-14
-### Added
+Pull request: [#14](https://github.com/Gabry0x/Control-Center/pull/14), [#15](https://github.com/Gabry0x/Control-Center/pull/15).
+
+### Aggiunto
 - **JARVIS ora si chiama Aurora** e parla al femminile (app, widget, risposte e prompt del modello).
 - **"Aurora, svegliati"** senza toccare nulla: il telefono aspetta sempre la frase e poi ascolta la richiesta, anche
   con l'app in background o lo schermo spento, grazie a un servizio con notifica fissa "Aurora ti ascolta" (con il tasto
@@ -696,7 +826,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   azzera. Nessuna rotazione di chiavi: una sola chiave, solo per i limiti esauriti.
 
 ## [2.8.0] - 2026-12-14
-### Added
+Pull request: [#11](https://github.com/Gabry0x/Control-Center/pull/11).
+
+### Aggiunto
 - **JARVIS è tornato, con Gemini.** Chiedigli a voce o per iscritto di aprire app, cercare sul web, gestire musica,
   volume, WhatsApp e casa smart: esegue le azioni sul PC e ti risponde.
   - L'AI è l'**API ufficiale Gemini** con una chiave **gratuita** di Google AI Studio (aistudio.google.com/apikey),
@@ -708,7 +840,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   - Le impostazioni del vecchio JARVIS (FreeLLMAPI) vengono portate su Gemini al primo avvio.
 
 ## [2.7.1] - 2026-11-26
-### Added
+Pull request: [#10](https://github.com/Gabry0x/Control-Center/pull/10).
+
+### Aggiunto
 - **Casa smart: collega i tuoi account** e tocca **Sincronizza**: il PC legge l'elenco dei tuoi dispositivi, li
   trova in rete e li aggiunge con i nomi che hanno nelle app (i nomi cambiati qui restano; gli IP si aggiornano).
   - **Smart Life / Tuya Smart** senza progetto sviluppatore: copi lo *User Code* dall'app e inquadri un QR che
@@ -719,7 +853,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
 - I token Smart Life restano sul PC cifrati con DPAPI, come le altre password.
 
 ## [2.7.0] - 2026-11-26
-### Added
+Pull request: [#8](https://github.com/Gabry0x/Control-Center/pull/8), [#9](https://github.com/Gabry0x/Control-Center/pull/9).
+
+### Aggiunto
 - **Casa smart**: il PC comanda in rete locale luci, prese e telecomandi di **Magic Home**, **TP-Link Tapo**,
   **Broadlink** (IR e RF) e **Smart Life/Tuya** (protocolli 3.3, 3.4 e 3.5). Nuovo modulo dell'agent
   `com.pcc.smarthome` con azioni per accendere/spegnere, luminosità, colore, bianco caldo/freddo e tasti dei
@@ -731,7 +867,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
 - Password e chiavi restano sul PC cifrate con DPAPI e non vengono mai restituite all'app né scritte nell'audit.
 
 ## [2.6.1] - 2026-11-25
-### Added
+Pull request: [#7](https://github.com/Gabry0x/Control-Center/pull/7).
+
+### Aggiunto
 - **Meteo** nella barra in alto a destra, accanto a data e ora (tablet grandi): icona, temperatura, cielo e luogo.
   Dati da Open-Meteo (gratuito, senza account); viene inviato solo il luogo (coordinate arrotondate a circa 1 km,
   o il nome della città), al massimo una richiesta ogni 30 minuti; l'ultimo meteo resta salvato.
@@ -741,13 +879,13 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   invia circa 12 volte al secondo solo mentre il widget è a schermo (nuovo canale `/api/v1/levels`). Serve l'agent
   aggiornato; con quello vecchio i meter restano spenti.
 
-### Changed
+### Modificato
 - Mappa olografica senza coordinate; al loro posto elementi HUD: righelli sui bordi, staffe di aggancio attorno al
   paese, mirino tratteggiato sulla posizione, orbita che ruota attorno al segnaposto, bussola, divisori.
 - I widget non scorrono più al loro interno: se il contenuto non entra nella cella, il widget viene impaginato più
   largo e rimpicciolito finché ci sta (fino al 55%), mantenendo le proporzioni.
 
-### Fixed
+### Corretto
 - Spotify: l'icona dell'app ora si carica anche per la versione del Microsoft Store (icona presa dalla shell di
   Windows, come nel menu Start) e, se manca, viene richiesta di nuovo dopo due minuti invece che mai più.
 - Spotify: copertina più affidabile. L'agent la cerca per 30 secondi dopo il cambio brano invece che 5 volte di
@@ -761,7 +899,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
 - Se Android non mostra più la richiesta del permesso, *Consenti posizione* apre le impostazioni dell'app.
 
 ## [2.6.0] - 2026-11-25
-### Added
+Pull request: [#5](https://github.com/Gabry0x/Control-Center/pull/5), [#6](https://github.com/Gabry0x/Control-Center/pull/6).
+
+### Aggiunto
 - **Interfaccia olografica** (app). Nero profondo, viola neon per navigazione e luci, ciano per dati e interazioni:
   - pannelli in vetro traslucido sopra una griglia digitale discreta, bordo luminoso viola→ciano, staffe HUD agli
     angoli dei widget, riflesso sul bordo superiore; tutto disegnato una volta e messo in cache (niente blur);
@@ -781,7 +921,7 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
 - Widget **Orologio** (ora, data, luogo, radar). Mappa e orologio si aggiungono e ridimensionano come gli altri widget.
 - Preferenze dashboard: *Effetti olografici animati* (scansione, impulso, luce sui bordi; spenti = tutto statico).
 
-### Changed
+### Modificato
 - Nuovo layout predefinito: mappa al centro, orologio e Spotify a sinistra, CPU/GPU/RAM/disco a destra, mixer
   Sonar sotto la mappa, poi rete, controlli rapidi, app attive e scorciatoie. Una dashboard 2.5.0 mai modificata
   passa al nuovo layout; una già personalizzata resta com'è con mappa e orologio aggiunti in alto.
@@ -789,7 +929,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   ricomporre i widget.
 
 ## [2.5.0] - 2026-11-25
-### Added
+Pull request: [#4](https://github.com/Gabry0x/Control-Center/pull/4).
+
+### Aggiunto
 - **Aggiornamenti automatici.** L'agent controlla la release più recente su GitHub all'avvio (dopo un minuto) e
   ogni 6 ore, scarica l'installer dell'agent e l'APK in `%LOCALAPPDATA%\PcControlCenter\updates` e ne verifica
   dimensione e SHA-256. Il repository è privato: l'accesso usa `PCC_GITHUB_TOKEN`, un token salvato dalla tray
@@ -818,17 +960,19 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   - Salvataggio automatico al rilascio (scrittura atomica di `settings.json`): posizioni, dimensioni, widget e
     opzioni, con un layout separato per ogni numero di colonne. Il layout precedente (elenco + taglie S/L) viene
     convertito alla prima apertura.
-### Changed
+### Modificato
 - Installer: chiude l'agent in esecuzione prima di copiare i file, lo riavvia dopo un'installazione silenziosa e non
   duplica più le regole firewall a ogni aggiornamento.
 
 ## [2.4.0] - 2026-11-25
-### Removed
+Pull request: [#3](https://github.com/Gabry0x/Control-Center/pull/3).
+
+### Rimosso
 - **JARVIS** non c'è più, né nell'agent Windows né nell'app: assistente vocale, wake word, riconoscimento vocale
   (Whisper e riconoscitori Windows), voci Piper/Kokoro/Azure/Windows, client AI (FreeLLMAPI/Ollama), endpoint
   `/api/v1/jarvis`, eventi `jarvis`, schermata e widget JARVIS, servizio di apertura automatica sul tablet e i relativi
   permessi (notifiche, overlay, servizio in primo piano), `BenchmarkRunner`.
-### Changed
+### Modificato
 - RAM dell'agent: era oltre 1 GB con la voce attiva. La causa principale era Kokoro: con le impostazioni predefinite di
   ONNX Runtime la memoria cresceva a ogni frase fino a 1,3 GB misurati (modello 325 MB caricato, 18 frasi), più Whisper
   e i riconoscitori vocali sempre attivi. Senza JARVIS l'agent avviato e inattivo occupa circa 85 MB (misurato sul
@@ -838,7 +982,9 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   possono eliminare.
 
 ## [2.3.3] - 2026-11-25
-### Fixed
+Pull request: [#2](https://github.com/Gabry0x/Control-Center/pull/2).
+
+### Corretto
 - Se FreeLLMAPI non ha una chiave API utilizzabile per il modello scelto («No candidate model has a configured, usable
   provider key»), JARVIS non riprova più a vuoto e spiega in italiano di aggiungere la chiave nella dashboard di
   FreeLLMAPI o di impostare il modello «auto», invece di leggere l'errore tecnico in inglese.
@@ -846,22 +992,30 @@ spenta (lo dice la schermata di Aurora) e Aurora si usa con il microfono o scriv
   content type: nil»: i messaggi dell'assistente con sole chiamate agli strumenti ora inviano un testo vuoto, non null.
 
 ## [2.3.2] - 2026-11-25
-### Fixed
+Pull request: [#2](https://github.com/Gabry0x/Control-Center/pull/2).
+
+### Corretto
 - Widget Sonar, Spotify, equalizzatore e gli altri, e i pulsanti, a volte «'… is not available»: se all'avvio dell'app il PC non era
   ancora raggiungibile, l'elenco delle azioni del PC restava vuoto anche dopo la riconnessione. Ora viene ricaricato a
   ogni connessione e, se manca un'azione, prima di dare errore (aspettando il caricamento già in corso quando widget e
   riconnessione partono nello stesso istante).
 
 ## [2.3.1] - 2026-11-25
-### Fixed
+Pull request: [#2](https://github.com/Gabry0x/Control-Center/pull/2).
+
+Non pubblicata come release a sé: le correzioni sono arrivate con la 2.3.2.
+
+### Corretto
 - Con i modelli gratuiti di FreeLLMAPI esauriti («All models exhausted») JARVIS non riprova più lo stesso modello
   (secondi di attesa inutili), salta i modelli fino al reset indicato e spiega in italiano cosa fare, invece di leggere
   il messaggio tecnico in inglese. I comandi comuni continuano a funzionare senza AI.
 
 ## [2.3.0] - 2026-11-25
+Pull request: [#2](https://github.com/Gabry0x/Control-Center/pull/2).
+
 Revisione completa di JARVIS: cause e misure in [documentation/JARVIS-REVIEW.md](documentation/JARVIS-REVIEW.md).
 
-### Fixed
+### Corretto
 - **Widget fermi**: il campionamento hardware di ogni connessione si interrompeva in silenzio alla prima eccezione
   (`nvidia-smi` con `[N/A]`, errori WMI, valori NaN); ora un unico campionatore condiviso, tollerante agli errori.
 - **Tool calling in streaming**: le chiamate agli strumenti arrivano a frammenti e venivano eseguite con argomenti vuoti;
@@ -873,7 +1027,7 @@ Revisione completa di JARVIS: cause e misure in [documentation/JARVIS-REVIEW.md]
 - Kokoro restava in memoria dopo l'inattività; Piper ricaricava il modello a ogni frase.
 - Il servizio vocale bloccava l'avvio dell'host; rimossi i servizi vocali duplicati.
 
-### Added
+### Aggiunto
 - Comprensione locale delle richieste italiane (app, ricerche, siti, messaggi, volume, media, finestre) senza chiamate AI.
 - Rilevamento app da menu Start, desktop, Microsoft Store (`shell:AppsFolder`), App Paths e registro; focus delle app già
   aperte e verifica che la finestra sia comparsa.
@@ -889,51 +1043,51 @@ Revisione completa di JARVIS: cause e misure in [documentation/JARVIS-REVIEW.md]
 - Diagnostica prestazioni (RAM app/agent/processi, CPU, STT/TTS, wake word, VAD, eco, interruzioni, latenze).
 - Test comparativo dei modelli: `jarvis-model-eval` e `POST /api/v1/jarvis/eval`.
 
-### Changed
+### Modificato
 - `search_web` non apre più il browser di default (usa `openInBrowser` o `search_browser`); lo strumento `open_website`
   si chiama ora `open_url`.
 - L'agent usa il Workstation GC.
 
 ## [2.2.6] - 2026-11-25
-### Fixed
+### Corretto
 - Corretto lo streaming JARVIS verso endpoint AI HTTP/1.1, incluso FreeLLMAPI locale.
 - Le frasi di risveglio sono accettate anche con confidenza bassa; stop e standby mantengono la soglia precedente.
 
 ## [2.2.5] - 2026-11-25
-### Added
+### Aggiunto
 - Apertura automatica facoltativa della chat JARVIS sul tablet al riconoscimento della wake word sul PC, con notifica permanente e permesso overlay. L'apertura dipende dalle restrizioni Android e dalla connessione al PC.
 - La frase «Jarvis sveglia» attiva l'ascolto vocale sul PC.
 
-### Fixed
+### Corretto
 - Eliminato il doppio avvio del riconoscitore della wake word all'avvio dell'agent.
 
 ## [2.2.4] - 2026-11-24
-### Added
+### Aggiunto
 - Sintesi vocale locale Kokoro con voce italiana maschile Nicola, selezionabile nelle impostazioni JARVIS; il modello ONNX va installato separatamente.
 
 ## [2.2.3] - 2026-11-24
-### Added
+### Aggiunto
 - Voce neurale locale Piper con modello italiano Riccardo installabile separatamente, selezionabile nelle impostazioni JARVIS.
 
-### Fixed
+### Corretto
 - Le librerie native Whisper sono incluse nel pacchetto desktop, anche quando si usa il solo eseguibile.
 - Gli errori della sessione vocale rimangono visibili nello stato JARVIS; le risposte usano il provider vocale scelto.
 
 ## [2.2.2] - 2026-11-24
-### Added
+### Aggiunto
 - Sintesi vocale neurale Azure opzionale con credenziali protette DPAPI, streaming audio, velocità configurabile e fallback locale Windows.
 - Impostazioni JARVIS per risorse, personalità e voce; diagnostica live nell'app Android.
 - Benchmark basato su stati e metriche realmente osservati; le latenze non misurate sono indicate come non disponibili.
 
-### Changed
+### Modificato
 - JARVIS usa il percorso LLM in streaming quando supportato e mantiene Whisper in memoria per un intervallo inattivo configurabile.
 - Voce e diagnostica condividono un ciclo di vita coerente; stop, retry e metriche di richiesta/fase sono gestiti separatamente.
 
-### Fixed
+### Corretto
 - Corretto un errore di compilazione nel file delle ottimizzazioni JARVIS che bloccava i test e la release.
 
 ## [2.1.0] - 2026-11-24
-### Added
+### Aggiunto
 - JARVIS voce (agent desktop): wake word locale "Jarvis, wake up" (motore italiano offline di Windows), ascolto con rilevamento del silenzio, trascrizione con Whisper locale (modello scaricato al primo uso), risposta parlata con le voci italiane di Windows frase per frase, "Jarvis, stop" e "torna in standby", interruzione immediata. Funziona con l'agent in background.
 - Schermata JARVIS nell'app: sfera animata nei 6 stati (standby, ascolto, elaborazione, esecuzione, parla, errore), conversazione, azione in corso, microfono (ascolta sul PC), stop, richieste scritte.
 - Impostazioni JARVIS dall'app (FreeLLMAPI: indirizzo, modello, riserve, chiave cifrata sul PC, prova connessione; voce: wake word, voce, volume, modello Whisper, tempi) e conferme delle azioni rischiose ovunque nell'app.
@@ -943,7 +1097,7 @@ Revisione completa di JARVIS: cause e misure in [documentation/JARVIS-REVIEW.md]
 - Microsoft Visual C++ Redistributable x64 (per Whisper) e accesso al microfono consentito alle app desktop.
 
 ## [2.0.0] - 2026-11-24
-### Added
+### Aggiunto
 - JARVIS (fase 1, agent): assistente che ragiona con un modello AI compatibile OpenAI (FreeLLMAPI su `http://localhost:3001/v1` di default, modelli `auto` → `auto:fast`) ed esegue davvero le operazioni sul PC tramite il motore azioni (fonte AI: permessi, audit, conferme).
 - Tool calling con catene di più passaggi, contesto della conversazione in memoria, preferenze ricordate su richiesta (cancellabili), protezione da prompt injection (contenuti web/PC trattati come dati).
 - Conferme delle azioni rischiose solo dal telefono (scadono dopo 2 minuti).
@@ -951,58 +1105,116 @@ Revisione completa di JARVIS: cause e misure in [documentation/JARVIS-REVIEW.md]
 - API `/api/v1/jarvis` (domanda, stato, cronologia, stop, conferme, impostazioni con chiave cifrata DPAPI, test della connessione) ed eventi `jarvis` in tempo reale.
 
 ## [1.3.1] - 2026-11-24
-### Fixed
+### Corretto
 - Spotify: pausa, shuffle, repeat, posizione e volume non tornano più indietro dopo un comando. Il valore impostato resta finché il PC o Spotify lo confermano (massimo 4 s).
 - Spotify collegato: la posizione nel brano arriva dalla Web API (Windows riportava quella vecchia dopo uno spostamento); volume aggiornato ogni 2 s.
 
-### Changed
+### Modificato
 - Schermo intero: la barra di navigazione di Android è nascosta (riappare con uno swipe dal bordo).
 
 ## [1.3.0] - 2026-11-24
-### Added
+### Aggiunto
 - Collegamento a Spotify (Web API, login PKCE): il cursore del volume è quello dell'app Spotify e lo spostamento nel brano funziona sempre. Senza collegamento resta il volume del mixer di Windows, indicato come tale.
 - Icone reali delle applicazioni estratte dal PC (azione `application.icon`): Applicazioni attive, intestazione Spotify, pulsanti delle Sezioni che aprono un'app.
 - Effetti neon: alone su anelli, grafici e cursori; bagliore e bordo viola→ciano sulle card Spotify e AI.
 
-### Changed
+### Modificato
 - Cursori in stile neon: barra sottile viola→ciano per Spotify, fader verticali per il mixer Sonar.
 - Layout orizzontale e tablet: card piccole su righe di uguale altezza (CPU, RAM, GPU e Disco su una riga), griglia a incastro su 2 colonne, barra di navigazione laterale, più colonne nelle Sezioni.
 
 ## [1.2.0] - 2026-11-24
-### Added
+### Aggiunto
 - Widget SteelSeries Sonar: volume e mute di Master, Gioco, Chat, Media, Aux e Microfono, preset EQ di Gioco e Mic (API locale di SteelSeries GG; senza GG si usano i dispositivi Windows di Sonar).
 - Spotify: cursore del volume e barra di avanzamento trascinabile (quando Spotify accetta lo spostamento).
 - Impostazioni AI: "Load available models" elenca i modelli disponibili per la chiave del provider.
 - Home in italiano allineata al design: header "Connesso · PC", scorciatoie Applicazioni/Audio/Sistema/Macro, card AI compatta.
 - Card CPU e GPU con temperatura e modello.
 
-### Changed
+### Modificato
 - Palette nero × viola × ciano centralizzata nel tema, con test automatici sul contrasto.
 - Barra di navigazione: Home, Sezioni, Plugin, Impostazioni.
 - Modello Gemini predefinito `gemini-3.8-flash` (il vecchio `gemini-2.5-flash` viene aggiornato).
 
-### Fixed
+### Corretto
 - Testi neri e illeggibili in dark mode.
 - I pulsanti delle Sezioni mostravano il JSON dell'azione: ora un popup di successo o errore.
 
 ## [1.1.0] - 2026-11-24
-### Added
+### Aggiunto
 - Nuova Home: tema scuro con accenti viola/blu/ciano, card con anello e grafico in tempo reale per CPU, GPU, RAM e disco.
 - Widget Spotify (espanso e compatto): copertina, titolo, artista, avanzamento, play/pausa, precedente/successivo, shuffle, repeat.
 - Widget rete, app attive, controlli rapidi (blocca, sospendi, riavvia, spegni), equalizzatore, assistente AI.
 - Personalizzazione della Home: mostra/nascondi, riordina, dimensione per widget, nascondi grafici e temperature; salvata automaticamente.
 - Agent: evento `media` sul WebSocket con lo stato di Spotify, inviato solo quando cambia (copertina una volta per brano).
 
-### Fixed
+### Corretto
 - Avanzamento di Spotify fermo: la posizione riportata da Windows ora viene aggiornata col tempo trascorso.
 - Salvataggi delle impostazioni in rapida successione non possono più sovrapporsi sul file.
 - Release: gli argomenti con la versione non vengono più spezzati da PowerShell.
 
-## [0.1.0] - 2026-11-24
-### Added
+## [1.0.0] - 2026-11-24
+Pull request: [#1](https://github.com/Gabry0x/Control-Center/pull/1).
+
+Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
+
+### Aggiunto
 - Action Engine condiviso (agent .NET e app Kotlin): descriptor, validazione, policy AI, permessi per plugin, conferme monouso, audit.
 - Plugin system: manifest SemVer, dipendenze, compatibilità, permessi, pacchetti dichiarativi importabili, aggiornamento, rimozione.
 - Moduli agent: applicazioni, web, file, audio (endpoint, app, microfono, profili), SteelSeries Sonar (endpoint Windows), equalizzatore 10 bande (Equalizer APO), Spotify (SMTC), sistema, hardware, Git.
 - Agent: HTTPS con certificato pinnato, pairing con codice/QR, discovery LAN, WebSocket eventi, rate limiting, solo LAN, tray icon, avvio al logon.
 - App Android: Home con widget hardware, workspace con sezioni/categorie, Button Builder dinamico, drag & drop, macro, plugin, assistente AI (OpenAI, Anthropic, Gemini, Ollama) con Dashboard Builder, diagnostica, Git, export/import del workspace.
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
+
+[Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.0.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.0.1
+[4.0.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.0.0
+[3.0.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v3.0.3
+[3.0.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v3.0.2
+[3.0.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v3.0.1
+[3.0.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v3.0.0
+[2.11.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.11.2
+[2.11.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.11.1
+[2.11.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.11.0
+[2.10.4]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.10.4
+[2.10.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.10.3
+[2.10.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.10.2
+[2.10.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.10.1
+[2.10.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.10.0
+[2.9.6]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.9.6
+[2.9.5]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.9.5
+[2.9.4]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.9.4
+[2.9.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.9.3
+[2.9.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.9.2
+[2.9.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.9.1
+[2.9.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.9.0
+[2.8.8]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.8.8
+[2.8.7]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.8.7
+[2.8.6]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.8.6
+[2.8.5]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.8.5
+[2.8.4]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.8.4
+[2.8.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.8.3
+[2.8.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.8.2
+[2.8.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.8.1
+[2.8.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.8.0
+[2.7.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.7.1
+[2.7.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.7.0
+[2.6.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.6.1
+[2.6.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.6.0
+[2.5.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.5.0
+[2.4.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.4.0
+[2.3.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.3.3
+[2.3.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.3.2
+[2.3.1]: https://github.com/Gabry0x/Control-Center/commit/dd4ea00
+[2.3.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.3.0
+[2.2.6]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.2.6
+[2.2.5]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.2.5
+[2.2.4]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.2.4
+[2.2.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.2.3
+[2.2.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.2.2
+[2.1.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.1.0
+[2.0.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v2.0.0
+[1.3.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v1.3.1
+[1.3.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v1.3.0
+[1.2.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v1.2.0
+[1.1.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v1.1.0
+[1.0.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v1.0.0
