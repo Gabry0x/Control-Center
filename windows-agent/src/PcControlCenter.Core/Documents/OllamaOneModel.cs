@@ -1,0 +1,136 @@
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace PcControlCenter.Core.Documents;
+
+/// <summary>The documents model is working: indexing in the background waits and tries again later.</summary>
+public sealed class ModelBusyException() : InvalidOperationException("Il modello dei documenti è in uso: la ricerca per significato aspetta.");
+
+/// <summary>
+/// One model at a time. Gabry's PC (6 GB of video memory) cannot hold Gemma 3 4B (documents) and EmbeddingGemma
+/// (search by meaning) together, so every call to Ollama goes through <see cref="OnlyAsync"/>: one call at a time, and
+/// before it starts any other of Aurora's models that Ollama still has in memory is unloaded (and the call waits until
+/// it is gone). Models that Aurora does not use are not touched. Indexing in the background gives way to documents:
+/// while one is being read, and for <see cref="KeepAliveSpan"/> after (the user often asks a second question), it does
+/// not load the embedding model.
+/// </summary>
+public sealed partial class OllamaTextModel
+{
+    public static readonly TimeSpan KeepAliveSpan = TimeSpan.FromMinutes(2);
+    private readonly SemaphoreSlim _one = new(1, 1);
+    private int _chatsActive;
+    private long _lastChatTicks;
+
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+    /// <summary>How long a call waits for Ollama to free the memory of the other model.</summary>
+    public TimeSpan UnloadWait { get; init; } = TimeSpan.FromSeconds(20);
+    public TimeSpan UnloadPoll { get; init; } = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The documents model is reading a document, or did a moment ago and is still loaded.</summary>
+    public bool DocumentsBusy => Volatile.Read(ref _chatsActive) > 0 ||
+                                 Time.GetUtcNow().UtcTicks - Interlocked.Read(ref _lastChatTicks) < KeepAliveSpan.Ticks;
+
+    private IReadOnlyList<string> OwnModels()
+    {
+        var s = _settings();
+        return new[] { s.LocalModel, s.EmbeddingModel, s.ImageEmbeddingModel }.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>Waits for the turn of <paramref name="model"/> and frees memory from the others; dispose to end the turn.</summary>
+    private async Task<IDisposable> OnlyAsync(string model, bool chat, bool background, CancellationToken ct)
+    {
+        if (chat) Interlocked.Increment(ref _chatsActive);
+        try
+        {
+            if (background && DocumentsBusy) throw new ModelBusyException();
+            await _one.WaitAsync(ct);
+            try
+            {
+                if (background && DocumentsBusy) throw new ModelBusyException();
+                await UnloadOthersAsync(model, ct);
+                return new Turn(this, chat);
+            }
+            catch
+            {
+                _one.Release();
+                throw;
+            }
+        }
+        catch
+        {
+            if (chat) Interlocked.Decrement(ref _chatsActive);
+            throw;
+        }
+    }
+
+    private sealed class Turn(OllamaTextModel owner, bool chat) : IDisposable
+    {
+        private int _done;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 1) return;
+            if (chat)
+            {
+                Interlocked.Exchange(ref owner._lastChatTicks, owner.Time.GetUtcNow().UtcTicks);
+                Interlocked.Decrement(ref owner._chatsActive);
+            }
+            owner._one.Release();
+        }
+    }
+
+    /// <summary>Models Ollama has in memory now (<c>/api/ps</c>); null when it cannot tell.</summary>
+    public async Task<IReadOnlyList<string>?> LoadedAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            var ps = await _http.GetFromJsonAsync<JsonObject>(Url("/api/ps"), timeout.Token);
+            return (ps?["models"] as JsonArray ?? new JsonArray()).Select(m => m?["name"]?.ToString() ?? m?["model"]?.ToString() ?? "").Where(n => n.Length > 0).ToList();
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    private async Task UnloadOthersAsync(string model, CancellationToken ct)
+    {
+        var others = OwnModels().Where(m => !Same(m, model) && !Same(model, m)).ToList();
+        var loaded = await LoadedAsync(ct);
+        // Cannot see what is loaded: ask Ollama to unload all the others (harmless when they are not loaded).
+        var targets = loaded is null ? others : others.Where(o => loaded.Any(l => Same(l, o))).ToList();
+        if (targets.Count == 0) return;
+        foreach (var m in targets) await UnloadAsync(m, ct);
+        if (loaded is null) return;
+        var until = Time.GetUtcNow() + UnloadWait;
+        while (Time.GetUtcNow() < until)
+        {
+            var now = await LoadedAsync(ct);
+            if (now is null || !targets.Any(t => now.Any(l => Same(l, t)))) return;
+            await Task.Delay(UnloadPoll, ct);
+        }
+    }
+
+    /// <summary>Tells Ollama to free a model now (<c>keep_alive: 0</c>); embedding-only models are unloaded through /api/embed.</summary>
+    private async Task UnloadAsync(string model, CancellationToken ct)
+    {
+        foreach (var (path, body) in new[]
+                 {
+                     ("/api/generate", new JsonObject { ["model"] = model, ["keep_alive"] = 0 }),
+                     ("/api/embed", new JsonObject { ["model"] = model, ["input"] = new JsonArray(), ["keep_alive"] = 0 }),
+                 })
+        {
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(10));
+                using var resp = await _http.PostAsync(Url(path), new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), timeout.Token);
+                if (resp.IsSuccessStatusCode) return;
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }
+        }
+    }
+}

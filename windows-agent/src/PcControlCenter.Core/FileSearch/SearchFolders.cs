@@ -23,6 +23,11 @@ public sealed record FileSearchOptions
     public bool AllowChanges { get; init; }
     /// <summary>Also find files by meaning with the local embedding model (only when it is installed in Ollama).</summary>
     public bool SearchByMeaning { get; init; } = true;
+    /// <summary>
+    /// Also look at the pictures (EmbeddingGemma 2 740M, multimodal): photos are found by what they show. Off until the
+    /// user turns it on and downloads the model; the pictures never leave the PC.
+    /// </summary>
+    public bool ImagesByMeaning { get; init; }
 }
 
 public sealed class SearchFoldersDocument

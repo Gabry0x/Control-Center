@@ -242,6 +242,8 @@ public class MeaningSearchTests
             string json;
             if (request.RequestUri!.AbsolutePath == "/api/tags")
                 json = new JsonObject { ["models"] = new JsonArray(models.Select(m => (JsonNode)new JsonObject { ["name"] = m }).ToArray()) }.ToJsonString();
+            else if (request.RequestUri.AbsolutePath == "/api/ps")
+                json = """{"models":[]}""";
             else
             {
                 LastEmbed = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!.AsObject();

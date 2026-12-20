@@ -26,6 +26,12 @@ public sealed record DocumentSettings
     public const string DefaultEmbeddingModel = "embeddinggemma-2:270m";
     /// <summary>For search by meaning (files, Memoria): EmbeddingGemma 2, text-only variant (about 0.35 GB), loaded only while it works.</summary>
     public string EmbeddingModel { get; init; } = DefaultEmbeddingModel;
+    public const string DefaultImageEmbeddingModel = "embeddinggemma-2:740m";
+    /// <summary>
+    /// EmbeddingGemma 2 multimodal (about 1.3 GB): used instead of <see cref="EmbeddingModel"/> for texts and pictures once
+    /// the user turns on search in pictures and downloads it. Never loaded together with <see cref="LocalModel"/>.
+    /// </summary>
+    public string ImageEmbeddingModel { get; init; } = DefaultImageEmbeddingModel;
 }
 
 /// <summary><c>documents/settings.json</c>.</summary>
@@ -43,15 +49,17 @@ public sealed class DocumentSettingsStore
 
     public DocumentSettings Current { get { lock (_lock) return _current; } }
 
+    private static bool ValidName(string? n) => !string.IsNullOrWhiteSpace(n) && n.Length <= 80 && !n.Any(c => char.IsWhiteSpace(c) || c is '"' or '\\');
+
     public DocumentSettings Save(DocumentSettings s)
     {
         if (!Uri.TryCreate(s.OllamaUrl, UriKind.Absolute, out var u) || u.Scheme is not ("http" or "https") || !u.IsLoopback)
             throw new ArgumentException("Ollama must run on this PC (http://127.0.0.1:11434 or http://localhost:…)");
         if (string.IsNullOrWhiteSpace(s.LocalModel) || s.LocalModel.Length > 80 || s.LocalModel.Any(c => char.IsWhiteSpace(c) || c is '"' or '\\'))
             throw new ArgumentException("Invalid model name");
-        if (string.IsNullOrWhiteSpace(s.EmbeddingModel) || s.EmbeddingModel.Length > 80 || s.EmbeddingModel.Any(c => char.IsWhiteSpace(c) || c is '"' or '\\'))
+        if (!ValidName(s.EmbeddingModel) || !ValidName(s.ImageEmbeddingModel))
             throw new ArgumentException("Invalid embedding model name");
-        s = s with { OllamaUrl = s.OllamaUrl.TrimEnd('/'), LocalModel = s.LocalModel.Trim(), EmbeddingModel = s.EmbeddingModel.Trim() };
+        s = s with { OllamaUrl = s.OllamaUrl.TrimEnd('/'), LocalModel = s.LocalModel.Trim(), EmbeddingModel = s.EmbeddingModel.Trim(), ImageEmbeddingModel = s.ImageEmbeddingModel.Trim() };
         lock (_lock)
         {
             _file.Save(s);
@@ -69,7 +77,7 @@ public sealed record LocalModelStatus(LocalModelState State, string Model, IRead
 /// Ollama on this PC through its own API (<c>/api/chat</c>, so the context size can be set). The model is kept loaded
 /// only for a short while after use (<see cref="KeepAlive"/>), so it does not hold memory while the PC is used normally.
 /// </summary>
-public sealed class OllamaTextModel : ITextModel
+public sealed partial class OllamaTextModel : ITextModel
 {
     public const int ContextTokens = 8192;
     public static readonly string KeepAlive = "2m";
@@ -124,24 +132,33 @@ public sealed class OllamaTextModel : ITextModel
 
     public string EmbeddingModel => _settings().EmbeddingModel;
 
+    public string ImageEmbeddingModel => _settings().ImageEmbeddingModel;
+
     /// <summary>
-    /// Vectors for search by meaning (<c>/api/embed</c>), on this PC. Texts are cut to <see cref="MaxEmbedChars"/>; the model
-    /// stays loaded only <see cref="KeepAlive"/> after use. Vectors are returned normalised (length 1).
+    /// Vectors for search by meaning (<c>/api/embed</c>), on this PC. Texts are cut to <see cref="MaxEmbedChars"/>; a
+    /// picture goes as base64 JPEG next to its words (multimodal model only). The model stays loaded only
+    /// <see cref="KeepAlive"/> after use, and never together with the documents model (see <see cref="OnlyAsync"/>).
+    /// Vectors are returned normalised (length 1).
     /// </summary>
-    public async Task<float[][]> EmbedAsync(IReadOnlyList<string> texts, CancellationToken ct)
+    /// <param name="background">Indexing: gives way (throws <see cref="ModelBusyException"/>) while documents are being read.</param>
+    public async Task<float[][]> EmbedAsync(string model, IReadOnlyList<FileSearch.EmbedInput> items, bool background, CancellationToken ct)
     {
-        var body = new JsonObject
+        var input = new JsonArray(items.Select(i =>
         {
-            ["model"] = _settings().EmbeddingModel, ["keep_alive"] = KeepAlive, ["truncate"] = true,
-            ["input"] = new JsonArray(texts.Select(t => (JsonNode)JsonValue.Create(t.Length > MaxEmbedChars ? t[..MaxEmbedChars] : t)!).ToArray()),
-        };
+            var text = i.Text.Length > MaxEmbedChars ? i.Text[..MaxEmbedChars] : i.Text;
+            return i.Image is { } img
+                ? (JsonNode)new JsonObject { ["text"] = text, ["image"] = Convert.ToBase64String(img) }
+                : JsonValue.Create(text)!;
+        }).ToArray());
+        var body = new JsonObject { ["model"] = model, ["keep_alive"] = KeepAlive, ["truncate"] = true, ["input"] = input };
+        using var turn = await OnlyAsync(model, chat: false, background, ct);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(2));
         using var resp = await _http.PostAsync(Url("/api/embed"), new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), timeout.Token);
         var text = await resp.Content.ReadAsStringAsync(timeout.Token);
         if (!resp.IsSuccessStatusCode) throw new InvalidOperationException($"Ollama: {(int)resp.StatusCode} {Short(text)}");
         var list = JsonNode.Parse(text)?["embeddings"] as JsonArray ?? throw new InvalidOperationException("Ollama: no embeddings");
-        if (list.Count != texts.Count) throw new InvalidOperationException("Ollama: wrong number of embeddings");
+        if (list.Count != items.Count) throw new InvalidOperationException("Ollama: wrong number of embeddings");
         return list.Select(v => Normalize((v as JsonArray ?? new JsonArray()).Select(x => x!.GetValue<float>()).ToArray())).ToArray();
     }
 
@@ -203,6 +220,7 @@ public sealed class OllamaTextModel : ITextModel
             ["options"] = new JsonObject { ["num_ctx"] = ContextTokens, ["temperature"] = 0.2 },
         };
         if (json) body["format"] = "json";
+        using var turn = await OnlyAsync(_settings().LocalModel, chat: true, background: false, ct);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(4));
         using var resp = await _http.PostAsync(Url("/api/chat"), new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), timeout.Token);

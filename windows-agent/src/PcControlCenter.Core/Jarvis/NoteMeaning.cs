@@ -77,7 +77,10 @@ public sealed class NoteMeaning : IClearableData, IDisposable
         try
         {
             if (!await _embedder.ReadyAsync(ct)) return words;
-            var remaining = await EmbedPendingAsync(EmbedPerSearch, ct);
+            int remaining;
+            // Notes not embedded yet wait while a document is being read; the search itself still goes by meaning.
+            try { remaining = await EmbedPendingAsync(EmbedPerSearch, ct); }
+            catch (Documents.ModelBusyException) { remaining = 0; }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(20));
             var q = (await _embedder.EmbedAsync(new[] { query.Trim() }, query: true, timeout.Token))[0];

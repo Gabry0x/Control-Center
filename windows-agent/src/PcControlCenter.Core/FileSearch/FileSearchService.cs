@@ -15,7 +15,17 @@ public sealed record FolderStatus(FolderIndexState State, int Files, int Process
 public sealed record FileChange(bool Ok, string Message, long? NewId = null);
 
 /// <summary>Search by meaning: on (option), model present in Ollama, files with a vector out of those that can have one.</summary>
-public sealed record MeaningStatus(bool Enabled, bool ModelReady, string Model, int WithVector, int Files);
+public sealed record MeaningStatus(bool Enabled, bool ModelReady, string Model, int WithVector, int Files)
+{
+    /// <summary>The user turned on search in pictures.</summary>
+    public bool PicturesWanted { get; init; }
+    /// <summary>The multimodal model is in use: pictures are being looked at.</summary>
+    public bool PicturesOn { get; init; }
+    public int Pictures { get; init; }
+    public int PicturesSeen { get; init; }
+    /// <summary>Indexing waits because a document is being read (the two models never share the memory).</summary>
+    public bool WaitingForDocuments { get; init; }
+}
 
 /// <summary>
 /// The file search module: keeps the index of the authorised folders up to date (in the background, incrementally, and
@@ -50,6 +60,8 @@ public sealed class FileSearchService : IClearableData, IDisposable
     public ITextEmbedder? Embedder { get; set; }
     /// <summary>Files embedded per call to the model, and pause between calls (the PC stays usable).</summary>
     public int EmbedBatch { get; set; } = 16;
+    /// <summary>Pictures sent to the model per call (each is a JPEG of up to 1024 px).</summary>
+    public int PictureBatch { get; set; } = 4;
     public TimeSpan EmbedPause { get; set; } = TimeSpan.FromMilliseconds(400);
     private readonly SemaphoreSlim _embedSignal = new(0);
 
@@ -245,7 +257,23 @@ public sealed class FileSearchService : IClearableData, IDisposable
         if (e is not null)
             try { ready = await e.ReadyAsync(ct); }
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested) { }
-        return new MeaningStatus(Folders.Options.SearchByMeaning, ready, e?.Model ?? "", e is null ? 0 : Index.VectorCount(e.Model), Math.Min(Index.Count(), FileIndex.MaxVectors));
+        var picturesOn = e is { Images: true } && ready;
+        return new MeaningStatus(Folders.Options.SearchByMeaning, ready, e?.Model ?? "", e is null ? 0 : Index.VectorCount(e.Model), Math.Min(Index.Count(), FileIndex.MaxVectors))
+        {
+            PicturesWanted = Folders.Options.ImagesByMeaning, PicturesOn = picturesOn,
+            Pictures = Index.PictureCount(), PicturesSeen = picturesOn ? Index.PictureVectorCount(e!.Model) : 0,
+            WaitingForDocuments = e is { Busy: true },
+        };
+    }
+
+    /// <summary>
+    /// Files that look like (or mean the same as) the file <paramref name="id"/>: its stored vector against the others.
+    /// No model is loaded for this. Empty when the file has no vector yet.
+    /// </summary>
+    public IReadOnlyList<FileHit> Similar(long id, string? kind, int max)
+    {
+        if (Embedder is not { } e || !Folders.Options.SearchByMeaning || Index.VectorOf(id, e.Model) is not { } v) return Array.Empty<FileHit>();
+        return Index.SemanticSearch(v, e.Model, kind, null, max, minScore: 0.5f, except: id);
     }
 
     /// <summary>Wakes the background embedding (after a scan, a download of the model, an option turned on).</summary>
@@ -262,15 +290,31 @@ public sealed class FileSearchService : IClearableData, IDisposable
     {
         if (Embedder is not { } e || !Folders.Options.SearchByMeaning || !await e.ReadyAsync(ct)) return 0;
         var done = 0;
+        var model = e.Model;
+        Index.DropOtherModels(model);
         for (var b = 0; b < maxBatches; b++)
         {
             ct.ThrowIfCancellationRequested();
-            var model = e.Model;
-            var work = Index.NeedingVectors(model, EmbedBatch);
+            // A document is being read: Gemma 3 4B has the memory. Stop here, the loop tries again later.
+            if (e.Busy) throw new Documents.ModelBusyException();
+            if (e.Model != model) break;
+            var pictures = e.Images && Folders.Options.ImagesByMeaning;
+            var work = Index.NeedingVectors(model, EmbedBatch, pictures);
             if (work.Count == 0) break;
-            var vectors = await e.EmbedAsync(work.Select(w => OllamaEmbedder.Document(w.Name, (w.Place + ". " + w.Text).Trim())).ToList(), query: false, ct);
-            for (var i = 0; i < work.Count; i++) Index.SetVector(work[i].Id, work[i].Stamp, model, vectors[i]);
-            done += work.Count;
+            // Words first in big batches, pictures a few at a time (each one is a small JPEG in the request).
+            var batch = work[0].Picture ? work.Where(w => w.Picture).Take(Math.Max(1, PictureBatch)).ToList() : work.Where(w => !w.Picture).ToList();
+            var items = new List<EmbedInput>(batch.Count);
+            foreach (var w in batch)
+            {
+                if (!w.Picture) { items.Add(new EmbedInput(OllamaEmbedder.Document(w.Name, (w.Place + ". " + w.Text).Trim()))); continue; }
+                var path = Resolve(w.Id)?.FullPath;
+                var jpeg = path is null ? null : await Task.Run(() => ImagePrep.ForModel(path), ct);
+                items.Add(new EmbedInput(OllamaEmbedder.Document(w.Name, w.Place.Trim()), jpeg));
+            }
+            var vectors = await e.EmbedMediaAsync(items, ct);
+            // A picture that cannot be read keeps the vector of its name and is not tried again until it changes.
+            for (var i = 0; i < batch.Count; i++) Index.SetVector(batch[i].Id, batch[i].Stamp, model, vectors[i], media: batch[i].Picture);
+            done += batch.Count;
             if (EmbedPause > TimeSpan.Zero) await Task.Delay(EmbedPause, ct);
         }
         if (done > 0) _log.LogInformation("File index: {Count} files can now be found by meaning", done);
@@ -284,6 +328,11 @@ public sealed class FileSearchService : IClearableData, IDisposable
             var wait = TimeSpan.FromMinutes(10);
             try { await EmbedPendingAsync(ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Documents.ModelBusyException)
+            {
+                // Try again once the documents model has been unloaded.
+                wait = Documents.OllamaTextModel.KeepAliveSpan + TimeSpan.FromSeconds(15);
+            }
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException or Microsoft.Data.Sqlite.SqliteException)
             {
                 _log.LogWarning("File index: search by meaning paused ({Error})", ex.GetType().Name);
@@ -334,7 +383,11 @@ public sealed class FileSearchService : IClearableData, IDisposable
         if (before.ReadContents != options.ReadContents)
             lock (_scanLock) foreach (var f in Folders.Folders) Index.RemoveFolder(f.Id);
         if (!options.SearchByMeaning) Index.ClearVectors();
-        else if (!before.SearchByMeaning) WakeEmbedder();
+        else if (!before.SearchByMeaning || before.ImagesByMeaning != options.ImagesByMeaning)
+        {
+            (Embedder as OllamaEmbedder)?.Refresh();
+            WakeEmbedder();
+        }
         return options;
     }
 

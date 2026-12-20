@@ -17,8 +17,12 @@ public sealed record FileHit(IndexedFile File, bool InName, bool InText, string?
     public bool BySense { get; init; }
 }
 
-/// <summary>What the embedding model reads for one file: its name, place and the start of its text.</summary>
-public sealed record VectorWork(long Id, long Stamp, string Name, string Place, string Text);
+/// <summary>What the embedding model reads for one file: its name, place and the start of its text (or, for a picture, the picture).</summary>
+public sealed record VectorWork(long Id, long Stamp, string Name, string Place, string Text)
+{
+    /// <summary>A picture the multimodal model should look at (not just its name).</summary>
+    public bool Picture { get; init; }
+}
 
 /// <summary>Kinds of file the search can be narrowed to.</summary>
 public static class FileKinds
@@ -58,6 +62,8 @@ public sealed class FileIndex : IDisposable
         new(2, """
                CREATE TABLE vectors(id INTEGER PRIMARY KEY, stamp INTEGER NOT NULL, model TEXT NOT NULL, vec BLOB NOT NULL);
                """),
+        // 1 = the vector of a picture was made by looking at it (multimodal model), not only from its name.
+        new(3, "ALTER TABLE vectors ADD COLUMN media INTEGER NOT NULL DEFAULT 0;"),
     };
 
     /// <summary>At most this many files get a vector (the rest stay findable by words).</summary>
@@ -229,40 +235,75 @@ public sealed class FileIndex : IDisposable
     }
 
     // ---- Search by meaning ------------------------------------------------------------------------------------
-    /// <summary>Files without an up-to-date vector of <paramref name="model"/>, files with text first, newest first.</summary>
-    public IReadOnlyList<VectorWork> NeedingVectors(string model, int max) => Db.Use(c =>
+    /// <summary>
+    /// Files without an up-to-date vector of <paramref name="model"/>, files with text first, newest first. With
+    /// <paramref name="pictures"/>, a picture whose vector came only from its name counts as missing too and is marked
+    /// <see cref="VectorWork.Picture"/>.
+    /// </summary>
+    public IReadOnlyList<VectorWork> NeedingVectors(string model, int max, bool pictures = false)
     {
-        using var cmd = LocalDatabase.Command(c, """
-            SELECT f.id, f.modified, files_fts.name, files_fts.place, substr(files_fts.body, 1, 1500)
-            FROM files f JOIN files_fts ON files_fts.rowid = f.id LEFT JOIN vectors v ON v.id = f.id
-            WHERE (v.id IS NULL OR v.stamp <> f.modified OR v.model <> $m)
-              AND f.id IN (SELECT id FROM files ORDER BY has_text DESC, modified DESC LIMIT $cap)
-            ORDER BY f.has_text DESC, f.modified DESC LIMIT $max
-            """, ("$m", model), ("$cap", MaxVectors), ("$max", Math.Max(1, max)));
-        using var r = cmd.ExecuteReader();
-        var list = new List<VectorWork>();
-        while (r.Read()) list.Add(new VectorWork(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), r.IsDBNull(4) ? "" : r.GetString(4)));
-        return list;
-    });
+        var exts = ImagePrep.Readable;
+        var inList = string.Join(",", exts.Select((_, i) => "$x" + i));
+        var args = new List<(string, object?)> { ("$m", model), ("$cap", MaxVectors), ("$max", Math.Max(1, max)), ("$pic", pictures ? 1 : 0) };
+        args.AddRange(exts.Select((e, i) => ("$x" + i, (object?)e)));
+        return Db.Use(c =>
+        {
+            using var cmd = LocalDatabase.Command(c, $"""
+                SELECT f.id, f.modified, files_fts.name, files_fts.place, substr(files_fts.body, 1, 1500), ($pic = 1 AND f.ext IN ({inList})) AS pic
+                FROM files f JOIN files_fts ON files_fts.rowid = f.id LEFT JOIN vectors v ON v.id = f.id
+                WHERE (v.id IS NULL OR v.stamp <> f.modified OR v.model <> $m OR ($pic = 1 AND f.ext IN ({inList}) AND v.media = 0))
+                  AND f.id IN (SELECT id FROM files ORDER BY has_text DESC, modified DESC LIMIT $cap)
+                ORDER BY f.has_text DESC, f.modified DESC LIMIT $max
+                """, args.ToArray());
+            using var r = cmd.ExecuteReader();
+            var list = new List<VectorWork>();
+            while (r.Read())
+                list.Add(new VectorWork(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), r.IsDBNull(4) ? "" : r.GetString(4)) { Picture = r.GetInt64(5) == 1 });
+            return list;
+        });
+    }
 
-    public void SetVector(long id, long stamp, string model, float[] vector) =>
-        Db.Execute("INSERT INTO vectors(id, stamp, model, vec) SELECT $id, $s, $m, $v WHERE EXISTS(SELECT 1 FROM files WHERE id = $id) " +
-                   "ON CONFLICT(id) DO UPDATE SET stamp = $s, model = $m, vec = $v",
-            ("$id", id), ("$s", stamp), ("$m", model), ("$v", Vectors.ToBytes(vector)));
+    /// <param name="media">The vector was made by looking at the picture.</param>
+    public void SetVector(long id, long stamp, string model, float[] vector, bool media = false) =>
+        Db.Execute("INSERT INTO vectors(id, stamp, model, vec, media) SELECT $id, $s, $m, $v, $media WHERE EXISTS(SELECT 1 FROM files WHERE id = $id) " +
+                   "ON CONFLICT(id) DO UPDATE SET stamp = $s, model = $m, vec = $v, media = $media",
+            ("$id", id), ("$s", stamp), ("$m", model), ("$v", Vectors.ToBytes(vector)), ("$media", media ? 1 : 0));
+
+    /// <summary>Pictures that can be found by what they show (vector made by looking at them).</summary>
+    public int PictureVectorCount(string model) => (int)Db.Scalar<long>("SELECT COUNT(*) FROM vectors WHERE model = $m AND media = 1", ("$m", model));
+
+    /// <summary>Indexed pictures the multimodal model can read (within the vector cap).</summary>
+    public int PictureCount()
+    {
+        var exts = ImagePrep.Readable;
+        return (int)Db.Scalar<long>("SELECT COUNT(*) FROM files WHERE ext IN (" + string.Join(",", exts.Select((_, i) => "$x" + i)) + ")",
+            exts.Select((e, i) => ("$x" + i, (object?)e)).ToArray());
+    }
+
+    /// <summary>The stored vector of a file (to find similar ones); null when it has none for this model.</summary>
+    public float[]? VectorOf(long id, string model) => Db.Use(c =>
+    {
+        using var cmd = LocalDatabase.Command(c, "SELECT vec FROM vectors WHERE id = $id AND model = $m", ("$id", id), ("$m", model));
+        return cmd.ExecuteScalar() is byte[] b ? Vectors.FromBytes(b) : null;
+    });
 
     public int VectorCount(string model) => (int)Db.Scalar<long>("SELECT COUNT(*) FROM vectors WHERE model = $m", ("$m", model));
 
     public void ClearVectors() => Db.Execute("DELETE FROM vectors");
+
+    /// <summary>Vectors of a model no longer used (they cannot be compared with the new ones).</summary>
+    public void DropOtherModels(string model) => Db.Execute("DELETE FROM vectors WHERE model <> $m", ("$m", model));
 
     /// <summary>
     /// The files closest in meaning to <paramref name="query"/> (a normalised vector), with the same filters as
     /// <see cref="Search"/>. Only similarities of at least <paramref name="minScore"/> count.
     /// </summary>
     public IReadOnlyList<FileHit> SemanticSearch(float[] query, string model, string? kind = null, DateTimeOffset? since = null, int max = 10,
-        IReadOnlyCollection<string>? folderIds = null, float minScore = 0.4f)
+        IReadOnlyCollection<string>? folderIds = null, float minScore = 0.4f, long? except = null)
     {
         var filters = new List<string> { "v.model = $m" };
         var args = new List<(string, object?)> { ("$m", model) };
+        if (except is { } x) { filters.Add("v.id <> $except"); args.Add(("$except", x)); }
         if (kind is not null && FileKinds.Extensions.TryGetValue(kind, out var exts))
         {
             filters.Add("f.ext IN (" + string.Join(",", exts.Select((_, i) => "$e" + i)) + ")");
