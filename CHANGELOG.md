@@ -3,6 +3,8 @@
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 
 ## [Unreleased]
+
+## [4.0.0] - 2026-12-20
 ### Added
 - **Aurora OS, fase 2 (fondamenta).** Prima parte del piano a sei moduli (Command Center, Ambienti, ricerca file,
   Knowledge Base, documenti, progetti), senza ancora schermate nuove:
