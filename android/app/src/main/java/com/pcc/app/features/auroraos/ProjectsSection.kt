@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -63,7 +64,7 @@ import java.time.LocalDate
  * them directly; when asked by voice («aggiungi alla tesi…»), Aurora shows what changes and waits for the yes.
  */
 @Composable
-fun ProjectsSection(online: Boolean) {
+fun ProjectsSection(online: Boolean, onNote: (id: String?, title: String) -> Unit = { _, _ -> }) {
     val pc = LocalContainer.current.projects
     val state by pc.state.collectAsStateWithLifecycle()
 
@@ -84,7 +85,7 @@ fun ProjectsSection(online: Boolean) {
         }
     }
     val open = state.open
-    if (open != null) ProjectView(open) else ProjectList()
+    if (open != null) ProjectView(open, onNote) else ProjectList()
     state.project?.let { ProjectDialog() }
     state.task?.let { if (open != null) TaskDialog() }
 }
@@ -140,8 +141,11 @@ private fun ProjectList() {
 }
 
 @Composable
-private fun ProjectView(p: ProjectInfo) {
+private fun ProjectView(p: ProjectInfo, onNote: (id: String?, title: String) -> Unit) {
     val pc = LocalContainer.current.projects
+    val memory = LocalContainer.current.memory
+    var related by remember(p.id) { mutableStateOf<List<com.pcc.core.commands.MemoryNote>?>(null) }
+    LaunchedEffect(p.id, p.notes) { related = memory.related(p.name, p.notes) }
     val scope = rememberCoroutineScope()
     val today = remember { LocalDate.now() }
     var deleting by remember { mutableStateOf(false) }
@@ -156,8 +160,7 @@ private fun ProjectView(p: ProjectInfo) {
             Text(p.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 8.dp))
             TextButton(onClick = { pc.editProject(p) }) { Text("Modifica") }
         }
-        Text(listOfNotNull(p.deadline?.let { "Consegna " + com.pcc.core.commands.DocumentsController.italianDate(it) }, ProjectsController.progress(p),
-            p.notes.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "note: ") { "[[$it]]" }).joinToString(" · "),
+        Text(listOfNotNull(p.deadline?.let { "Consegna " + com.pcc.core.commands.DocumentsController.italianDate(it) }, ProjectsController.progress(p)).joinToString(" · "),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         p.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
@@ -168,6 +171,24 @@ private fun ProjectView(p: ProjectInfo) {
     TaskGroup("In ritardo", Tokens.danger, g.late, today)
     TaskGroup("Da fare", MaterialTheme.colorScheme.onSurfaceVariant, g.todo, today)
     TaskGroup("Fatte di recente", Tokens.ok, g.recentlyDone, today)
+    // Memoria: the notes the project links ([[…]]) and those that talk about it (by words, and by meaning with EmbeddingGemma on the PC).
+    val shown = related.orEmpty()
+    val missing = p.notes.filter { t -> shown.none { it.title.equals(t, ignoreCase = true) } }
+    if (shown.isNotEmpty() || missing.isNotEmpty()) {
+        HudLabel("Note in Memoria")
+        shown.forEach { n ->
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onNote(n.id, n.title) }.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Description, null, tint = Tokens.violet, modifier = Modifier.size(18.dp))
+                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                    Text(n.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (n.excerpt.isNotBlank()) Text(n.excerpt, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        missing.forEach { t ->
+            TextButton(onClick = { onNote(null, t) }) { Text("Scrivi la nota «$t»") }
+        }
+    }
     if (p.tasks.isEmpty()) Text("Nessuna attività. Puoi anche farle trovare in un documento: Documenti → Attività.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Text("A voce: «aggiungi a ${p.name} …», «segna come fatta …», «cosa devo fare questa settimana?». Aurora ti chiede sempre prima di cambiare.",

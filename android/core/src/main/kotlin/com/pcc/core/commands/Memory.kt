@@ -147,6 +147,22 @@ class MemoryController(private val api: () -> MemoryApi?) {
             .onFailure { e -> fail(explain(e)) }
     }
 
+    /**
+     * Notes about a subject (a project's name), by words and, when the PC has the embedding model, by meaning. It does
+     * not change what the Memoria section shows. Notes whose title is in [linked] come first.
+     */
+    suspend fun related(subject: String, linked: List<String> = emptyList(), max: Int = 5): List<MemoryNote> {
+        val a = api() ?: return emptyList()
+        val found = runCatching { a.list(subject.trim(), null, review = false).notes }.getOrDefault(emptyList())
+        return found.sortedByDescending { n -> linked.any { it.equals(n.title, ignoreCase = true) } }.take(max)
+    }
+
+    /** Opens a note named elsewhere (a project's [[link]]): the note when the PC finds it, otherwise a new one with that title. */
+    suspend fun openTitle(title: String) {
+        val hit = related(title, max = 20).firstOrNull { it.title.equals(title, ignoreCase = true) }
+        if (hit != null) open(hit.id) else _state.update { it.copy(open = null, draft = NoteDraft(title = title.take(100))) }
+    }
+
     /** Opens the note a [[link]] names, or starts it when it does not exist yet. */
     suspend fun follow(title: String) {
         val known = _state.value.open?.let { o -> (o.links + o.backlinks).firstOrNull { it.title.equals(title, ignoreCase = true) } }

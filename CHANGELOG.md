@@ -102,6 +102,11 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   modello si cerca per parole come prima. Il modello si scarica da Aurora OS → File → Cartelle autorizzate, lavora solo
   sul PC, si carica quando serve e si scarica dopo 2 minuti. I vettori stanno nella cartella dati dell'agent (mai su
   Drive), si cancellano con l'indice o spegnendo l'interruttore «Cerca anche per significato».
+- **Aurora OS, fase 9 (moduli collegati).** Il buongiorno e «che abbiamo oggi?» di Aurora dicono anche le attività dei
+  progetti in ritardo o in scadenza oggi e domani (anche senza AI). Nel dettaglio di un progetto ci sono le sue note in
+  Memoria (quelle collegate con [[…]] e quelle che ne parlano), che si aprono con un tocco; una nota collegata che non
+  esiste ancora si può scrivere subito. Il Command Center capisce da solo «cerca il file della bolletta», «trova i pdf
+  del contratto» e «cosa devo fare questa settimana?».
 ### Changed
 - Il registro delle azioni non salva più il testo delle richieste di conferma (che può contenere messaggi, titoli o
   nomi di file): scrive solo «conferma chiesta». I titoli delle attività e i nomi dei progetti scritti da Aurora non

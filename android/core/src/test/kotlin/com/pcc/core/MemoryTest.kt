@@ -46,6 +46,22 @@ class MemoryTest {
     }
 
     @Test
+    fun a_project_finds_its_notes_without_touching_the_memoria_list() = runTest {
+        val api = FakeMemory()
+        val c = MemoryController { api }
+        val related = c.related("Tesi di prova", linked = listOf("risposte brevi"))
+        assertEquals(Triple("Tesi di prova", null, false), api.queries.last())
+        assertEquals("Risposte brevi", related.first().title, "linked notes come first")
+        assertTrue(c.state.value.notes.isEmpty())
+
+        c.openTitle("Palestra")
+        assertEquals("routine/palestra.md", c.state.value.open?.id)
+        c.openTitle("Bibliografia")
+        assertNull(c.state.value.open)
+        assertEquals("Bibliografia", c.state.value.draft?.title, "a linked note that does not exist yet is started")
+    }
+
+    @Test
     fun list_by_area_and_words() = runTest {
         val api = FakeMemory()
         val c = MemoryController { api }

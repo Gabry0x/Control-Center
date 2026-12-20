@@ -63,6 +63,14 @@ public class CommandCenterTests
         Assert.Equal("get_running_processes", ram.Tool);
         Assert.Equal("memory", ram.Args["sortBy"]!.ToString());
         Assert.Equal("cpu", CommandRouter.Route("quali processi usano più CPU")!.Single().Args["sortBy"]!.ToString());
+        var file = CommandRouter.Route("Cercami il file della bolletta della luce")!.Single();
+        Assert.Equal("search_files", file.Tool);
+        Assert.Equal("della bolletta della luce", file.Args["query"]!.ToString());
+        Assert.Equal("pdf", CommandRouter.Route("trova i pdf del contratto")!.Single().Args["kind"]!.ToString());
+        var week = CommandRouter.Route("Cosa devo fare questa settimana?")!.Single();
+        Assert.Equal(("project_agenda", 7), (week.Tool, (int)week.Args["days"]!));
+        Assert.Equal(0, (int)CommandRouter.Route("che devo fare oggi")!.Single().Args["days"]!);
+        Assert.Equal("project_agenda", CommandRouter.Route("scadenze dei progetti")!.Single().Tool);
         Assert.Equal("open_windows_settings", CommandRouter.Route("Apri le impostazioni Bluetooth")!.Single().Tool);
         Assert.Equal("run_macro", CommandRouter.Route("esegui la macro Serata film")!.Single().Tool);
         Assert.Equal("Serata film", CommandRouter.Route("esegui la macro Serata film")!.Single().Args["macro"]!.ToString(), ignoreCase: true);

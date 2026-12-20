@@ -295,19 +295,19 @@ public sealed class JarvisAssistant
             {
                 var routeSw = Stopwatch.StartNew();
                 var mode = Briefing.ParseMode(plan.Slots.GetValueOrDefault("mode"));
-                var (weather, day, problem) = await GatherBriefingAsync(cts.Token);
+                var (weather, day, problem, tasks) = await GatherBriefingAsync(cts.Token);
                 Diagnostics.Stage("briefing_data", routeSw.Elapsed.TotalMilliseconds, weather is not null || day is not null);
                 var now = _time.GetLocalNow();
                 try
                 {
-                    success = await RunAiAsync(text, Briefing.Note(mode, now, weather, day, problem), Write, cts.Token);
+                    success = await RunAiAsync(text, Briefing.Note(mode, now, weather, day, problem, tasks), Write, cts.Token);
                 }
                 catch (LlmException e) when (answer.Length == 0)
                 {
                     // No AI right now: the same briefing in plain sentences, from the data already gathered.
                     LastError = DescribeFailure(e);
                     local = true;
-                    var said = Briefing.Fallback(mode, now, weather, day);
+                    var said = Briefing.Fallback(mode, now, weather, day, tasks);
                     Write(said);
                     Remember(new JsonObject { ["role"] = "assistant", ["content"] = said });
                 }
@@ -477,8 +477,20 @@ public sealed class JarvisAssistant
     /// Everything the briefing says, gathered at once: the weather of the phone's place and the day of the Google account
     /// (google_day_overview, read-only), each with its own time limit so a slow service does not hold the briefing.
     /// </summary>
-    private async Task<(WeatherReport? Weather, Briefing.Day? Day, string? GoogleProblem)> GatherBriefingAsync(CancellationToken ct)
+    private async Task<(WeatherReport? Weather, Briefing.Day? Day, string? GoogleProblem, IReadOnlyList<string> Tasks)> GatherBriefingAsync(CancellationToken ct)
     {
+        // Projects (Aurora OS): late tasks and those due today or tomorrow, through the action (so a module turned off stays off).
+        async Task<IReadOnlyList<string>> TasksAsync()
+        {
+            const string tool = "project_agenda";
+            if (!ToolCatalog.Build(_engine.GetDescriptors()).Any(t => t.Name == tool)) return Array.Empty<string>();
+            try
+            {
+                var o = await ExecuteNamedAsync(tool, new JsonObject { ["days"] = 1 }, "briefing", ct);
+                return o.Ok ? Briefing.ReadTasks(o.Data) : Array.Empty<string>();
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return Array.Empty<string>(); }
+        }
         async Task<WeatherReport?> WeatherAsync()
         {
             if (Weather is null || Place is not { IsUsable: true } place) return null;
@@ -502,9 +514,10 @@ public sealed class JarvisAssistant
         }
         var weather = WeatherAsync();
         var day = DayAsync();
-        await Task.WhenAll(weather, day);
+        var tasks = TasksAsync();
+        await Task.WhenAll(weather, day, tasks);
         var (d, problem) = day.Result;
-        return (weather.Result, d, problem);
+        return (weather.Result, d, problem, tasks.Result);
     }
 
     private bool PlanToolsAvailable(IntentPlan plan)

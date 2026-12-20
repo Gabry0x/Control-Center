@@ -83,6 +83,22 @@ public static class CommandRouter
         if (Regex.IsMatch(n, @"^(?:mostra(?:mi)?|dimmi|come sta|com e|stato|controlla|fammi vedere)\b.*\b(?:hardware|temperatur\w*|stato del pc|cpu|gpu|ram)\b") || n is "stato del pc" or "hardware")
             return One("get_hardware_status");
 
+        // Aurora OS modules: "cerca il file della bolletta", "trovami i pdf del contratto", "cosa devo fare questa settimana?".
+        m = Regex.Match(n, @"^(?:cerca|cercami|trova|trovami)(?: il| i| un| dei| quel)? (?<k>file|documento|documenti|pdf)\s+(?<q>.+)$", O);
+        if (m.Success)
+        {
+            var args = new List<(string, JsonNode?)> { ("query", m.Groups["q"].Value) };
+            if (m.Groups["k"].Value == "pdf") args.Add(("kind", "pdf"));
+            else if (m.Groups["k"].Value.StartsWith("document", StringComparison.Ordinal)) args.Add(("kind", "documenti"));
+            return One("search_files", args.ToArray());
+        }
+        m = Regex.Match(n, @"^(?:cosa|che cosa|che) (?:devo fare|ho da fare|scade|c e da fare)(?: nei progetti| per i progetti)?(?<w> oggi| domani| questa settimana| nei prossimi giorni)?$|^(?:mostrami |dimmi )?(?:le )?scadenze(?: dei progetti)?(?<w> di oggi| di domani| della settimana)?$", O);
+        if (m.Success)
+        {
+            var days = m.Groups["w"].Value.Trim() switch { "oggi" or "di oggi" => 0, "domani" or "di domani" => 1, _ => 7 };
+            return One("project_agenda", ("days", days));
+        }
+
         // "apri VS Code in C:\Progetti\Aurora": an explicit absolute path (named places come with workspaces).
         var raw = Regex.Match(t, @"^(?:apri|avvia|lancia)\s+(?<a>.+?)\s+(?:in|nella cartella|sulla cartella|su|con)\s+(?<p>[A-Za-z]:\\[^""]*)$", O);
         if (raw.Success) return One("launch_application", ("application", raw.Groups["a"].Value.Trim()), ("path", raw.Groups["p"].Value.Trim()));
