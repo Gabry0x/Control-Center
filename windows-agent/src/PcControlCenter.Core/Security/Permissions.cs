@@ -36,6 +36,7 @@ public static class Permissions
     public const string AiCloudDocuments = "ai.cloud_documents";
     public const string ProjectsRead = "projects.read";
     public const string ProjectsWrite = "projects.write";
+    public const string Reminders = "reminders.manage";
 
     public static readonly IReadOnlyDictionary<string, string> Descriptions = new Dictionary<string, string>
     {
@@ -72,5 +73,6 @@ public static class Permissions
         [AiCloudDocuments] = "Send the text of a document to an online AI service — asked every time, with the service named",
         [ProjectsRead] = "Read your projects and tasks",
         [ProjectsWrite] = "Create and change projects and tasks — changes proposed by Aurora need your approval",
+        [Reminders] = "Set, list and cancel reminders and timers that arrive as notifications on your phone",
     };
 }

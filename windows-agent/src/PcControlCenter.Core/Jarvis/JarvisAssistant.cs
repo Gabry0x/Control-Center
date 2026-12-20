@@ -474,6 +474,16 @@ public sealed class JarvisAssistant
     private static readonly string HandToAi = new('\u0001', 1);
 
     /// <summary>
+    /// The morning briefing as plain sentences, without the AI (no tokens): weather, appointments, emails and project
+    /// tasks, for the notification at the time the user chose.
+    /// </summary>
+    public async Task<string> BriefingTextAsync(CancellationToken ct)
+    {
+        var (weather, day, _, tasks) = await GatherBriefingAsync(ct);
+        return Briefing.Fallback(BriefingMode.Morning, _time.GetLocalNow(), weather, day, tasks);
+    }
+
+    /// <summary>
     /// Everything the briefing says, gathered at once: the weather of the phone's place and the day of the Google account
     /// (google_day_overview, read-only), each with its own time limit so a slow service does not hold the briefing.
     /// </summary>
@@ -1330,6 +1340,9 @@ public sealed class JarvisAssistant
         if (Has("read_smart_life"))
             guide.AppendLine("- Smart Life: read_smart_life per temperature, sensori, termostati, stati di tutto l'account; set_smart_life_value per il resto " +
                              "(codici dal campo settable, es. temp_set 21); run_smart_life_scene per gli scenari.");
+        if (Has("set_reminder"))
+            guide.AppendLine("- Promemoria e timer: \"ricordami alle 18 di…\", \"timer 10 minuti\", \"avvisami tra mezz'ora\" = set_reminder (arriva come notifica " +
+                             "sul telefono); con un orario o una durata non è una nota in memoria. list_reminders / cancel_reminder per vederli o toglierli.");
         if (Has(SaveNoteTool))
             guide.AppendLine("- Memoria: save_note per conservare in breve fatti utili e duraturi (persone, date, progetti, decisioni, ciò che ti chiede di ricordare), " +
                              "senza dirlo ogni volta, con l'area giusta; stato provvisoria con giorni per le cose temporanee, definitiva per fatti e decisioni " +

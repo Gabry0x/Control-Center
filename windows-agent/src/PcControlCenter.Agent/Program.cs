@@ -55,7 +55,13 @@ Func<string>? memoryFolder = null;
 var projectStore = new PcControlCenter.Core.Projects.ProjectStore(() => memoryFolder?.Invoke() ?? Path.Combine(options.DataDirectory, "jarvis", "notes"));
 platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions,
     CloudModel = () => documentsCloud?.Invoke(), Memory = () => auroraNotes, Projects = projectStore };
-var builtins = BuiltinPlugins.Create(platform, options.DataDirectory);
+// Notifications on the phone (Firebase Cloud Messaging of the user's own project, content encrypted per phone) and
+// the reminders and timers Aurora sets, which arrive as notifications.
+var push = new PcControlCenter.Plugins.Notifications.PushService(new ProtectedSecretVault(Path.Combine(options.DataDirectory, "push", "secrets.bin")),
+    Path.Combine(options.DataDirectory, "push", "settings.json"));
+var reminders = new PcControlCenter.Plugins.Notifications.ReminderStore(Path.Combine(options.DataDirectory, "push", "reminders.json"));
+var builtins = BuiltinPlugins.Create(platform, options.DataDirectory)
+    .Append(new PcControlCenter.Plugins.Notifications.RemindersPlugin(reminders, () => push.Configured && push.Devices().Count > 0)).ToList();
 
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton(securityStore);
@@ -190,6 +196,10 @@ builder.Services.AddSingleton(sp =>
     assistant.Tasks.Start();
     return assistant;
 });
+builder.Services.AddSingleton(push);
+builder.Services.AddSingleton(reminders);
+builder.Services.AddHostedService(sp => new NotificationLoop(push, reminders, google, sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisAssistant>(),
+    jarvisConfirmations, options.DataDirectory, sp.GetRequiredService<ILogger<NotificationLoop>>()));
 builder.Services.AddSingleton<HardwareHub>();
 builder.Services.AddSingleton<ProcessMetrics>();
 builder.Services.AddHostedService<AutoCommitService>();

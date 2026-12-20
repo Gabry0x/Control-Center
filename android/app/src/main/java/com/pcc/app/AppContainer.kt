@@ -67,6 +67,11 @@ class AppContainer(context: Context) {
     /** Phone position and country outlines for the holographic map. */
     val geo = com.pcc.app.data.GeoRepository(context.applicationContext, settings)
     val weather = com.pcc.app.data.WeatherRepository(settings)
+    /** Notifications from the PC with the app closed (Firebase of the user's project, encrypted for this phone). */
+    val push = com.pcc.app.features.push.PushManager(context.applicationContext, secrets) { diagnostics.info("push", it) }
+    private val _pushStatus = MutableStateFlow<com.pcc.core.push.PushStatus?>(null)
+    /** The active PC's notification settings (null: not read yet, or an older agent). */
+    val pushStatus: StateFlow<com.pcc.core.push.PushStatus?> = _pushStatus.asStateFlow()
 
     private val _pending = MutableStateFlow<PendingConfirmation?>(null)
     /** The confirmation dialog currently waiting for the user (shown by the root composable). */
@@ -178,6 +183,7 @@ class AppContainer(context: Context) {
                     engine.refreshRemote().onFailure { diagnostics.info("connection", "Cannot load the PC actions: ${it.message}") }
                     client?.let { updater.refresh(it) }
                     learnRemoteAccess()
+                    syncPush()
                     syncProfile()
                     settings.current.activePc?.agentId?.let(macroSync::onConnected)
                     syncMacros()
@@ -186,6 +192,19 @@ class AppContainer(context: Context) {
         }
         watchProfileChanges()
         watchMacroChanges()
+    }
+
+    /** Registers this phone for the active PC's notifications (when Firebase is set up there) and reads its settings. */
+    fun syncPush() = scope.launch {
+        val agent = client ?: return@launch
+        val pcId = settings.current.activePc?.agentId ?: return@launch
+        _pushStatus.value = runCatching { push.sync(agent, pcId) }.onFailure { diagnostics.info("push", "Registrazione notifiche non riuscita: ${it.message}") }.getOrNull()
+    }
+
+    /** Runs [call] on the active PC and keeps [pushStatus] up to date with its answer. */
+    suspend fun updatePush(call: suspend (com.pcc.core.agent.AgentClient) -> com.pcc.core.push.PushStatus): Result<com.pcc.core.push.PushStatus> {
+        val agent = client ?: return Result.failure(IllegalStateException("Nessun PC collegato"))
+        return runCatching { call(agent) }.onSuccess { _pushStatus.value = it }
     }
 
     private fun syncMacros() = scope.launch {
@@ -242,6 +261,7 @@ class AppContainer(context: Context) {
     fun connect() {
         appIcons.clear() // icons belong to the PC we were connected to
         _remoteAccess.value = null
+        _pushStatus.value = null
         val pc = settings.current.activePc ?: run { client = null; clientPc = null; clientToken = null; events.disconnect(); return }
         val token = secrets.get(SecretStore.agentToken(pc.agentId)) ?: run { diagnostics.info("connection", "No token for ${pc.name}"); return }
         clientToken = token

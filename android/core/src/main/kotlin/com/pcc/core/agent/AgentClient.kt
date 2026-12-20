@@ -171,6 +171,21 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun remoteAccess(): RemoteAccessStatus = call("GET", "/remote-access", RemoteAccessStatus.serializer(), timeoutMs = 10_000)
     suspend fun setRemoteAccess(enabled: Boolean): RemoteAccessStatus =
         call("PUT", "/remote-access", RemoteAccessStatus.serializer(), buildJsonObject { put("enabled", enabled) }.toString(), timeoutMs = 10_000)
+    // ---- Notifications on the phone (Firebase project of the user, encrypted per phone) ----
+    suspend fun pushStatus(): com.pcc.core.push.PushStatus = call("GET", "/push/status", com.pcc.core.push.PushStatus.serializer(), timeoutMs = 10_000)
+    suspend fun setPushFirebase(serviceAccount: String, googleServices: String): com.pcc.core.push.PushStatus =
+        call("PUT", "/push/firebase", com.pcc.core.push.PushStatus.serializer(),
+            buildJsonObject { put("serviceAccount", serviceAccount); put("googleServices", googleServices) }.toString())
+    suspend fun clearPushFirebase(): com.pcc.core.push.PushStatus = call("DELETE", "/push/firebase", com.pcc.core.push.PushStatus.serializer())
+    suspend fun registerPush(token: String, key: String): com.pcc.core.push.PushStatus =
+        call("PUT", "/push/device", com.pcc.core.push.PushStatus.serializer(), buildJsonObject { put("token", token); put("key", key) }.toString(), timeoutMs = 10_000)
+    suspend fun unregisterPush(): com.pcc.core.push.PushStatus = call("DELETE", "/push/device", com.pcc.core.push.PushStatus.serializer())
+    suspend fun setPushOptions(o: com.pcc.core.push.PushOptions): com.pcc.core.push.PushStatus =
+        call("PUT", "/push/options", com.pcc.core.push.PushStatus.serializer(), json.encodeToString(com.pcc.core.push.PushOptions.serializer(), o))
+    suspend fun testPush(): com.pcc.core.push.PushStatus = call("POST", "/push/test", com.pcc.core.push.PushStatus.serializer(), "{}", timeoutMs = 30_000)
+    suspend fun reminders(): List<com.pcc.core.push.ReminderItem> = call("GET", "/push/reminders", ListSerializer(com.pcc.core.push.ReminderItem.serializer()))
+    suspend fun cancelReminder(id: String): JsonElement = call("DELETE", "/push/reminders/${java.net.URLEncoder.encode(id, "UTF-8")}", JsonElement.serializer())
+
     suspend fun security(): SecurityOptions = call("GET", "/security", SecurityOptions.serializer())
     suspend fun updateSecurity(o: SecurityOptions): SecurityOptions = call("PUT", "/security", SecurityOptions.serializer(), json.encodeToString(SecurityOptions.serializer(), o))
 

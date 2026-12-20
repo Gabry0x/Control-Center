@@ -10,6 +10,7 @@ class PccApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.push.start() // before a notification that woke the app is handled
         container.scope.launch { container.start() }
     }
 }
