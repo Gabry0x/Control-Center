@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.1.0](#410---2026-12-20) | 2026-12-20 | Notifiche sul telefono: promemoria, briefing, email, appuntamenti |
 | [4.0.1](#401---2026-12-20) | 2026-12-20 | Foto per significato, un modello alla volta |
 | [4.0.0](#400---2026-12-20) | 2026-12-20 | Aurora OS: Comandi, Ambienti, File, Documenti, Memoria, Progetti |
 | [3.0.3](#303---2026-12-19) | 2026-12-19 | Sensori del PC da LibreHardwareMonitor |
@@ -61,7 +62,9 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Unreleased]
+## [4.1.0] - 2026-12-20
+Pull request: [#59](https://github.com/Gabry0x/Control-Center/pull/59), [#60](https://github.com/Gabry0x/Control-Center/pull/60).
+
 ### Aggiunto
 - **Notifiche sul telefono**, anche con l'app chiusa e fuori casa, tramite Firebase Cloud Messaging del tuo progetto
   (gratis): promemoria e timer chiesti ad Aurora («ricordami alle 18 di…», «timer 10 minuti»), briefing del mattino
@@ -70,6 +73,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
   il telefono: Google la trasporta ma non la legge. Impostazioni → App → **Notifiche**: collegamento di Firebase con due
   file, scelta delle notifiche, orario di silenzio (promemoria e domande suonano comunque), prova, promemoria in arrivo.
   Guida: [documentation/NOTIFICHE.md](documentation/NOTIFICHE.md).
+
 ### Documentazione
 - **Changelog completo**: titoli delle sezioni in italiano, tabella delle versioni in breve, pull request di ogni
   versione, link alle release; la prima versione è indicata come 1.0.0 (come la release su GitHub), README e CI del
