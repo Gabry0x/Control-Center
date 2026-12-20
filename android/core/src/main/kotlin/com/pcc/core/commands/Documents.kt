@@ -50,7 +50,7 @@ interface DocumentsApi {
     suspend fun execute(action: ActionDefinition, confirmationToken: String? = null): ActionResult
 }
 
-enum class DocTab(val label: String) { SUMMARY("Riassunto"), DATA("Dati e scadenze"), ASK("Domanda") }
+enum class DocTab(val label: String) { SUMMARY("Riassunto"), DATA("Dati e scadenze"), ASK("Domanda"), TASKS("Attività") }
 
 enum class DocFormat(val wire: String, val label: String, val extension: String) {
     WORD("word", "Word", ".docx"), PDF("pdf", "PDF", ".pdf"), MARKDOWN("markdown", "Markdown", ".md"),
@@ -59,6 +59,8 @@ enum class DocFormat(val wire: String, val label: String, val extension: String)
 data class DocField(val label: String, val value: String)
 data class DocDate(val what: String, val date: String)
 data class DocAnswer(val question: String, val answer: String)
+/** A task the PC found in the document, proposed to the user: added only the ones chosen, after "Aggiungi". */
+data class ProposedTaskUi(val title: String, val due: String?, val chosen: Boolean = true)
 
 /** Which model did the work: the user sees whether the text left the PC. */
 data class DocModelUsed(val name: String, val local: Boolean)
@@ -71,6 +73,12 @@ data class DocumentsUiState(
     val dates: List<DocDate> = emptyList(),
     val extracted: Boolean = false,
     val answers: List<DocAnswer> = emptyList(),
+    /** null = not asked yet. */
+    val proposal: List<ProposedTaskUi>? = null,
+    val projects: List<ProjectInfo> = emptyList(),
+    /** Project the chosen tasks go to; null = a new one named [newProject]. */
+    val targetProject: String? = null,
+    val newProject: String = "",
     val question: String = "",
     val usedBy: DocModelUsed? = null,
     // choosing a document
@@ -101,7 +109,7 @@ data class DocumentsUiState(
  * to the online AI only when the user asks for that request, and then the PC asks confirmation naming document and
  * service. Results come back only to this screen (the PC marks them private, Aurora's model never sees them).
  */
-class DocumentsController(private val api: () -> DocumentsApi?, private val files: () -> FilesApi?) {
+class DocumentsController(private val api: () -> DocumentsApi?, private val files: () -> FilesApi?, private val projects: () -> ProjectsApi? = { null }) {
     private val _state = MutableStateFlow(DocumentsUiState())
     val state: StateFlow<DocumentsUiState> = _state.asStateFlow()
     private var pending: Pair<ActionDefinition, String>? = null
@@ -125,7 +133,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
     fun choose(f: FoundFile?) {
         lastAsked = null
         _state.update {
-            it.copy(document = f, summary = null, fields = emptyList(), dates = emptyList(), extracted = false, answers = emptyList(),
+            it.copy(document = f, summary = null, fields = emptyList(), dates = emptyList(), extracted = false, answers = emptyList(), proposal = null,
                 usedBy = null, cloudOffer = false, error = null, notice = null, pickResults = emptyList(), pickQuery = "",
                 basedOnDocument = it.basedOnDocument && f != null)
         }
@@ -192,6 +200,48 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
     suspend fun remember() {
         val doc = _state.value.document ?: return
         run(ActionDefinition(type = "documents.remember", parameters = buildJsonObject { put("id", doc.id) }))
+    }
+
+    // ---- tasks for a project ----
+
+    /** The PC's local model lists what the document asks to do; nothing is added yet. */
+    suspend fun proposeTasks(cloud: Boolean = false) {
+        analyze("documents.propose_tasks", cloud)
+        if (_state.value.proposal != null) loadProjects()
+    }
+
+    suspend fun loadProjects() {
+        val p = projects() ?: return
+        runCatching { p.overview() }.onSuccess { o ->
+            val active = o.projects.filter { it.status == ProjectStatus.ACTIVE.wire }
+            _state.update { s ->
+                s.copy(projects = active, targetProject = s.targetProject?.takeIf { id -> active.any { it.id == id } } ?: active.firstOrNull()?.id,
+                    newProject = s.newProject.ifBlank { s.document?.name?.substringBeforeLast('.')?.take(80).orEmpty() })
+            }
+        }
+    }
+
+    fun toggleProposed(i: Int) = _state.update { s ->
+        s.copy(proposal = s.proposal?.mapIndexed { j, t -> if (j == i) t.copy(chosen = !t.chosen) else t })
+    }
+    fun setTargetProject(id: String?) = _state.update { it.copy(targetProject = id) }
+    fun setNewProject(name: String) = _state.update { it.copy(newProject = name.take(80)) }
+
+    /** Adds the chosen tasks to the chosen project (or a new one), with the document as their source. */
+    suspend fun addProposed() {
+        val s = _state.value
+        val doc = s.document ?: return
+        val chosen = s.proposal.orEmpty().filter { it.chosen }
+        if (chosen.isEmpty()) return fail("Scegli almeno un'attività")
+        val p = projects() ?: return fail(NO_PC)
+        if (s.targetProject == null && s.newProject.isBlank()) return fail("Scrivi il nome del nuovo progetto")
+        _state.update { it.copy(busy = true, error = null, notice = null) }
+        runCatching {
+            val id = s.targetProject ?: p.create(s.newProject.trim(), null, null).id
+            p.addTasks(id, chosen.map { NewTask(it.title, it.due, source = "documento «${doc.name}»") })
+        }.onSuccess { project ->
+            _state.update { it.copy(busy = false, proposal = null, notice = "Aggiunte ${chosen.size} attività a «${project.name}»") }
+        }.onFailure { e -> fail(MemoryController.explain(e)) }
     }
 
     // ---- creating ----
@@ -269,7 +319,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
             else -> {
                 val local = action.parameters["cloud"]?.jsonPrimitive?.booleanOrNull != true
                 val model = runCatching { a.model() }.getOrNull()
-                val offer = local && action.type != "documents.create" && action.type != "documents.remember" && model != null && !model.ready
+                val offer = local && action.type !in setOf("documents.create", "documents.remember") && model != null && !model.ready
                 _state.update {
                     it.copy(busy = false, model = model ?: it.model, cloudOffer = offer,
                         error = if (offer) null else r.message.ifBlank { "Non riuscito" })
@@ -326,6 +376,13 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
                     answers = s.answers + DocAnswer(action.parameters["question"]?.jsonPrimitive?.contentOrNull.orEmpty(), str("answer")),
                 )
                 "documents.draft" -> base.copy(draftTitle = str("title"), draftText = str("text"))
+                "documents.propose_tasks" -> base.copy(
+                    tab = DocTab.TASKS,
+                    proposal = priv?.get("tasks")?.jsonArray?.mapNotNull { e ->
+                        val o = e.jsonObject
+                        ProposedTaskUi(o["title"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null, o["due"]?.jsonPrimitive?.contentOrNull)
+                    }.orEmpty(),
+                )
                 "documents.create" -> base.copy(notice = r.message, draftTitle = "", draftText = "", request = "")
                 else -> base.copy(notice = r.message)
             }

@@ -50,6 +50,7 @@ class DocumentsTest {
                 "documents.ask" -> """{$by,"private":{"answer":"Entro il 31 luglio 2028."}}"""
                 "documents.draft" -> """{$by,"private":{"title":"Lettera di prova","text":"Gentile signore,\n\ntesto."}}"""
                 "documents.create" -> """{"id":40,"name":"Lettera di prova.docx","place":"Documenti › Casa"}"""
+                "documents.propose_tasks" -> """{$by,"private":{"tasks":[{"title":"Compilare la domanda","due":"2027-01-31"},{"title":"Leggere il regolamento","due":null}]}}"""
                 "calendar.create_event" -> {
                     if (executed.count { it.first.type == "calendar.create_event" } - 1 == calendarFailsAt) return ActionResult.fail("Google non è collegato")
                     "{}"
@@ -207,6 +208,28 @@ class DocumentsTest {
         assertEquals("documents.remember", a.type)
         assertEquals(12, a.parameters["id"]!!.jsonPrimitive.content.toInt())
         assertEquals("Pronto", c.state.value.notice)
+    }
+
+    @Test
+    fun proposed_tasks_go_only_where_and_as_the_user_chose() = runTest {
+        val projects = ProjectsTest.FakeProjects()
+        val c = DocumentsController({ FakeDocs() }, { FakeFiles() }, { projects })
+        c.choose(lease)
+        c.proposeTasks()
+        assertEquals(DocTab.TASKS, c.state.value.tab)
+        assertEquals(2, c.state.value.proposal!!.size)
+        assertTrue(projects.added.isEmpty(), "nothing is added by the proposal")
+        assertEquals("p1", c.state.value.targetProject)
+        c.toggleProposed(1)
+        c.setTargetProject(null)
+        c.setNewProject("Tirocinio")
+        c.addProposed()
+        val (id, tasks) = projects.added.single()
+        assertEquals("Tirocinio", projects.projects.first { it.id == id }.name)
+        assertEquals(listOf("Compilare la domanda"), tasks.map { it.title })
+        assertEquals("documento «Contratto_esempio.docx»", tasks.single().source)
+        assertEquals("Aggiunte 1 attività a «Tirocinio»", c.state.value.notice)
+        assertNull(c.state.value.proposal)
     }
 
     @Test

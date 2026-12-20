@@ -245,6 +245,8 @@ private fun DocumentPicker(state: DocumentsUiState) {
 private fun AnalyzeView(state: DocumentsUiState) {
     val dc = LocalContainer.current.documents
     val scope = rememberCoroutineScope()
+    // Also after a proposal made online (when the local model is missing): the projects to choose from.
+    LaunchedEffect(state.proposal != null) { if (state.proposal != null && state.projects.isEmpty()) dc.loadProjects() }
     DocumentPicker(state)
     if (state.document == null) {
         Text("Puoi anche chiederlo ad Aurora: «riassumimi il contratto d'affitto», «che scadenze ha la polizza?».",
@@ -287,6 +289,41 @@ private fun AnalyzeView(state: DocumentsUiState) {
             }
             if (state.dates.isNotEmpty()) Text("Ogni scadenza diventa un evento di tutto il giorno nel tuo Google Calendar (serve Google collegato ad Aurora).",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        }
+        DocTab.TASKS -> PccCard(Modifier.fillMaxWidth()) {
+            HudLabel(if (state.proposal == null) "Attività dal documento" else "Attività trovate · scegli quali aggiungere")
+            val proposal = state.proposal
+            if (proposal == null) {
+                Text("Il PC cerca nel documento le cose da fare (compilare, inviare, pagare…) con le loro date. Niente viene aggiunto finché non scegli.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button(onClick = { scope.launch { dc.proposeTasks() } }, enabled = !state.busy, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
+                    Text("Trova le attività")
+                }
+            } else if (proposal.isEmpty()) {
+                Text("Non ho trovato cose da fare in questo documento.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                proposal.forEachIndexed { i, t ->
+                    Row(Modifier.fillMaxWidth().clickable { dc.toggleProposed(i) }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(checked = t.chosen, onCheckedChange = { dc.toggleProposed(i) })
+                        Column(Modifier.weight(1f)) {
+                            Text(t.title, style = MaterialTheme.typography.bodyLarge)
+                            Text(t.due?.let { "entro il " + DocumentsController.italianDate(it) } ?: "senza scadenza",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                HudLabel("In quale progetto")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    state.projects.forEach { p -> FilterChip(selected = state.targetProject == p.id, onClick = { dc.setTargetProject(p.id) }, label = { Text(p.name) }) }
+                    FilterChip(selected = state.targetProject == null, onClick = { dc.setTargetProject(null) }, label = { Text("Nuovo progetto") })
+                }
+                if (state.targetProject == null) OutlinedTextField(state.newProject, dc::setNewProject, label = { Text("Nome del nuovo progetto") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(Tokens.radiusM))
+                val n = proposal.count { it.chosen }
+                Button(onClick = { scope.launch { dc.addProposed() } }, enabled = !state.busy && n > 0, modifier = Modifier.padding(top = 8.dp).heightIn(min = 48.dp)) {
+                    Text(if (n == 0) "Scegli almeno un'attività" else "Aggiungi $n attività")
+                }
+            }
         }
         DocTab.ASK -> PccCard(Modifier.fillMaxWidth()) {
             HudLabel("Domanda")

@@ -92,6 +92,10 @@ Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento 
   ma prima di aggiungere, cambiare o completare ti mostra cosa cambia (vecchio → nuovo) e aspetta il tuo sì; cancellare
   un'attività chiede sempre conferma. «crea le attività dal bando»: il modello locale trova le cose da fare nel
   documento e te le propone; niente viene aggiunto finché non dici in quale progetto.
+- **Aurora OS, fase 8 (Progetti nell'app).** Nella scheda Aurora OS c'è Progetti: attivi, in pausa e conclusi, con
+  avanzamento e prossima scadenza; in alto «Oggi e in ritardo»; dentro un progetto le attività divise in In ritardo,
+  Da fare e Fatte di recente, da spuntare, aggiungere, modificare (scadenza, priorità, nota) o cancellare. In Documenti,
+  la scheda Attività: il PC trova le cose da fare nel documento, scegli quali e in quale progetto (anche nuovo).
 ### Changed
 - Il registro delle azioni non salva più il testo delle richieste di conferma (che può contenere messaggi, titoli o
   nomi di file): scrive solo «conferma chiesta». I titoli delle attività e i nomi dei progetti scritti da Aurora non

@@ -363,6 +363,23 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         override suspend fun sync() = call("POST", "/memory/sync", com.pcc.core.commands.MemoryStatus.serializer(), "{}", timeoutMs = 30_000)
     }
 
+    /** Projects and tasks in Aurora's memory folder on the PC (the user's own changes). */
+    val projects: com.pcc.core.commands.ProjectsApi get() = object : com.pcc.core.commands.ProjectsApi {
+        private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        private val project = com.pcc.core.commands.ProjectInfo.serializer()
+        override suspend fun overview() = call("GET", "/projects", com.pcc.core.commands.ProjectsOverview.serializer(), timeoutMs = 15_000)
+        override suspend fun create(name: String, description: String?, deadline: String?) = call("POST", "/projects", project,
+            json.encodeToString(com.pcc.core.commands.ProjectPatch.serializer(), com.pcc.core.commands.ProjectPatch(name = name, description = description, deadline = deadline)), timeoutMs = 15_000)
+        override suspend fun update(id: String, patch: com.pcc.core.commands.ProjectPatch) = call("PUT", "/projects/${enc(id)}", project,
+            json.encodeToString(com.pcc.core.commands.ProjectPatch.serializer(), patch), timeoutMs = 15_000)
+        override suspend fun delete(id: String) { call("DELETE", "/projects/${enc(id)}", JsonElement.serializer(), timeoutMs = 15_000) }
+        override suspend fun addTasks(id: String, tasks: List<com.pcc.core.commands.NewTask>) = call("POST", "/projects/${enc(id)}/tasks", project,
+            json.encodeToString(JsonObject.serializer(), buildJsonObject { put("tasks", json.encodeToJsonElement(ListSerializer(com.pcc.core.commands.NewTask.serializer()), tasks)) }), timeoutMs = 15_000)
+        override suspend fun updateTask(id: String, taskId: String, patch: com.pcc.core.commands.TaskPatch) = call("PUT", "/projects/${enc(id)}/tasks/${enc(taskId)}", project,
+            json.encodeToString(com.pcc.core.commands.TaskPatch.serializer(), patch), timeoutMs = 15_000)
+        override suspend fun deleteTask(id: String, taskId: String) = call("DELETE", "/projects/${enc(id)}/tasks/${enc(taskId)}", project, timeoutMs = 15_000)
+    }
+
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
     val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }
