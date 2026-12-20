@@ -62,6 +62,14 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
 ## [Unreleased]
+### Aggiunto
+- **Notifiche sul telefono**, anche con l'app chiusa e fuori casa, tramite Firebase Cloud Messaging del tuo progetto
+  (gratis): promemoria e timer chiesti ad Aurora («ricordami alle 18 di…», «timer 10 minuti»), briefing del mattino
+  all'ora scelta, ricerca lunga pronta, domande di Aurora quando l'app è chiusa, nuove email importanti di Gmail e
+  appuntamenti del calendario poco prima che inizino. Ogni notifica è cifrata con una chiave che conoscono solo il PC e
+  il telefono: Google la trasporta ma non la legge. Impostazioni → App → **Notifiche**: collegamento di Firebase con due
+  file, scelta delle notifiche, orario di silenzio (promemoria e domande suonano comunque), prova, promemoria in arrivo.
+  Guida: [documentation/NOTIFICHE.md](documentation/NOTIFICHE.md).
 ### Documentazione
 - **Changelog completo**: titoli delle sezioni in italiano, tabella delle versioni in breve, pull request di ogni
   versione, link alle release; la prima versione è indicata come 1.0.0 (come la release su GitHub), README e CI del

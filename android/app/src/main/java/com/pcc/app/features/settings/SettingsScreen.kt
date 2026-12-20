@@ -152,6 +152,7 @@ fun SettingsScreen(
                         SettingsPage.MEMORY -> AuroraMemoryPage(aurora, onBack)
                         SettingsPage.APPEARANCE -> AppearancePage(onBack)
                         SettingsPage.BACKUP -> BackupPage(onBack)
+                        SettingsPage.NOTIFICATIONS -> NotificationsPage(onBack)
                         SettingsPage.NEW_DEVICE -> SettingsPageScaffold(shown, onBack, false, {}) { SettingsSection("") { SettingsBlock { NewDeviceCard(embedded = true) } } }
                         SettingsPage.UPDATES -> SettingsPageScaffold(shown, onBack, false, {}) { SettingsSection("") { SettingsBlock { UpdatesCard(embedded = true) } } }
                     }

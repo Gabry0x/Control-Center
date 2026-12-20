@@ -265,6 +265,7 @@ dispositivi Tuya).
 | SteelSeries GG con Sonar | mixer Sonar e VU meter |
 | Chiave [Google AI Studio](https://aistudio.google.com/apikey) | Aurora con Gemini (gratis) |
 | Client OAuth "App desktop" su [Google Cloud Console](https://console.cloud.google.com/) | Aurora con Gmail e Calendar ([guida](documentation/GOOGLE.md)) |
+| Progetto [Firebase](https://console.firebase.google.com/) (gratis) | notifiche sul telefono ad app chiusa ([guida](documentation/NOTIFICHE.md)) |
 | [Ollama](https://ollama.com/download) con `gemma3:4b` e `embeddinggemma-2:270m` | Aurora OS: documenti letti sul PC e ricerca per significato ([guida passo passo](documentation/AURORA-OS.md)) |
 
 ## Configurazione
@@ -281,6 +282,7 @@ dispositivi Tuya).
 | Impostazioni → Aurora → **Cervello** | ordine dei motori (ChatGPT, Gemini, riserva FreeLLMAPI o OpenAI), chiavi, stile di risposta, dati sensibili; in *avanzate* modelli, ragionamento, tempi e la chat AI dell'app |
 | Impostazioni → Aurora → **Voce e ascolto**, **Cosa può fare**, **Memoria** | voce e risposte ad alta voce, «Aurora, svegliati», permessi sul PC, cartella degli appunti |
 | Impostazioni → Strumenti → **Casa smart** | *Aggiungi dispositivi* (procedura guidata), *Aggiorna*, dispositivi per stanza, apprendimento tasti |
+| Impostazioni → App → **Notifiche** | promemoria, briefing, ricerche, email e appuntamenti sul telefono anche ad app chiusa, con Firebase gratis del tuo progetto ([guida](documentation/NOTIFICHE.md)) |
 | Impostazioni → App → **Aggiornamenti** | controllo e installazione della nuova versione |
 | Moduli → **WhatsApp** → contacts | rubrica, es. `{"Marco": "+39 333 1234567"}` |
 | Tray dell'agent | QR di pairing, accesso da fuori casa, token GitHub per gli aggiornamenti, uscita |
@@ -295,6 +297,8 @@ dispositivi Tuya).
 - **Nessuna shell**: solo azioni tipizzate e validate; i file eseguibili non si possono aprire.
 - **Conferme**: spegnimento, riavvio, sleep, logoff e push sempre; le azioni sensibili richieste da AI o automazioni
   chiedono conferma.
+- **Notifiche cifrate**: passano da Firebase ma sono cifrate (AES-256-GCM) con una chiave di ogni telefono che
+  conosce solo il PC; Google vede solo testo illeggibile.
 - **Segreti**: sul telefono nell'Android Keystore (AES-256-GCM); sul PC cifrati con DPAPI. Mai nel repository, nei
   log o negli export.
 
@@ -426,7 +430,7 @@ verificare su hardware reale, parziale o non realizzabile con API documentate. I
 ## Documentazione
 
 [Aurora OS: guida all'installazione](documentation/AURORA-OS.md) · [Architettura](documentation/ARCHITECTURE.md) · [Moduli e azioni](documentation/MODULES.md) ·
-[Plugin](documentation/PLUGINS.md) · [Fuori casa](documentation/FUORI-CASA.md) · [Sicurezza](documentation/SECURITY.md) · [API](shared/Protocol/api.md) ·
+[Plugin](documentation/PLUGINS.md) · [Fuori casa](documentation/FUORI-CASA.md) · [Notifiche](documentation/NOTIFICHE.md) · [Sicurezza](documentation/SECURITY.md) · [API](shared/Protocol/api.md) ·
 [Test](documentation/TESTING.md) · [Roadmap](documentation/ROADMAP.md) · [Changelog](CHANGELOG.md)
 
 ## Licenza

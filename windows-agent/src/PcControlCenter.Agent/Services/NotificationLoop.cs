@@ -1,0 +1,119 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using PcControlCenter.Core.Jarvis;
+using PcControlCenter.Plugins.Google;
+using PcControlCenter.Plugins.Notifications;
+
+namespace PcControlCenter.Agent.Services;
+
+/// <summary>
+/// What turns into a notification on the phone: reminders and timers when they are due, the morning briefing at the
+/// chosen time, a long research when it is ready, Aurora's questions while no app is open, new important emails and
+/// appointments about to start. One light loop (every 15 s; Gmail every 3 minutes, Calendar every 2) and nothing
+/// at all while Firebase is not configured or no phone is registered.
+/// </summary>
+public sealed class NotificationLoop(PushService push, ReminderStore reminders, GoogleAccount google, JarvisAssistant assistant,
+    JarvisConfirmations confirmations, string dataDirectory, ILogger<NotificationLoop> log) : BackgroundService
+{
+    public static readonly TimeSpan Tick = TimeSpan.FromSeconds(15);
+    public static readonly TimeSpan MailEvery = TimeSpan.FromMinutes(3), CalendarEvery = TimeSpan.FromMinutes(2);
+    /// <summary>A briefing more than this late (PC switched on later) is skipped for the day.</summary>
+    public static readonly TimeSpan BriefingWindow = TimeSpan.FromHours(2);
+
+    private readonly GoogleAlerts _alerts = new(new GoogleApi(google), TimeProvider.System);
+    private readonly HashSet<string> _researchNotified = new();
+    private string BriefingStatePath => Path.Combine(dataDirectory, "push", "briefing-last.txt");
+    private DateTimeOffset _lastMail = DateTimeOffset.MinValue, _lastCalendar = DateTimeOffset.MinValue;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        confirmations.Requested += OnQuestion;
+        if (assistant.Tasks is { } tasks) tasks.Changed += OnTask;
+        try
+        {
+            using var timer = new PeriodicTimer(Tick);
+            do
+            {
+                try { await RunOnceAsync(stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                catch (Exception e) { log.LogDebug("Notifications: {Message}", e.Message); }
+            } while (await timer.WaitForNextTickAsync(stoppingToken));
+        }
+        catch (OperationCanceledException) { }
+        finally
+        {
+            confirmations.Requested -= OnQuestion;
+            if (assistant.Tasks is { } t) t.Changed -= OnTask;
+        }
+    }
+
+    private bool Ready => push.Configured && push.Devices().Count > 0;
+
+    private async Task RunOnceAsync(CancellationToken ct)
+    {
+        // Reminders are taken even without a phone registered, so a late registration does not ring a pile of old ones.
+        foreach (var r in reminders.TakeDue())
+            await push.NotifyAsync(PushKind.Reminder, r.Timer ? "Timer finito" : "Promemoria", r.Text, "reminder:" + r.Id, TimeSpan.FromDays(1), ct);
+        if (!Ready) return;
+
+        var o = push.Options;
+        var now = DateTimeOffset.Now;
+        if (o.Briefing && PushOptions.TryTime(o.BriefingTime, out var at) && now.TimeOfDay >= at && now.TimeOfDay < at + BriefingWindow && LastBriefing() != now.Date)
+        {
+            SaveBriefing(now.Date); // first: a slow or failing briefing is not retried every 15 s
+            var text = await assistant.BriefingTextAsync(ct);
+            await push.NotifyAsync(PushKind.Briefing, "Buongiorno da Aurora", text, "briefing:" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture), TimeSpan.FromHours(4), ct);
+        }
+
+        if (!google.IsConnected) return;
+        if (o.Mail && now - _lastMail >= MailEvery)
+        {
+            _lastMail = now;
+            foreach (var m in await Safe(_alerts.NewImportantMailAsync(ct))) await push.NotifyAsync(m.Kind, m.Title, m.Body, m.Tag, m.Ttl, ct);
+        }
+        if (o.Calendar && now - _lastCalendar >= CalendarEvery)
+        {
+            _lastCalendar = now;
+            foreach (var m in await Safe(_alerts.UpcomingEventsAsync(o.CalendarLeadMinutes, ct))) await push.NotifyAsync(m.Kind, m.Title, m.Body, m.Tag, m.Ttl, ct);
+        }
+    }
+
+    private async Task<IReadOnlyList<PushMessage>> Safe(Task<IReadOnlyList<PushMessage>> check)
+    {
+        try { return await check; }
+        catch (Exception e) when (e is GoogleApiException or GoogleNotConnectedException or HttpRequestException or TaskCanceledException)
+        {
+            log.LogDebug("Google notifications: {Message}", e.Message);
+            return Array.Empty<PushMessage>();
+        }
+    }
+
+    /// <summary>Aurora waits for a yes (e.g. sensitive data to another service) and no app is open to show the question.</summary>
+    private void OnQuestion(JsonObject info)
+    {
+        if (PcControlCenter.Agent.Api.EventStream.Connected > 0 || !Ready) return;
+        var title = info["title"]?.ToString() ?? "Domanda";
+        _ = push.NotifyAsync(PushKind.Question, "Aurora: " + title.ToLowerInvariant(), (info["message"]?.ToString() ?? "") + " Apri l'app per rispondere.",
+            "question:" + info["id"], TimeSpan.FromMinutes(2));
+    }
+
+    private void OnTask(BackgroundTask t)
+    {
+        if (t.Status != BackgroundTask.Done || !Ready) return;
+        lock (_researchNotified) if (!_researchNotified.Add(t.Id)) return;
+        var body = string.IsNullOrWhiteSpace(t.Summary) ? t.Goal : t.Summary!;
+        _ = push.NotifyAsync(PushKind.Research, "Ricerca pronta: " + t.Goal, body + " Chiedi ad Aurora di leggertela.", "research:" + t.Id, TimeSpan.FromDays(1));
+    }
+
+    private DateTime? LastBriefing()
+    {
+        try { return File.Exists(BriefingStatePath) && DateTime.TryParseExact(File.ReadAllText(BriefingStatePath).Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null; }
+        catch (IOException) { return null; }
+    }
+
+    private void SaveBriefing(DateTime day)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(BriefingStatePath)!);
+        File.WriteAllText(BriefingStatePath, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+    }
+}

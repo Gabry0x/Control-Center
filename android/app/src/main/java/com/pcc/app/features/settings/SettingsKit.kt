@@ -78,6 +78,7 @@ enum class SettingsPage(val title: String, val group: String, val subtitle: Stri
     MEMORY("Memoria", "Aurora", "Cosa ricorda di te"),
     APPEARANCE("Aspetto", "App", "Tema, colori e animazioni"),
     BACKUP("Home e backup", "App", "Sezioni, pulsanti e macro"),
+    NOTIFICATIONS("Notifiche", "App", "Promemoria, briefing, email e appuntamenti sul telefono"),
     NEW_DEVICE("Nuovo telefono o tablet", "App", "Copia tutto con un QR"),
     UPDATES("Aggiornamenti", "App", "Scaricati dal PC");
 
@@ -152,6 +153,10 @@ object SettingsCatalog {
         e(SettingsPage.BACKUP, "Esporta e importa", "workspace backup sposta"),
         e(SettingsPage.BACKUP, "Ripristina un backup", "backup ripristina"),
         e(SettingsPage.BACKUP, "Torna alla Home predefinita", "reset azzera"),
+        e(SettingsPage.NOTIFICATIONS, "Collega Firebase", "notifiche push firebase google-services account di servizio"),
+        e(SettingsPage.NOTIFICATIONS, "Quali notifiche", "promemoria timer briefing buongiorno ricerca email posta calendario appuntamenti domande"),
+        e(SettingsPage.NOTIFICATIONS, "Orario di silenzio", "non disturbare notte silenzio"),
+        e(SettingsPage.NOTIFICATIONS, "Invia una prova", "test notifica prova"),
         e(SettingsPage.NEW_DEVICE, "Mostra il QR", "nuovo telefono tablet copia trasferisci"),
         e(SettingsPage.UPDATES, "Controlla aggiornamenti", "versione aggiorna release apk agent"),
         SettingsEntry("Casa smart", tool = SettingsTool.SMART_HOME, keywords = "dispositivi luci prese telecomandi stanze aggiungi"),
@@ -453,7 +458,7 @@ fun SettingsHome(
             nav(SettingsPage.BRAIN); RowDivider(); nav(SettingsPage.VOICE); RowDivider(); nav(SettingsPage.PERMISSIONS); RowDivider(); nav(SettingsPage.MEMORY)
         }
         SettingsSection("App") {
-            nav(SettingsPage.APPEARANCE); RowDivider(); nav(SettingsPage.BACKUP); RowDivider(); nav(SettingsPage.NEW_DEVICE); RowDivider(); nav(SettingsPage.UPDATES)
+            nav(SettingsPage.APPEARANCE); RowDivider(); nav(SettingsPage.NOTIFICATIONS); RowDivider(); nav(SettingsPage.BACKUP); RowDivider(); nav(SettingsPage.NEW_DEVICE); RowDivider(); nav(SettingsPage.UPDATES)
         }
         SettingsSection("Strumenti") {
             SettingsTool.entries.forEachIndexed { i, t ->

@@ -20,6 +20,10 @@ namespace PcControlCenter.Agent.Api;
 /// </summary>
 public static class EventStream
 {
+    private static int _connected;
+    /// <summary>Phones and tablets with the app open on this PC right now (they see Aurora's questions live, no push needed).</summary>
+    public static int Connected => Volatile.Read(ref _connected);
+
     public static void Map(WebApplication app)
     {
         app.Map("/api/v1/events", async (HttpContext ctx, DeviceRegistry devices, HardwareHub hub, INowPlayingService media, IAudioMixer mixer,
@@ -54,6 +58,7 @@ public static class EventStream
             confirmations.Requested += OnConfirm;
             confirmations.Resolved += OnResolved;
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+            Interlocked.Increment(ref _connected);
             try
             {
                 // Shared, failure-tolerant sampler (one for all clients): see HardwareHub.
@@ -80,6 +85,7 @@ public static class EventStream
             catch (WebSocketException ex) { log.LogDebug("Event stream closed: {Message}", ex.Message); }
             finally
             {
+                Interlocked.Decrement(ref _connected);
                 audit.Recorded -= OnAction;
                 jarvis.Event -= OnJarvis;
                 confirmations.Requested -= OnConfirm;

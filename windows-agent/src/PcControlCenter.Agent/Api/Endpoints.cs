@@ -96,10 +96,11 @@ public static class Endpoints
         });
 
         secured.MapGet("/devices", (DeviceRegistry d) => Results.Ok(d.List().Select(x => new { x.Id, x.Name, x.PairedAt, x.LastSeen })));
-        secured.MapDelete("/devices/{id}", (string id, DeviceRegistry d, DeviceProfileStore profiles) =>
+        secured.MapDelete("/devices/{id}", (string id, DeviceRegistry d, DeviceProfileStore profiles, PcControlCenter.Plugins.Notifications.PushService push) =>
         {
             if (!d.Revoke(id)) return Results.NotFound();
             profiles.Remove(id);
+            push.Unregister(id); // a revoked phone gets no more notifications
             return Results.Ok(new { revoked = id });
         });
 
@@ -148,6 +149,7 @@ public static class Endpoints
         SmartHomeEndpoints.Map(secured);
         SpotifyEndpoints.Map(secured);
         GoogleEndpoints.Map(secured);
+        PushEndpoints.Map(secured);
         LocalDataEndpoints.Map(secured);
         CommandEndpoints.Map(secured);
         WorkspaceEndpoints.Map(secured);

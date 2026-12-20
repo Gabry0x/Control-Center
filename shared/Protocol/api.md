@@ -188,6 +188,28 @@ new values); `projects.remove_task` (critical). From a document: `documents.prop
 added) and `documents.add_proposed_tasks` (sensitive). Confirmation texts are shown to the user but no longer written
 to the audit log (it records "confirmation asked").
 
+## Notifiche (`/push`, module `com.pcc.reminders`)
+
+Push notifications through Firebase Cloud Messaging of the user's own project. Data-only messages
+`{v:"1", e:base64(nonce12 | AES-256-GCM ciphertext | tag16)}`, associated data `pcc-push-v1`, key = 32 bytes generated
+by each phone and given only to the PC; plaintext `{kind, title, body, tag, at}`, kind one of `reminder`, `briefing`,
+`research`, `question`, `mail`, `calendar`, `test`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/push/status` | `{configured, projectId, devices, thisDevice, lastError, lastSent, options, client?:{projectId,appId,apiKey,senderId}}` |
+| PUT | `/push/firebase` | `{serviceAccount, googleServices}` (file contents) → status; 400 with an Italian `error` when a file is wrong |
+| DELETE | `/push/firebase` | forgets the project and every registered phone |
+| PUT | `/push/device` | `{token, key}` (FCM token, base64 32-byte key) for the calling device → status |
+| DELETE | `/push/device` | the calling device stops receiving |
+| PUT | `/push/options` | `{reminders, briefing, briefingTime, research, questions, mail, calendar, calendarLeadMinutes, quiet, quietFrom, quietTo}` → status |
+| POST | `/push/test` | sends a test → status with `sent` |
+| GET | `/push/reminders` | `[{id, text, timer, due, when}]` |
+| DELETE | `/push/reminders/{id}` | |
+
+Actions for Aurora (no confirmation, they only notify): `reminders.set` (`set_reminder`: text, in_minutes or at),
+`reminders.list`, `reminders.cancel`. Revoking a device (`DELETE /devices/{id}`) also unregisters it.
+
 ## Smart home (`com.pcc.smarthome`)
 
 Device and account management (control goes through the `smarthome.*` actions). Secrets are write-only: no

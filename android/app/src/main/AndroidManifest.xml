@@ -41,6 +41,15 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- Notifications from the PC (Firebase Cloud Messaging of the user's own project; content encrypted for this phone). -->
+        <service
+            android:name=".features.push.PushReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
