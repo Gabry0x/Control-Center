@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.1.1](#411---2026-12-20) | 2026-12-20 | Si possono scegliere i file .json di Firebase |
 | [4.1.0](#410---2026-12-20) | 2026-12-20 | Notifiche sul telefono: promemoria, briefing, email, appuntamenti |
 | [4.0.1](#401---2026-12-20) | 2026-12-20 | Foto per significato, un modello alla volta |
 | [4.0.0](#400---2026-12-20) | 2026-12-20 | Aurora OS: Comandi, Ambienti, File, Documenti, Memoria, Progetti |
@@ -62,7 +63,9 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Unreleased]
+## [4.1.1] - 2026-12-20
+Pull request: [#61](https://github.com/Gabry0x/Control-Center/pull/61).
+
 ### Corretto
 - **Notifiche → scelta dei file di Firebase**: il selettore mostra tutti i file (prima i `.json` potevano non comparire),
   i due file si scelgono insieme o uno alla volta e l'app riconosce da sola quale è quale.
