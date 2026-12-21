@@ -64,7 +64,10 @@ var push = new PcControlCenter.Plugins.Notifications.PushService(new ProtectedSe
     Path.Combine(options.DataDirectory, "push", "settings.json"));
 var reminders = new PcControlCenter.Plugins.Notifications.ReminderStore(Path.Combine(options.DataDirectory, "push", "reminders.json"));
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory)
-    .Append(new PcControlCenter.Plugins.Notifications.RemindersPlugin(reminders, () => push.Configured && push.Devices().Count > 0)).ToList();
+    .Append(new PcControlCenter.Plugins.Notifications.RemindersPlugin(reminders, () => push.Configured && push.Devices().Count > 0,
+        // "mandamelo sul telefono": the text arrives now, with a Copy button, also in the quiet hours (the user asked).
+        (title, text, ct) => push.NotifyAsync(PcControlCenter.Plugins.Notifications.PushKind.Note, title, text, ttl: TimeSpan.FromDays(1), ct: ct),
+        () => push.LastError)).ToList();
 
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton(securityStore);
@@ -76,6 +79,10 @@ builder.Services.AddSingleton<ActionEngine>();
 var macros = new PcControlCenter.Core.Macros.PcMacroStore(Path.Combine(options.DataDirectory, "macros", "macros.json"));
 var localData = new PcControlCenter.Core.Storage.LocalDataRegistry();
 localData.Register(macros);
+// The user's own phrases ("buonanotte Aurora" → spegni il PC): matched on the PC, no AI.
+var auroraPhrases = new PcControlCenter.Core.Jarvis.AuroraPhrases(Path.Combine(options.DataDirectory, "jarvis", "phrases.json"));
+localData.Register(auroraPhrases);
+builder.Services.AddSingleton(auroraPhrases);
 var workspaces = builtins.OfType<PcControlCenter.Plugins.Workspaces.WorkspacesPlugin>().Single();
 localData.Register(workspaces.Store);
 builder.Services.AddSingleton(workspaces.Store);
@@ -186,6 +193,7 @@ builder.Services.AddSingleton(sp =>
         LearnFromChats = () => jarvisSettings.Options.LearnFromChats,
         Contexts = new PcControlCenter.Core.Jarvis.IAssistantContext[] { googleContext },
         Pending = pendingActions,
+        Phrases = auroraPhrases,
         // The model by request: light and without hidden reasoning for small talk, more reasoning for hard ones.
         TierModel = tier => PcControlCenter.Agent.Services.JarvisSettingsStore.TierModel(jarvisSettings.Options, jarvisSettings.Llm().IsGemini, tier),
         // Today's weather for the briefing ("Aurora buongiorno"), from Open-Meteo: free, no key.

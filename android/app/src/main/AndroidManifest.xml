@@ -45,6 +45,10 @@
             android:foregroundServiceType="microphone" />
 
         <!-- Notifications from the PC (Firebase Cloud Messaging of the user's own project; content encrypted for this phone). -->
+        <receiver
+            android:name=".features.push.CopyNoteReceiver"
+            android:exported="false" />
+
         <service
             android:name=".features.push.PushReceiver"
             android:exported="false">
