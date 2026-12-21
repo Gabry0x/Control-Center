@@ -4,7 +4,7 @@ namespace PcControlCenter.Plugins.Documents;
 
 /// <summary>
 /// "Documenti": summary, key data and deadlines, questions and new documents, for files found by the file search.
-/// Analysis runs on the local model (Ollama). An online model is used only with <c>cloud=true</c>, which makes the call
+/// Analysis runs on the local model (Ollama or Strata). An online model is used only with <c>cloud=true</c>, which makes the call
 /// critical: the user confirms each time, with the document and the service named. Results are marked private: the app
 /// shows them, Aurora gives them to the user word for word, and they are not passed to the online model of the chat.
 /// </summary>
@@ -27,6 +27,9 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
     /// <summary>Last summary / key data of each document (in memory only, a few), to save them in Memoria on request.</summary>
     private readonly Dictionary<long, (string Doc, string Place, string What, string Text)> _lastResults = new();
 
+    /// <summary>The local model may have to be loaded first and reads a long document piece by piece: minutes, not seconds.</summary>
+    private static readonly TimeSpan ModelTimeout = TimeSpan.FromMinutes(15);
+
     protected override string Id => PluginId;
     protected override string Name => "Documenti";
     protected override string Description => "Summaries, key data, deadlines and questions about your documents, and new letters or reports: on the PC with a local model; online only with your yes each time.";
@@ -47,7 +50,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
     {
         yield return new AnalysisHandler(this, new ActionTypeDescriptor
         {
-            Type = "documents.summarize", Title = "Summarize document", Category = "documents", ReadOnly = true,
+            Type = "documents.summarize", Timeout = ModelTimeout, Title = "Summarize document", Category = "documents", ReadOnly = true,
             Description = "Summarizes a document found with search_files. The summary is shown to the user directly and kept private from you.",
             RequiredPermissions = new[] { P.FilesRead }, AiToolName = "summarize_document", Parameters = new[] { DocId, Cloud },
         }, async (doc, model, _, ct) =>
@@ -58,7 +61,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
 
         yield return new AnalysisHandler(this, new ActionTypeDescriptor
         {
-            Type = "documents.extract", Title = "Key data and deadlines", Category = "documents", ReadOnly = true,
+            Type = "documents.extract", Timeout = ModelTimeout, Title = "Key data and deadlines", Category = "documents", ReadOnly = true,
             Description = "Finds the key data (people, amounts, numbers) and the dates and deadlines in a document found with search_files. Shown to the user directly, private from you.",
             RequiredPermissions = new[] { P.FilesRead }, AiToolName = "extract_document_data", Parameters = new[] { DocId, Cloud },
         }, async (doc, model, _, ct) =>
@@ -75,7 +78,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
 
         yield return new AnalysisHandler(this, new ActionTypeDescriptor
         {
-            Type = "documents.ask", Title = "Ask a document", Category = "documents", ReadOnly = true,
+            Type = "documents.ask", Timeout = ModelTimeout, Title = "Ask a document", Category = "documents", ReadOnly = true,
             Description = "Answers a question using only the text of a document found with search_files. The answer is shown to the user directly, private from you.",
             RequiredPermissions = new[] { P.FilesRead }, AiToolName = "ask_document",
             Parameters = new[] { DocId, Builtin.Str("question", "The user's question", maxLength: 500) with { Private = true }, Cloud },
@@ -87,7 +90,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
 
         yield return new AnalysisHandler(this, new ActionTypeDescriptor
         {
-            Type = "documents.propose_tasks", Title = "Tasks from a document", Category = "documents", ReadOnly = true,
+            Type = "documents.propose_tasks", Timeout = ModelTimeout, Title = "Tasks from a document", Category = "documents", ReadOnly = true,
             Description = "Finds the things the user has to do in a document (with dates) and shows them to the user as a proposal; nothing is added. " +
                           "If the user wants them, call add_proposed_tasks.",
             RequiredPermissions = new[] { P.FilesRead }, AiToolName = "propose_tasks_from_document", Parameters = new[] { DocId, Cloud },
@@ -128,14 +131,17 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
         yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "documents.local_model", Title = "Local model status", Category = "documents", ReadOnly = true,
-            Description = "Says whether the local model for documents (Ollama on the PC) is installed and ready.",
+            Description = "Says whether the local model for documents (on the PC) is installed and ready.",
             RequiredPermissions = new[] { P.FilesRead }, AiToolName = "local_model_status",
         }, async (_, ct) =>
         {
-            var s = await local.StatusAsync(ct);
+            var s = await local.DocumentsStatusAsync(TimeSpan.FromSeconds(15), ct);
             var msg = s.State switch
             {
-                LocalModelState.Ready => $"Il modello locale {s.Model} è pronto: i documenti si analizzano sul PC",
+                LocalModelState.Ready => $"Il modello locale {local.Name} è pronto: i documenti si analizzano lì",
+                LocalModelState.Checking => "Sto ancora controllando Strata: richiedimelo tra qualche secondo",
+                _ when s.Detail is { } detail => detail,
+                _ when local.UsesStrata => "Strata Terminal non è installato sul PC: le istruzioni sono in Aurora OS → Documenti",
                 LocalModelState.ModelMissing => $"Ollama c'è, ma manca il modello {s.Model}: scaricalo da Aurora OS → Documenti",
                 _ => "Ollama non è installato o non è avviato sul PC",
             };
@@ -150,9 +156,15 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
             return cloud() is { } c ? (new CloudTextModel(c.Client, c.Name), null) : (null, "Il servizio AI online non è configurato");
         if (await local.IsReadyAsync(ct)) return (local, null);
         var service = cloud()?.Name ?? "il servizio AI online";
-        return (null, $"Sul PC non c'è il modello locale ({local.Name}). Il documento resta sul PC. Se l'utente vuole, posso mandare il testo di «{doc.Name}» " +
+        return (null, $"Il modello locale non è pronto ({local.Name}). Il documento resta sul PC. Se l'utente vuole, posso mandare il testo di «{doc.Name}» " +
                       $"(circa {doc.Pages} pagine) a {service}: chiediglielo, e se dice sì richiama lo strumento con cloud=true (il PC gli chiederà conferma).");
     }
+
+    private string NoAnswer(ITextModel model, Exception e) =>
+        !model.IsLocal ? "Il servizio AI online non ha risposto"
+        : e is TaskCanceledException ? "Il modello locale ci ha messo troppo. Un documento lungo conviene aprirlo da Aurora OS → Documenti, che aspetta di più"
+        : !local.UsesStrata ? "Il modello locale non ha risposto: Ollama è avviato?"
+        : e is InvalidOperationException ? e.Message : "Strata non ha risposto";
 
     internal static bool WantsCloud(ActionDefinition a) => a.Parameters["cloud"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
     internal static long DocIdOf(ActionDefinition a) => a.Parameters["id"] is JsonValue v ? (long)Math.Round(ParameterValidator.ToDouble(v)) : 0;
@@ -194,7 +206,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
             }
             catch (Exception e) when (e is HttpRequestException or InvalidOperationException or TaskCanceledException or PcControlCenter.Core.Jarvis.LlmException)
             {
-                return ActionResult.Fail(model.IsLocal ? "Il modello locale non ha risposto: Ollama è avviato?" : "Il servizio AI online non ha risposto");
+                return ActionResult.Fail(plugin.NoAnswer(model, e));
             }
         }
     }
@@ -203,7 +215,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
     {
         public ActionTypeDescriptor Descriptor { get; } = new()
         {
-            Type = "documents.draft", Title = "Draft a document", Category = "documents", ReadOnly = true,
+            Type = "documents.draft", Timeout = ModelTimeout, Title = "Draft a document", Category = "documents", ReadOnly = true,
             Description = "Writes a draft of a letter, report or similar from the user's request, optionally based on a document found with search_files " +
                           "(source_id). The draft is shown to the user directly; save it with save_document_draft.",
             RequiredPermissions = new[] { P.FilesRead }, AiToolName = "draft_document",
@@ -249,7 +261,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
             }
             catch (Exception e) when (e is HttpRequestException or InvalidOperationException or TaskCanceledException or PcControlCenter.Core.Jarvis.LlmException)
             {
-                return ActionResult.Fail(model.IsLocal ? "Il modello locale non ha risposto: Ollama è avviato?" : "Il servizio AI online non ha risposto");
+                return ActionResult.Fail(plugin.NoAnswer(model, e));
             }
         }
     }

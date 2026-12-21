@@ -52,6 +52,8 @@ public sealed record ActionTypeDescriptor
     /// <summary>Name of the AI tool; null means the action is not exposed to the AI.</summary>
     public string? AiToolName { get; init; }
     public string Executor { get; init; } = "agent";
+    /// <summary>For slow actions (a local model reading a long document): replaces the engine's usual limit.</summary>
+    [JsonIgnore] public TimeSpan? Timeout { get; init; }
     public IReadOnlyList<ParameterSpec> Parameters { get; init; } = Array.Empty<ParameterSpec>();
 }
 

@@ -77,6 +77,13 @@ public sealed class NoOllama : HttpMessageHandler
         throw new HttpRequestException("Connection refused (test: no Ollama)");
 }
 
+/// <summary>No Strata on the test machine.</summary>
+public sealed class NoStrata : PcControlCenter.Core.Documents.IStrataTerminal
+{
+    public bool Installed => false;
+    public Task<(int ExitCode, string Output)> RunAsync(IReadOnlyList<string> args, CancellationToken ct) => throw new InvalidOperationException("no Strata in this test");
+}
+
 /// <summary>Moves "recycled" files to a temp folder, like the Recycle Bin keeps them.</summary>
 public sealed class FakeRecycleBin : IRecycleBin
 {
@@ -174,7 +181,7 @@ public sealed class TestHost
         PcControlCenter.Plugins.Web.IWebSearch? webSearch = null, IWindowService? windows = null, IInputService? input = null, PcControlCenter.Plugins.Web.IPageReader? pageReader = null,
         PcControlCenter.Plugins.SmartHome.SmartHomeService? smartHome = null, Func<IShellOpener, PcControlCenter.Plugins.Media.SpotifyAccount>? spotify = null,
         Func<IShellOpener, PcControlCenter.Plugins.Google.GoogleAccount>? google = null, PcControlCenter.Plugins.Google.GoogleContext? googleContext = null, TimeProvider? time = null,
-        PcControlCenter.Core.Jarvis.PendingActions? pending = null, IDisplayService? displays = null, HttpMessageHandler? ollama = null,
+        PcControlCenter.Core.Jarvis.PendingActions? pending = null, IDisplayService? displays = null, HttpMessageHandler? ollama = null, PcControlCenter.Core.Documents.IStrataTerminal? strata = null, HttpMessageHandler? strataHttp = null,
         Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? cloud = null, PcControlCenter.Core.Jarvis.AuroraNotes? memory = null, PcControlCenter.Core.Projects.ProjectStore? projects = null,
         IEnumerable<PcControlCenter.Plugins.BuiltinPlugin>? extra = null)
     {
@@ -183,7 +190,7 @@ public sealed class TestHost
         Plugins = new PluginManager(Engine, Store, platform: "windows");
         if (builtins)
             foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git,
-                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays(), RecycleBin = Recycle, OllamaHandler = ollama ?? new NoOllama(), CloudModel = cloud, Memory = memory is null ? null : () => memory, Projects = projects }, DataDir))
+                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays(), RecycleBin = Recycle, OllamaHandler = ollama ?? new NoOllama(), StrataTerminal = strata ?? new NoStrata(), StrataHandler = strataHttp ?? new NoOllama(), CloudModel = cloud, Memory = memory is null ? null : () => memory, Projects = projects }, DataDir))
             {
                 if (p is PcControlCenter.Plugins.Workspaces.WorkspacesPlugin w) { Workspaces = w; w.PlaceTimeout = TimeSpan.FromMilliseconds(300); w.PollInterval = TimeSpan.FromMilliseconds(20); }
                 if (p is PcControlCenter.Plugins.FileSearch.FileSearchPlugin f) FileSearch = f.Service;

@@ -23,6 +23,8 @@ public sealed record DocumentSettings
     public string OllamaUrl { get; init; } = DefaultUrl;
     /// <summary>Small on purpose: about 3.3 GB, fits a 6 GB graphics card.</summary>
     public string LocalModel { get; init; } = DefaultModel;
+    /// <summary>Port of Aurora's own Strata server (this PC only), used when <see cref="LocalModel"/> is <see cref="StrataEngine.Model"/>.</summary>
+    public int StrataPort { get; init; } = 18433;
     public const string DefaultEmbeddingModel = "embeddinggemma-2:270m";
     /// <summary>For search by meaning (files, Memoria): EmbeddingGemma 2, text-only variant (about 0.35 GB), loaded only while it works.</summary>
     public string EmbeddingModel { get; init; } = DefaultEmbeddingModel;
@@ -57,6 +59,10 @@ public sealed class DocumentSettingsStore
             throw new ArgumentException("Ollama must run on this PC (http://127.0.0.1:11434 or http://localhost:…)");
         if (string.IsNullOrWhiteSpace(s.LocalModel) || s.LocalModel.Length > 80 || s.LocalModel.Any(c => char.IsWhiteSpace(c) || c is '"' or '\\'))
             throw new ArgumentException("Invalid model name");
+        if (StrataEngine.Is(s.LocalModel.Trim()) && s.LocalModel.Trim() != StrataEngine.Model)
+            throw new ArgumentException("Unknown Strata model");
+        if (s.StrataPort is < 1024 or > 65535)
+            throw new ArgumentException("Invalid Strata port");
         if (!ValidName(s.EmbeddingModel) || !ValidName(s.ImageEmbeddingModel))
             throw new ArgumentException("Invalid embedding model name");
         s = s with { OllamaUrl = s.OllamaUrl.TrimEnd('/'), LocalModel = s.LocalModel.Trim(), EmbeddingModel = s.EmbeddingModel.Trim(), ImageEmbeddingModel = s.ImageEmbeddingModel.Trim() };
@@ -69,12 +75,13 @@ public sealed class DocumentSettingsStore
     }
 }
 
-public enum LocalModelState { NotInstalled, ModelMissing, Ready }
+public enum LocalModelState { NotInstalled, ModelMissing, Ready, /** <summary>Strata is still being asked.</summary> */ Checking }
 
-public sealed record LocalModelStatus(LocalModelState State, string Model, IReadOnlyList<string> Installed, string? Pulling, int? PullPercent, string? PullError);
+public sealed record LocalModelStatus(LocalModelState State, string Model, IReadOnlyList<string> Installed, string? Pulling, int? PullPercent, string? PullError, string? Detail = null);
 
 /// <summary>
-/// Ollama on this PC through its own API (<c>/api/chat</c>, so the context size can be set). The model is kept loaded
+/// The local model for documents and the embedding models. Documents go to Ollama or, when the user picks Qwen4, to
+/// <see cref="Strata"/>; embeddings always to Ollama. Ollama on this PC through its own API (<c>/api/chat</c>, so the context size can be set). The model is kept loaded
 /// only for a short while after use (<see cref="KeepAlive"/>), so it does not hold memory while the PC is used normally.
 /// </summary>
 public sealed partial class OllamaTextModel : ITextModel
@@ -92,10 +99,23 @@ public sealed partial class OllamaTextModel : ITextModel
         _http = handler is null ? new HttpClient { Timeout = Timeout.InfiniteTimeSpan } : new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
-    public string Name => $"{_settings().LocalModel} sul PC";
+    public string Name => $"{(UsesStrata ? StrataEngine.Label : _settings().LocalModel)} sul PC";
     public bool IsLocal => true;
 
+    /// <summary>Strata, for the big model; null = not available here.</summary>
+    public StrataEngine? Strata { get; init; }
+    /// <summary>The user picked the model that runs in Strata for the documents.</summary>
+    public bool UsesStrata => StrataEngine.Is(_settings().LocalModel);
+
     private string Url(string path) => _settings().OllamaUrl.TrimEnd('/') + path;
+
+    /// <summary>State of the documents model, in Strata or in Ollama (<see cref="StatusAsync"/> is always about Ollama).</summary>
+    public async Task<LocalModelStatus> DocumentsStatusAsync(TimeSpan wait, CancellationToken ct)
+    {
+        if (!UsesStrata) return await StatusAsync(ct);
+        var check = Strata is null ? new StrataCheck(LocalModelState.NotInstalled, null) : await Strata.CheckAsync(wait, ct);
+        return new LocalModelStatus(check?.State ?? LocalModelState.Checking, _settings().LocalModel, Array.Empty<string>(), null, null, null, check?.Detail);
+    }
 
     public async Task<LocalModelStatus> StatusAsync(CancellationToken ct)
     {
@@ -121,7 +141,7 @@ public sealed partial class OllamaTextModel : ITextModel
     public static bool Same(string installed, string wanted) =>
         string.Equals(installed, wanted, StringComparison.OrdinalIgnoreCase) || (!wanted.Contains(':') && string.Equals(installed, wanted + ":latest", StringComparison.OrdinalIgnoreCase));
 
-    public async Task<bool> IsReadyAsync(CancellationToken ct) => (await StatusAsync(ct)).State == LocalModelState.Ready;
+    public async Task<bool> IsReadyAsync(CancellationToken ct) => (await DocumentsStatusAsync(TimeSpan.FromMinutes(2), ct)).State == LocalModelState.Ready;
 
     /// <summary>True when Ollama answers and has the model for search by meaning.</summary>
     public async Task<bool> HasEmbeddingModelAsync(CancellationToken ct)
@@ -178,6 +198,7 @@ public sealed partial class OllamaTextModel : ITextModel
     public bool StartPull(string? which = null)
     {
         var model = which ?? _settings().LocalModel;
+        if (StrataEngine.Is(model)) return false; // Strata downloads its own models, from its app
         lock (_pullLock)
         {
             if (_pull is { Error: null, Percent: not 100 }) return false;
@@ -211,16 +232,23 @@ public sealed partial class OllamaTextModel : ITextModel
 
     public async Task<string> ChatAsync(string system, string user, bool json, CancellationToken ct)
     {
+        var model = _settings().LocalModel;
+        if (StrataEngine.Is(model))
+        {
+            if (Strata is null) throw new InvalidOperationException("Strata non è disponibile su questo PC");
+            using var alone = await OnlyAsync(model, chat: true, background: false, ct);
+            return await Strata.ChatAsync(system, user, json, ct);
+        }
         var body = new JsonObject
         {
-            ["model"] = _settings().LocalModel,
+            ["model"] = model,
             ["stream"] = false,
             ["keep_alive"] = KeepAlive,
             ["messages"] = new JsonArray(new JsonObject { ["role"] = "system", ["content"] = system }, new JsonObject { ["role"] = "user", ["content"] = user }),
             ["options"] = new JsonObject { ["num_ctx"] = ContextTokens, ["temperature"] = 0.2 },
         };
         if (json) body["format"] = "json";
-        using var turn = await OnlyAsync(_settings().LocalModel, chat: true, background: false, ct);
+        using var turn = await OnlyAsync(model, chat: true, background: false, ct);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromMinutes(4));
         using var resp = await _http.PostAsync(Url("/api/chat"), new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), timeout.Token);

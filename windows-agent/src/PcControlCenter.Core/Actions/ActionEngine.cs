@@ -145,7 +145,7 @@ public sealed class ActionEngine : IActionDispatcher
             };
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            if (depth == 0) timeout.CancelAfter(DefaultTimeout);
+            if (depth == 0) timeout.CancelAfter(d.Timeout ?? DefaultTimeout);
             result = await handler.ExecuteAsync(context, timeout.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)

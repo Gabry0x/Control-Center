@@ -8,8 +8,8 @@ namespace PcControlCenter.Core.Documents;
 public sealed class ModelBusyException() : InvalidOperationException("Il modello dei documenti è in uso: la ricerca per significato aspetta.");
 
 /// <summary>
-/// One model at a time. Gabry's PC (6 GB of video memory) cannot hold Gemma 3 4B (documents) and EmbeddingGemma
-/// (search by meaning) together, so every call to Ollama goes through <see cref="OnlyAsync"/>: one call at a time, and
+/// One model at a time. Gabry's PC (6 GB of video memory) cannot hold the documents model (Gemma 3 4B in Ollama, or
+/// Qwen4 35B in Strata) and EmbeddingGemma (search by meaning) together, so every call to either goes through <see cref="OnlyAsync"/>: one call at a time, and
 /// before it starts any other of Aurora's models that Ollama still has in memory is unloaded (and the call waits until
 /// it is gone). Models that Aurora does not use are not touched. Indexing in the background gives way to documents:
 /// while one is being read, and for <see cref="KeepAliveSpan"/> after (the user often asks a second question), it does
@@ -21,6 +21,8 @@ public sealed partial class OllamaTextModel
     private readonly SemaphoreSlim _one = new(1, 1);
     private int _chatsActive;
     private long _lastChatTicks;
+    /// <summary>Last documents model used in Ollama: it may still be loaded just after the user picked another.</summary>
+    private volatile string? _lastChatModel;
 
     public TimeProvider Time { get; init; } = TimeProvider.System;
     /// <summary>How long a call waits for Ollama to free the memory of the other model.</summary>
@@ -34,7 +36,8 @@ public sealed partial class OllamaTextModel
     private IReadOnlyList<string> OwnModels()
     {
         var s = _settings();
-        return new[] { s.LocalModel, s.EmbeddingModel, s.ImageEmbeddingModel }.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return new[] { s.LocalModel, _lastChatModel, s.EmbeddingModel, s.ImageEmbeddingModel }.OfType<string>()
+            .Where(m => !StrataEngine.Is(m)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     /// <summary>Waits for the turn of <paramref name="model"/> and frees memory from the others; dispose to end the turn.</summary>
@@ -48,7 +51,9 @@ public sealed partial class OllamaTextModel
             try
             {
                 if (background && DocumentsBusy) throw new ModelBusyException();
+                if (Strata is not null && !StrataEngine.Is(model)) await Strata.UnloadAsync(UnloadWait, ct);
                 await UnloadOthersAsync(model, ct);
+                if (chat && !StrataEngine.Is(model)) _lastChatModel = model;
                 return new Turn(this, chat);
             }
             catch

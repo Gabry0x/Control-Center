@@ -368,7 +368,7 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         }
     }
 
-    /** Documents on the PC: the local model (Ollama) and the actions documents.* (results come back only to the app). */
+    /** Documents on the PC: the local model (Ollama or Strata) and the actions documents.* (results come back only to the app). */
     val documents: com.pcc.core.commands.DocumentsApi get() = object : com.pcc.core.commands.DocumentsApi {
         private val info = com.pcc.core.commands.LocalModelInfo.serializer()
         override suspend fun model() = call("GET", "/documents/model", info, timeoutMs = 10_000)
@@ -378,7 +378,7 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         override suspend fun installOllama() { call("POST", "/documents/model/install", JsonElement.serializer(), "{}", timeoutMs = 10_000) }
         /** A long document on a small local model can take minutes: wait longer than for other actions. */
         override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = call("POST", "/actions/execute", ActionResult.serializer(),
-            json.encodeToString(ExecuteBody.serializer(), ExecuteBody(action, ActionSource.USER, confirmationToken)), timeoutMs = 300_000)
+            json.encodeToString(ExecuteBody.serializer(), ExecuteBody(action, ActionSource.USER, confirmationToken)), timeoutMs = 900_000)
     }
 
     /** Aurora's memory (Memoria): notes in the memory folder on the PC. */

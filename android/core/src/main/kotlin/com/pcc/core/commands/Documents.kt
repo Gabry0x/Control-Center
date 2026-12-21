@@ -25,7 +25,7 @@ data class SuggestedModel(val name: String, val label: String = name, val size: 
 
 @Serializable
 data class LocalModelInfo(
-    /** ready, modelMissing, notInstalled. */
+    /** ready, modelMissing, notInstalled, checking (the PC is still asking Strata). */
     val state: String = "notInstalled",
     val model: String = "",
     val installed: List<String> = emptyList(),
@@ -35,8 +35,18 @@ data class LocalModelInfo(
     val pullError: String? = null,
     val ollamaUrl: String = "",
     val suggested: List<SuggestedModel> = emptyList(),
+    /** The program that runs the chosen model: ollama or strata. */
+    val engine: String = "ollama",
+    /** What is wrong, in the PC's words. */
+    val detail: String? = null,
+    /** Command to paste in PowerShell when the program is missing (Strata). */
+    val installCommand: String? = null,
 ) {
     val ready: Boolean get() = state == "ready"
+    val checking: Boolean get() = state == "checking"
+    val strata: Boolean get() = engine == "strata"
+    val label: String get() = labelOf(model)
+    fun labelOf(name: String): String = suggested.firstOrNull { it.name == name }?.label ?: name
 }
 
 /** The PC's documents (local model, actions documents.*) as the app reaches them. */
@@ -45,7 +55,7 @@ interface DocumentsApi {
     suspend fun setModel(name: String): LocalModelInfo
     /** Starts downloading the chosen model on the PC (Ollama). */
     suspend fun pull(): LocalModelInfo
-    /** Opens Ollama's download page on the PC. */
+    /** Opens the page of the missing program (Ollama or Strata) on the PC. */
     suspend fun installOllama()
     suspend fun execute(action: ActionDefinition, confirmationToken: String? = null): ActionResult
 }
@@ -156,7 +166,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
     suspend fun installOllama() {
         val a = api() ?: return fail(NO_PC)
         runCatching { a.installOllama() }
-            .onSuccess { _state.update { it.copy(notice = "Ho aperto la pagina di Ollama sul PC: installalo, poi torna qui e scarica il modello") } }
+            .onSuccess { _state.update { it.copy(notice = if (it.model?.strata == true) "Ho aperto la pagina di Strata sul PC" else "Ho aperto la pagina di Ollama sul PC: installalo, poi torna qui e scarica il modello") } }
             .onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
 

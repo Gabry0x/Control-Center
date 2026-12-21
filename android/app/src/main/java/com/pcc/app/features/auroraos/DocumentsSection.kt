@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -74,9 +75,9 @@ fun DocumentsSection(online: Boolean) {
 
     LaunchedEffect(online) { if (online) { dc.loadModel(); dc.loadFolders() } }
     LaunchedEffect(state.pickQuery, online) { if (online) { delay(350); dc.findDocuments() } }
-    // While the PC downloads the model, follow its progress.
-    LaunchedEffect(state.model?.pulling, online) {
-        while (online && state.model?.pulling != null) { delay(2_000); dc.loadModel() }
+    // While the PC downloads the model or is still asking Strata, follow it.
+    LaunchedEffect(state.model?.pulling, state.model?.checking, online) {
+        while (online && (state.model?.pulling != null || state.model?.checking == true)) { delay(2_000); dc.loadModel() }
     }
 
     if (!online) {
@@ -91,7 +92,7 @@ fun DocumentsSection(online: Boolean) {
     ModelCard(state.model)
     if (state.busy) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text("Ci lavoro sul PC: un documento lungo può richiedere un minuto.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Ci lavoro sul PC: la prima volta carica il modello, un documento lungo può richiedere alcuni minuti.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     state.error?.let { Text(it, color = Tokens.warn, style = MaterialTheme.typography.bodyMedium) }
     state.notice?.let { n ->
@@ -124,58 +125,74 @@ fun DocumentsSection(online: Boolean) {
     }
 }
 
-/** The local model (Ollama on the PC): ready, missing, downloading; small models only. */
+/** The local model on the PC (Ollama or Strata): ready, missing, downloading, and the choice of another one. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ModelCard(model: LocalModelInfo?) {
     val dc = LocalContainer.current.documents
     val scope = rememberCoroutineScope()
+    var choosing by rememberSaveable { mutableStateOf(false) }
     if (model == null) return
-    if (model.ready && model.pulling == null) {
+    if (model.ready && model.pulling == null && !choosing) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.Computer, null, tint = Tokens.ok, modifier = Modifier.size(16.dp))
-            Text("Modello locale ${label(model, model.model)} pronto: si scarica dalla memoria pochi minuti dopo l'uso",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
+            Text("Modello locale ${model.label} pronto: si carica quando serve e lascia la memoria 2 minuti dopo l'uso",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f).padding(start = 6.dp))
+            TextButton(onClick = { choosing = true }) { Text("Cambia") }
         }
         return
     }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     PccCard(Modifier.fillMaxWidth()) {
         Text("Modello locale per i documenti", style = MaterialTheme.typography.titleMedium)
         when {
             model.pulling != null -> {
-                Text("Scarico ${label(model, model.pulling!!)} sul PC… ${model.pullPercent ?: 0}%", style = MaterialTheme.typography.bodyMedium)
+                Text("Scarico ${model.labelOf(model.pulling!!)} sul PC… ${model.pullPercent ?: 0}%", style = MaterialTheme.typography.bodyMedium)
                 LinearProgressIndicator(progress = { (model.pullPercent ?: 0) / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
             }
-            model.state == "notInstalled" -> {
-                Text("Sul PC manca Ollama, il programma gratuito che fa girare il modello in locale. Senza, i documenti non si possono analizzare " +
-                    "se non mandandoli online (te lo chiedo ogni volta).", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    Button(onClick = { scope.launch { dc.installOllama() } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Apri il download sul PC") }
-                    OutlinedButton(onClick = { scope.launch { dc.loadModel() } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Ricontrolla") }
+            model.ready -> Text("In uso: ${model.label}. Toccane un altro per cambiare.", style = MaterialTheme.typography.bodyMedium, color = muted)
+            model.checking -> {
+                Text("Controllo ${model.label} sul PC…", style = MaterialTheme.typography.bodyMedium, color = muted)
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp))
+            }
+            model.strata && model.state == "notInstalled" -> {
+                Text("L'app di Strata non basta: ad Aurora serve anche Strata Terminal, che usa lo stesso modello già scaricato. Sul PC apri PowerShell, " +
+                    "incolla questo comando e premi Invio:", style = MaterialTheme.typography.bodyMedium, color = muted)
+                model.installCommand?.let {
+                    SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
                 }
             }
-            else -> {
-                Text("Ollama c'è, manca il modello. Sono tutti piccoli e restano in memoria solo mentre lavorano.",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                model.suggested.forEach { s ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { scope.launch { dc.chooseModel(s.name) } }, verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = model.model == s.name, onClick = { scope.launch { dc.chooseModel(s.name) } })
-                        Column(Modifier.weight(1f)) {
-                            Text("${s.label} · ${s.size}", style = MaterialTheme.typography.bodyLarge)
-                            Text(s.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+            model.strata -> Text(model.detail ?: "Strata c'è, ma non trova il modello: scaricalo dall'app di Strata sul PC.", style = MaterialTheme.typography.bodyMedium, color = muted)
+            model.state == "notInstalled" -> Text("Sul PC manca Ollama, il programma gratuito che fa girare il modello in locale. Senza, i documenti non si possono " +
+                "analizzare se non mandandoli online (te lo chiedo ogni volta).", style = MaterialTheme.typography.bodyMedium, color = muted)
+            else -> Text("Ollama c'è, manca il modello. Resta in memoria solo mentre lavora.", style = MaterialTheme.typography.bodyMedium, color = muted)
+        }
+        if (model.pulling == null && !model.checking) {
+            model.suggested.forEach { s ->
+                val pick = { choosing = false; scope.launch { dc.chooseModel(s.name) }; Unit }
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = pick), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = model.model == s.name, onClick = pick)
+                    Column(Modifier.weight(1f)) {
+                        Text("${s.label} · ${s.size}", style = MaterialTheme.typography.bodyLarge)
+                        Text(s.note, style = MaterialTheme.typography.bodySmall, color = muted)
                     }
                 }
-                Button(onClick = { scope.launch { dc.downloadModel() } }, modifier = Modifier.padding(top = 6.dp).heightIn(min = 48.dp)) {
-                    Text("Scarica ${label(model, model.model)}")
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                when {
+                    model.ready -> TextButton(onClick = { choosing = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Chiudi") }
+                    model.state == "notInstalled" -> {
+                        Button(onClick = { scope.launch { dc.installOllama() } }, modifier = Modifier.heightIn(min = 48.dp)) { Text(if (model.strata) "Apri la pagina di Strata sul PC" else "Apri il download sul PC") }
+                        OutlinedButton(onClick = { scope.launch { dc.loadModel() } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Ricontrolla") }
+                    }
+                    model.strata -> OutlinedButton(onClick = { scope.launch { dc.loadModel() } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Ricontrolla") }
+                    else -> Button(onClick = { scope.launch { dc.downloadModel() } }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Scarica ${model.label}") }
                 }
             }
         }
         model.pullError?.let { Text(it, color = Tokens.warn, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
     }
 }
-
-private fun label(m: LocalModelInfo, name: String) = m.suggested.firstOrNull { it.name == name }?.label ?: name
 
 @Composable
 private fun CloudOffer(state: DocumentsUiState) {

@@ -135,10 +135,10 @@ addresses are accepted.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/documents/model` | `{state: ready\|modelMissing\|notInstalled, model, installed: [..], pulling?, pullPercent?, pullError?, ollamaUrl, suggested: [{name, label, size, note}]}` |
-| PUT | `/documents/model` | `{ollamaUrl?, localModel?}` (400 for a non-local address or a bad name) |
+| GET | `/documents/model` | `{state: ready\|modelMissing\|notInstalled\|checking, engine: ollama\|strata, detail?, installCommand?, model, installed: [..], pulling?, pullPercent?, pullError?, ollamaUrl, suggested: [{name, label, size, note}]}` |
+| PUT | `/documents/model` | `{ollamaUrl?, localModel?}`; `strata:qwen4-35b-compact` runs in Strata, any other name in Ollama (400 for a non-local address or a bad name) |
 | POST | `/documents/model/pull?model=` | downloads the chosen model through Ollama in the background (progress in GET); `model=embedding` downloads the embedding model instead. GET also reports `embeddingModel` and `embeddingReady`. |
-| POST | `/documents/model/install` | opens Ollama's download page on the PC. |
+| POST | `/documents/model/install` | opens the page of the missing program (Ollama or Strata) on the PC. |
 
 Actions (category `documents`, take a file `id` from `files.search`): `documents.summarize`, `documents.extract`
 (`private: {fields: [{label, value}], dates: [{what, date: yyyy-MM-dd}]}`), `documents.ask` (`{id, question}`),

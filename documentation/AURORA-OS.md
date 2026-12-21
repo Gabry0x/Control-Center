@@ -18,13 +18,14 @@ Aurora OS è la scheda dell'app con sei moduli: **Comandi**, **Ambienti**, **Fil
 | [Ollama](https://ollama.com/download) (gratis) | fa girare i modelli sul PC, senza internet | circa 1 GB |
 | Modello **gemma3:4b** | legge e riassume i documenti, trova scadenze e attività | circa 3,3 GB |
 | Modello **embeddinggemma-2:270m** (EmbeddingGemma 2, solo testo) | ricerca per significato in File e Memoria | circa 0,35 GB |
+| Facoltativo, al posto di gemma3:4b: **Qwen4 35B Compact** con [Strata](https://github.com/Niko1221/Strata) | documenti con un modello molto più grande, più lento | decine di GB (li mostra Strata) |
 | Facoltativo: modello **embeddinggemma-2:740m** (EmbeddingGemma 2 con le immagini) | trova anche le foto da cosa mostrano; se lo usi, sostituisce il 270m | circa 1,3 GB |
 
 I modelli sono piccoli apposta e si caricano solo quando servono (si scaricano dalla memoria 2 minuti dopo l'ultimo
 uso). Funzionano anche senza scheda video, solo più lenti.
 
-**Mai due modelli insieme.** Aurora usa un modello alla volta: prima di caricare EmbeddingGemma scarica Gemma 3 4B dalla
-memoria, e viceversa. Mentre Gemma legge un documento (e per 2 minuti dopo), la preparazione delle foto e dei file in
+**Mai due modelli insieme.** Aurora usa un modello alla volta: prima di caricare EmbeddingGemma scarica dalla
+memoria quello dei documenti (Gemma o Qwen4), e viceversa. Mentre legge un documento (e per 2 minuti dopo), la preparazione delle foto e dei file in
 sottofondo si mette in pausa e poi riparte da sola. Così il PC non deve mai tenere tutti e due i modelli in memoria.
 
 ---
@@ -77,6 +78,25 @@ ollama pull gemma3:4b
 ```
 
 Per provarlo: *Aurora OS → File*, cerca un PDF, toccalo e scegli **Riassumi, dati e scadenze, domande**.
+
+### In alternativa: Qwen4 35B Compact con Strata
+
+Serve una scheda NVIDIA RTX con almeno 6 GB e 32 GB di RAM. Ollama resta installato: lo usa EmbeddingGemma.
+
+1. Installa l'app di Strata e scarica da lì **Qwen4-35B-A3B Compact**.
+2. Installa anche **Strata Terminal**, che Aurora usa per avviarlo di nascosto (trova da solo il modello già scaricato).
+   Apri *PowerShell* sul PC, incolla questo comando dell'autore di Strata e premi Invio:
+
+   ```
+   irm -TimeoutSec 120 https://github.com/Niko1221/Strata/releases/latest/download/install.ps1 | iex
+   ```
+
+3. Nell'app: *Aurora OS → Documenti → Cambia → Qwen4 35B Compact*. Il primo controllo dura qualche secondo.
+
+Da lì funziona come con Gemma: il modello si carica quando chiedi qualcosa su un documento e lascia la memoria 2 minuti
+dopo. Resta acceso solo il piccolo server di Strata (porta `18433`, raggiungibile solo dal PC). Contesto 32K, memoria
+della conversazione int8, ragionamento spento per rispondere prima. Quando usi Aurora **chiudi il modello nell'app di
+Strata**: è un altro motore, occuperebbe la stessa scheda video e Aurora non lo può scaricare.
 
 ## Passo 5. Scarica EmbeddingGemma 2 (ricerca per significato)
 
@@ -187,8 +207,10 @@ scadenza oggi e domani.
 | «Serve Ollama sul PC» anche dopo averlo installato | Controlla che l'icona di Ollama ci sia vicino all'orologio; se no, avvialo dal menu Start. Poi riapri la pagina. |
 | Il download del modello si ferma con un errore | Controlla la connessione e lo spazio su disco, poi premi di nuovo Scarica (oppure usa `ollama pull …`). |
 | I riassunti sono molto lenti | È normale la prima volta (il modello si carica). Chiudi i giochi pesanti: liberano la memoria della scheda video. |
+| Con Strata: «non trova Qwen4 35B Compact sul PC» | Apri l'app di Strata e controlla che il Compact sia scaricato del tutto. Aurora non avvia mai da sola un download così grande. |
+| Con Strata: errore di memoria | Chiudi il modello nell'app di Strata, i giochi e i programmi pesanti, poi riprova. Per fermare anche il server: `strata launch --stop` in PowerShell. |
 | La ricerca per significato non trova niente | Aspetta che la riga dica «Attiva su … file»; i file senza testo (video, e foto senza il 740M) si trovano solo per nome e cartella. |
-| «Foto guardate» non avanza | È in pausa mentre Gemma legge un documento: riparte 2 minuti dopo. Controlla anche che il 740M sia scaricato. |
+| «Foto guardate» non avanza | È in pausa mentre il modello legge un documento: riparte 2 minuti dopo. Controlla anche che il 740M sia scaricato. |
 | Il PC rallenta quando cerco nelle foto | Imposta `OLLAMA_MAX_LOADED_MODELS=1` (vedi Passo 5) e chiudi i giochi: liberano la scheda video. |
 | L'app dice «PC non collegato» | PC acceso, agent avviato, stessa rete Wi‑Fi. Se serve, ricollega col QR (Passo 2). |
 

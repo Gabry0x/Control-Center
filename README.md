@@ -203,7 +203,7 @@ vero di un ambiente, passo per passo. Dati di esempio.</sub>
 - **Ambienti**: un tocco (o «attiva l'ambiente Lavoro») apre le app giuste e mette le finestre sul loro monitor.
 - **File**: ricerca nelle sole cartelle autorizzate, per nome, contenuto e, con EmbeddingGemma 2 locale, per
   significato; rinomina, sposta, copia e Cestino spenti finché non li accendi, sempre con conferma.
-- **Documenti**: riassunti, dati, scadenze e domande su PDF, Word, Excel con Gemma 3 4B sul PC; l'AI online solo se lo
+- **Documenti**: riassunti, dati, scadenze e domande su PDF, Word, Excel con Gemma 3 4B (o Qwen4 35B Compact con Strata) sul PC; l'AI online solo se lo
   chiedi, una volta per volta. Crea anche documenti Word, PDF e Markdown.
 - **Memoria**: le note di Aurora (su Drive se vuoi) per area, con collegamenti e revisione di quello che ha imparato.
 - **Progetti**: attività, scadenze e priorità; Aurora chiede sempre prima di cambiare, propone le attività trovate in

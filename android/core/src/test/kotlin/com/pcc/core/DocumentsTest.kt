@@ -248,6 +248,11 @@ class DocumentsTest {
             """{"state":"ready","model":"gemma3:4b","installed":["gemma3:4b"],"pulling":null,"pullPercent":null,"ollamaUrl":"http://127.0.0.1:11434","suggested":[{"name":"gemma3:1b","label":"Gemma 3 1B","size":"0,8 GB","note":"leggero"}],"extra":1}""")
         assertTrue(m.ready)
         assertEquals("Gemma 3 1B", m.suggested.single().label)
+        assertFalse(m.strata, "a PC that does not say the engine uses Ollama")
+        val q = ActionJson.json.decodeFromString(LocalModelInfo.serializer(),
+            """{"state":"checking","model":"strata:qwen4-35b-compact","engine":"strata","detail":null,"installCommand":"irm x | iex","suggested":[{"name":"strata:qwen4-35b-compact","label":"Qwen4 35B Compact"}]}""")
+        assertTrue(q.strata && q.checking && !q.ready)
+        assertEquals("Qwen4 35B Compact", q.label)
         assertEquals("31 luglio 2028", DocumentsController.italianDate("2028-07-31"))
         assertEquals("boh", DocumentsController.italianDate("boh"))
         assertEquals("Documenti", DocumentsController.place("Documenti", " / "))

@@ -33,6 +33,9 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public PcControlCenter.Core.Documents.DocumentSettingsStore? DocumentSettings { get; init; }
     /// <summary>HTTP handler for Ollama (tests); null = real network to the local Ollama.</summary>
     public HttpMessageHandler? OllamaHandler { get; init; }
+    /// <summary>Strata's command line and server (tests: fakes).</summary>
+    public PcControlCenter.Core.Documents.IStrataTerminal? StrataTerminal { get; init; }
+    public HttpMessageHandler? StrataHandler { get; init; }
     /// <summary>Aurora's online model and its name, for documents the user agreed to send; null = none.</summary>
     public Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? CloudModel { get; init; }
     /// <summary>Aurora's memory notes (shared with Aurora), for saving document summaries in Memoria.</summary>
@@ -73,8 +76,12 @@ public static class BuiltinPlugins
             new PcControlCenter.Core.FileSearch.FileIndex(Path.Combine(dataDirectory, "files", "index.db")), p.RecycleBin, time: p.Time);
         var projects = p.Projects ?? new PcControlCenter.Core.Projects.ProjectStore(() => Path.Combine(dataDirectory, "memoria"), p.Time);
         var docSettings = p.DocumentSettings ?? new PcControlCenter.Core.Documents.DocumentSettingsStore(Path.Combine(dataDirectory, "documents", "settings.json"));
-        // One client for Ollama: it never keeps Gemma 3 4B and EmbeddingGemma in memory together.
-        var ollama = new PcControlCenter.Core.Documents.OllamaTextModel(() => docSettings.Current, p.OllamaHandler) { Time = p.Time };
+        // One client for Ollama and Strata: it never keeps the documents model and EmbeddingGemma in memory together.
+        var ollama = new PcControlCenter.Core.Documents.OllamaTextModel(() => docSettings.Current, p.OllamaHandler)
+        {
+            Time = p.Time,
+            Strata = new PcControlCenter.Core.Documents.StrataEngine(() => docSettings.Current, p.StrataTerminal, p.StrataHandler) { Time = p.Time },
+        };
         // Search by meaning: EmbeddingGemma in the same local Ollama, used only once the user has downloaded it
         // (the multimodal 740M when search in pictures is on and installed).
         fileSearch.Embedder ??= new PcControlCenter.Core.FileSearch.OllamaEmbedder(ollama, p.Time, () => fileSearch.Folders.Options.ImagesByMeaning);

@@ -66,6 +66,18 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Prossima versione]
+
+### Aggiunto
+- **Documenti con Qwen4 35B Compact** (Aurora OS → Documenti → Cambia), al posto di Gemma 3 4B: Aurora lo avvia con
+  Strata quando serve, e dopo 2 minuti senza domande la memoria si libera. Mai insieme a EmbeddingGemma, che resta su
+  Ollama. Serve Strata Terminal: i passi sono nella [guida](documentation/AURORA-OS.md).
+- Il modello dei documenti si può cambiare anche quando quello scelto è già pronto.
+
+### Corretto
+- I documenti lunghi non si fermano più dopo 60 secondi (25 se chiesti ad Aurora in chat): dall'app possono durare fino
+  a 15 minuti, in chat poco più di 3.
+
 ## [4.2.2] - 2026-12-21
 
 ### Corretto

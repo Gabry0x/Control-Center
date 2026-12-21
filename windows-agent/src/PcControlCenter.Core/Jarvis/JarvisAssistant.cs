@@ -95,6 +95,11 @@ public sealed class JarvisAssistant
     public bool SmartToolSelection { get; set; } = true;
     /// <summary>Per-tool execution timeout.</summary>
     public TimeSpan ToolTimeout { get; set; } = TimeSpan.FromSeconds(25);
+    /// <summary>Most a slow action (a document read by the local model) may take in the chat: the app waits 4 minutes for a reply.</summary>
+    public TimeSpan SlowToolTimeout { get; set; } = TimeSpan.FromSeconds(200);
+
+    private TimeSpan TimeoutFor(string actionType) =>
+        _engine.FindDescriptor(actionType)?.Timeout is { } t && t > ToolTimeout ? (t < SlowToolTimeout ? t : SlowToolTimeout) : ToolTimeout;
     /// <summary>Long-term memory (notes in a folder, possibly synchronised with a cloud drive); null = none.</summary>
     public AuroraNotes? Notes { get; init; }
     /// <summary>Search by meaning in the notes (local embedding model); null = by words only.</summary>
@@ -1333,7 +1338,8 @@ public sealed class JarvisAssistant
         ActionResult result;
         using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
-            timeout.CancelAfter(ToolTimeout);
+            var limit = TimeoutFor(def.ActionType);
+            timeout.CancelAfter(limit);
             try
             {
                 result = await _engine.ExecuteAsync(new ActionRequest { Action = action, Source = ActionSource.Ai }, timeout.Token);
@@ -1349,7 +1355,7 @@ public sealed class JarvisAssistant
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                result = ActionResult.Fail($"{def.Name} timed out after {ToolTimeout.TotalSeconds:0} s");
+                result = ActionResult.Fail($"{def.Name} timed out after {TimeoutFor(def.ActionType).TotalSeconds:0} s");
             }
         }
         var status = result.Status.ToString().ToLowerInvariant();
