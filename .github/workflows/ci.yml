@@ -2,7 +2,8 @@ name: CI
 
 # Minutes budget (private repo, 3000 min/month, Windows runners count x2):
 # - branches are checked by their pull request only (no second run on push), main on push after the merge;
-# - documentation-only changes skip CI;
+# - CI starts only when code or build files change (not docs, scripts or the other workflows);
+# - each job builds only if its own side (or shared/) changed since the last green run (.github/scripts/changed.sh);
 # - the agent tests run on Linux (they target net8.0), and the Windows desktop agent (tray + SMTC) is cross-compiled
 #   there too; the real Windows publish runs only on main after the merge (and in the release);
 # - a newer push to the same PR/branch cancels the older run; every job has a timeout.
@@ -10,13 +11,14 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**", "documentation/**", "LICENSE", ".github/workflows/screenshots.yml"]
+    paths: ["windows-agent/**", "android/**", "shared/**", ".github/workflows/ci.yml", ".github/scripts/**", "!**.md"]
   pull_request:
-    paths-ignore: ["**.md", "docs/**", "documentation/**", "LICENSE", ".github/workflows/screenshots.yml"]
+    paths: ["windows-agent/**", "android/**", "shared/**", ".github/workflows/ci.yml", ".github/scripts/**", "!**.md"]
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read # changed.sh looks up the last green run
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -27,32 +29,47 @@ jobs:
     name: Windows Agent (tests + desktop build on Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.changes.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: .github/scripts/changed.sh windows-agent shared
       - uses: actions/setup-dotnet@v4
+        if: steps.changes.outputs.changed == 'true'
         with:
           dotnet-version: 8.0.x
       - uses: actions/cache@v4
+        if: steps.changes.outputs.changed == 'true'
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('windows-agent/**/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
       - name: Test
+        if: steps.changes.outputs.changed == 'true'
         working-directory: windows-agent
         run: dotnet test --configuration Release --logger "trx;LogFileName=results.trx"
       - name: Vulnerable dependencies
+        if: steps.changes.outputs.changed == 'true'
         working-directory: windows-agent
         shell: pwsh
         run: |
           dotnet list package --vulnerable --include-transitive | Tee-Object -Variable out
           if ($out -match "has the following vulnerable packages") { Write-Error "Vulnerable packages found"; exit 1 }
       - name: Publish desktop agent (tray + SMTC), cross-compiled
+        if: steps.changes.outputs.changed == 'true'
         working-directory: windows-agent
         run: dotnet publish src/PcControlCenter.Agent -c Release -r win-x64 --self-contained true -p:WindowsDesktop=true -p:PublishSingleFile=true -p:EnableWindowsTargeting=true -o ../publish/agent
 
   windows-agent:
     name: Windows Agent (desktop publish on Windows)
-    if: github.event_name != 'pull_request'
+    needs: agent-tests
+    if: github.event_name != 'pull_request' && needs.agent-tests.outputs.changed == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -75,22 +92,33 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: .github/scripts/changed.sh android shared
       - uses: actions/setup-java@v5
+        if: steps.changes.outputs.changed == 'true'
         with:
           distribution: temurin
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.changes.outputs.changed == 'true'
       - name: Core unit tests, debug APK and lint
+        if: steps.changes.outputs.changed == 'true'
         working-directory: android
         run: |
           set -o pipefail
           ./gradlew :core:test :app:assembleDebug :app:testDebugUnitTest :app:lintDebug --no-daemon 2>&1 | tee build.log
       - name: Dashboard UI tests (drag, resize, add/remove, window sizes)
+        if: steps.changes.outputs.changed == 'true'
         timeout-minutes: 15
         working-directory: android
         run: ./gradlew -p ui-tests test --no-daemon
       - name: Report Kotlin compiler errors as annotations
-        if: failure()
+        if: failure() && steps.changes.outputs.changed == 'true'
         working-directory: android
         run: |
           # "e: file:///home/runner/.../File.kt:12:5 message" -> GitHub annotation on the file
