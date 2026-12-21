@@ -232,7 +232,7 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     /** A typed or dictated request. Long timeout: the AI may chain several tools. */
     /** [place]: where the phone is (see Weather.auroraPlace), for the weather of the day's briefing. */
     suspend fun jarvisAsk(text: String, rid: String? = null, place: JsonObject? = null): JsonElement =
-        jarvis("POST", "/ask", buildJsonObject { put("text", text); if (rid != null) put("rid", rid); if (place != null) put("place", place) }, timeoutMs = 240_000)
+        jarvis("POST", "/ask", buildJsonObject { put("text", text); if (rid != null) put("rid", rid); if (place != null) put("place", place) }, timeoutMs = 960_000)
     suspend fun jarvisStop(): JsonElement = jarvis("POST", "/stop")
     suspend fun jarvisClear(): JsonElement = jarvis("POST", "/clear")
     suspend fun jarvisClearMemory(): JsonElement = jarvis("DELETE", "/memory")

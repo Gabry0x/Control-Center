@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.3.1](#431---2026-12-22) | 2026-12-22 | Aurora aspetta che il modello sul PC si avvii |
 | [4.3.0](#430---2026-12-21) | 2026-12-21 | Qwen4 35B sul PC per documenti, email e note private, foto |
 | [4.2.2](#422---2026-12-21) | 2026-12-21 | La chat di Aurora non si chiude più quando scrivi |
 | [4.2.1](#421---2026-12-21) | 2026-12-21 | Schermo sempre acceso, luminosità al minimo quando non lo tocchi |
@@ -66,6 +67,12 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.3.1] - 2026-12-22
+
+### Corretto
+- **Aurora aspetta che Qwen4 si avvii**: l'app smetteva di aspettare dopo 90 secondi senza risposta, e la chat
+  interrompeva la lettura dopo 200 secondi. Ora una richiesta che usa il modello sul PC può durare fino a 15 minuti.
 
 ## [4.3.0] - 2026-12-21
 

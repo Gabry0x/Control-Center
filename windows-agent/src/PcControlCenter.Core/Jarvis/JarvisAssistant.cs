@@ -95,8 +95,10 @@ public sealed class JarvisAssistant
     public bool SmartToolSelection { get; set; } = true;
     /// <summary>Per-tool execution timeout.</summary>
     public TimeSpan ToolTimeout { get; set; } = TimeSpan.FromSeconds(25);
-    /// <summary>Most a slow action (a document read by the local model) may take in the chat: the app waits 4 minutes for a reply.</summary>
-    public TimeSpan SlowToolTimeout { get; set; } = TimeSpan.FromSeconds(200);
+    /// <summary>
+    /// Most a slow action (the local model loading, then reading) may take in the chat; the app waits 16 minutes for a reply.
+    /// </summary>
+    public TimeSpan SlowToolTimeout { get; set; } = TimeSpan.FromMinutes(15);
 
     private TimeSpan TimeoutFor(string actionType) =>
         _engine.FindDescriptor(actionType)?.Timeout is { } t && t > ToolTimeout ? (t < SlowToolTimeout ? t : SlowToolTimeout) : ToolTimeout;

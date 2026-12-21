@@ -22,7 +22,11 @@ class OkHttpTransport(private val client: OkHttpClient) : HttpTransport {
         val body = request.body?.toRequestBody((request.headers["Content-Type"] ?: "application/json").toMediaType())
         val builder = Request.Builder().url(request.url).method(request.method, body ?: if (request.method in setOf("POST", "PUT")) ByteArray(0).toRequestBody() else null)
         request.headers.forEach { (k, v) -> if (!k.equals("Content-Type", true)) builder.header(k, v) }
-        val call = client.newBuilder().callTimeout(request.timeoutMs, TimeUnit.MILLISECONDS).build().newCall(builder.build())
+        // A slow answer (a model on the PC still loading) sends nothing for minutes: the request's own limit must rule,
+        // not the client's shorter read timeout.
+        val call = client.newBuilder().callTimeout(request.timeoutMs, TimeUnit.MILLISECONDS)
+            .readTimeout(maxOf(request.timeoutMs, client.readTimeoutMillis.toLong()), TimeUnit.MILLISECONDS)
+            .build().newCall(builder.build())
         return suspendCancellableCoroutine { cont ->
             cont.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
