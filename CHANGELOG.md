@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.2.2](#422---2026-12-21) | 2026-12-21 | La chat di Aurora non si chiude più quando scrivi |
 | [4.2.1](#421---2026-12-21) | 2026-12-21 | Schermo sempre acceso, luminosità al minimo quando non lo tocchi |
 | [4.2.0](#420---2026-12-21) | 2026-12-21 | Scadenze del frigo, frasi tue per Aurora, «mandamelo sul telefono» |
 | [4.1.1](#411---2026-12-20) | 2026-12-20 | Si possono scegliere i file .json di Firebase |
@@ -64,6 +65,14 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.2.2] - 2026-12-21
+
+### Corretto
+- **Scrivere ad Aurora sul telefono**: toccando «Scrivi ad Aurora…» la tastiera si apriva e si richiudeva subito, e
+  non si riusciva a scrivere. Con la tastiera aperta lo schermo diventava più basso che largo, la pagina passava alla
+  disposizione affiancata del tablet, il campo di testo veniva ricreato e perdeva il cursore. Ora la disposizione si
+  sceglie sulla misura dello schermo senza la tastiera, quindi resta quella del telefono mentre scrivi.
 
 ## [4.2.1] - 2026-12-21
 Pull request: [#64](https://github.com/Gabry0x/Control-Center/pull/64).

@@ -45,6 +45,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -248,7 +251,11 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
         // Center stage. Phone: hologram, state and words in a column, controls at the bottom. Tablet or a wide window:
         // hologram on the left, words and controls on the right. A big window also shows the conversation on the side.
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val wide = maxWidth > maxHeight * 1.15f
+            // Shape decided on the height WITHOUT the keyboard: with it, a phone held upright looked "wide", the layout
+            // switched to side by side, the text field was rebuilt and lost focus, the keyboard closed and the screen
+            // went back again (4.2.2: "la chat si chiude subito quando scrivo").
+            val keyboard = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
+            val wide = maxWidth > (maxHeight + keyboard) * 1.15f
             val big = wide && maxWidth >= 1000.dp
             val stageWidth = if (big) maxWidth - 300.dp else maxWidth
             val holoSize = if (wide) minOf(maxHeight * 0.9f, stageWidth * 0.5f) else minOf(maxWidth * 0.92f, maxHeight * 0.52f)
