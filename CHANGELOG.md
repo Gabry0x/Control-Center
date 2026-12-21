@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.2.1](#421---2026-12-21) | 2026-12-21 | Schermo sempre acceso, luminosità al minimo quando non lo tocchi |
 | [4.2.0](#420---2026-12-21) | 2026-12-21 | Scadenze del frigo, frasi tue per Aurora, «mandamelo sul telefono» |
 | [4.1.1](#411---2026-12-20) | 2026-12-20 | Si possono scegliere i file .json di Firebase |
 | [4.1.0](#410---2026-12-20) | 2026-12-20 | Notifiche sul telefono: promemoria, briefing, email, appuntamenti |
@@ -63,6 +64,16 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.2.1] - 2026-12-21
+Pull request: [#64](https://github.com/Gabry0x/Control-Center/pull/64).
+
+### Aggiunto
+- **Schermo sempre acceso** (Impostazioni → Aspetto → Schermo, spento di serie): con l'app aperta il telefono non va
+  mai in stand-by. Dopo un po' che non tocchi lo schermo la luminosità scende al minimo; al primo tocco torna al
+  massimo. Il tempo si sceglie tra 15 s, 30 s, 1 min (predefinito), 2, 5 e 10 min. Il tocco che riaccende lo schermo
+  non preme niente, così non si avvia un comando per sbaglio. Anche i tasti del volume e «Aurora, svegliati» lo
+  riportano al massimo. Con l'app chiusa o in secondo piano valgono di nuovo luminosità e stand-by di Android.
 
 ## [4.2.0] - 2026-12-21
 Pull request: [#62](https://github.com/Gabry0x/Control-Center/pull/62), [#63](https://github.com/Gabry0x/Control-Center/pull/63).

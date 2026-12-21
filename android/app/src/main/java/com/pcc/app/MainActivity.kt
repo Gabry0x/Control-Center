@@ -89,6 +89,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontWeight
 import com.pcc.app.ui.theme.Tokens
 import com.pcc.core.model.RiskLevel
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 
 val LocalContainer = staticCompositionLocalOf<AppContainer> { error("No container") }
@@ -105,6 +106,7 @@ private val tabs = listOf(
 class MainActivity : ComponentActivity() {
     private val pairingLink = mutableStateOf<Uri?>(null)
     private val spotifyCallback = mutableStateOf<Uri?>(null)
+    private lateinit var screenAwake: ScreenAwake
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -117,6 +119,12 @@ class MainActivity : ComponentActivity() {
         hideNavigationBar()
         handle(intent)
         val container = (application as PccApplication).container
+        // Schermo sempre acceso: follows the setting, and Aurora's wake phrase brightens the screen again.
+        screenAwake = ScreenAwake(window)
+        lifecycleScope.launch {
+            container.settings.state.collect { screenAwake.configure(it.keepScreenOn, it.dimAfterSeconds) }
+        }
+        lifecycleScope.launch { container.jarvis.wakeEvents.collect { screenAwake.wake() } }
         setContent {
             val settings by container.settings.state.collectAsStateWithLifecycle()
             PccTheme(settings.theme, settings.accent, effects = settings.hudEffects) {
@@ -127,6 +135,17 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean =
+        if (::screenAwake.isInitialized && screenAwake.onTouch(ev)) true else super.dispatchTouchEvent(ev)
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (::screenAwake.isInitialized) screenAwake.wake()
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onResume() { super.onResume(); screenAwake.onVisible(true) }
+    override fun onPause() { super.onPause(); screenAwake.onVisible(false) }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 
