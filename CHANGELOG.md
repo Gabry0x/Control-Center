@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.2.0](#420---2026-12-21) | 2026-12-21 | Frasi tue per Aurora, «mandamelo sul telefono» |
 | [4.1.1](#411---2026-12-20) | 2026-12-20 | Si possono scegliere i file .json di Firebase |
 | [4.1.0](#410---2026-12-20) | 2026-12-20 | Notifiche sul telefono: promemoria, briefing, email, appuntamenti |
 | [4.0.1](#401---2026-12-20) | 2026-12-20 | Foto per significato, un modello alla volta |
@@ -63,7 +64,8 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Non ancora rilasciata]
+## [4.2.0] - 2026-12-21
+Pull request: [#62](https://github.com/Gabry0x/Control-Center/pull/62).
 
 ### Aggiunto
 - **Frasi tue per Aurora**, senza AI (niente attesa, niente token): Impostazioni → Voce e ascolto → **Frasi tue**.
