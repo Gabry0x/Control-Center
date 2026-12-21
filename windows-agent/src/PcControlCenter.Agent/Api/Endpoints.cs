@@ -150,6 +150,7 @@ public static class Endpoints
         SpotifyEndpoints.Map(secured);
         GoogleEndpoints.Map(secured);
         PushEndpoints.Map(secured);
+        FridgeEndpoints.Map(secured);
         LocalDataEndpoints.Map(secured);
         CommandEndpoints.Map(secured);
         WorkspaceEndpoints.Map(secured);

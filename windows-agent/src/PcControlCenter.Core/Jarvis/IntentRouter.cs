@@ -16,6 +16,10 @@ public enum IntentKind
     SmartPower, SmartBrightness, NowPlaying,
     /// <summary>"che temperatura c'è in casa?": the temperatures read from the Smart Life account.</summary>
     HomeTemperature,
+    /// <summary>"cosa scade prima?", "cosa c'è nel frigo?", "cosa sta per scadere?" (slot days when limited).</summary>
+    FridgeList,
+    /// <summary>"ho finito il latte", "le uova sono finite", "togli lo yogurt dal frigo" (slot item).</summary>
+    FridgeRemove,
 }
 
 /// <summary>One tool call of a plan. <see cref="Fallback"/> runs only when this step fails (e.g. app not installed → web site).</summary>
@@ -85,7 +89,7 @@ public static partial class IntentRouter
         // Email and calendar requests ("cerca l'ultima email di…", "apri l'appuntamento di domani") go to the AI and its
         // Gmail/Calendar tools: the local search, open-app and WhatsApp patterns would misread them.
         if (ToolSelector.IsMailRequest(t) || ToolSelector.IsCalendarRequest(t)) return null;
-        var plan = Messaging(t) ?? Volume(t) ?? Media(t) ?? TimeAndDate(t) ?? SmartHome(t);
+        var plan = Fridge(t) ?? Messaging(t) ?? Volume(t) ?? Media(t) ?? TimeAndDate(t) ?? SmartHome(t);
         if (plan is not null) return plan;
         // "metti Blinding Lights", "fammi sentire qualcosa di rilassante": the AI picks the music (spotify_play_music).
         if (IsPlayMusic(t)) return null;
@@ -274,6 +278,41 @@ public static partial class IntentRouter
         if (m.Success && Number(m.Groups["n"].Value) is int level && level is >= 1 and <= 100 && Device(m.Groups["w"].Value, m.Groups["x"].Value) is { } dimmed)
             return new(IntentKind.SmartBrightness, [new("set_light_brightness", A(("device", dimmed), ("level", level)))], S(("device", dimmed), ("level", level.ToString(CultureInfo.InvariantCulture)))) { AiIfNotFound = true };
         return null;
+    }
+
+    // ------------------------------------------------------------------ fridge
+
+    private const string Art = @"(?:(?:il|lo|la|i|gli|le|l|un|uno|una|del|dello|della|dei|degli|delle|quel|quella|quei|quelle|quello)\s+)?";
+
+    private static IntentPlan? Fridge(string t)
+    {
+        var n = Norm(t);
+        if (Regex.IsMatch(n, @"^(?:(?:dimmi|sai dirmi|mi dici|fammi sapere)\s+)?(?:che cosa|cosa|che|quale cibo|quali cibi|cos)\s+(?:mi\s+)?(?:scade|scadra|scadono|scadranno)\s+(?:per primo|per prima|prima|per primi|presto|a breve)(?:\s+(?:nel|in)\s+frigo(?:rifero)?)?$")
+            || Regex.IsMatch(n, @"^(?:(?:dimmi|sai dirmi|mi dici)\s+)?(?:che cosa|cosa|che|cos)\s+(?:c e|ce|ho|abbiamo|e rimasto|resta)\s+(?:nel|in)\s+frigo(?:rifero)?$")
+            || Regex.IsMatch(n, @"^(?:che cosa|cosa|cos|c e qualcosa(?: che)?|qualcosa)\s+(?:sta|stanno)\s+per\s+scadere(?:\s+(?:nel|in)\s+frigo(?:rifero)?)?$")
+            || Regex.IsMatch(n, @"^(?:(?:dimmi|leggimi|fammi sentire)\s+)?(?:le\s+)?scadenze\s+(?:del|nel|in)\s+frigo(?:rifero)?$")
+            || Regex.IsMatch(n, @"^(?:cosa|che cosa|cos)\s+(?:scade|scadra)\s+(?:oggi|domani)$"))
+        {
+            var days = Regex.IsMatch(n, @"per scadere|presto|a breve") ? "3" : Regex.IsMatch(n, @"oggi$") ? "0" : Regex.IsMatch(n, @"domani$") ? "1" : null;
+            return new(IntentKind.FridgeList, [new("list_fridge", days is null ? new JsonObject() : A(("within_days", int.Parse(days, CultureInfo.InvariantCulture))))], S(("days", days)));
+        }
+
+        // "ho finito il latte", "abbiamo finito le uova", "il latte è finito", "non c'è più lo yogurt", "togli/cancella il latte dal frigo".
+        // Without "frigo" the words could be anything ("ho finito il capitolo"): when no such food is in the list the
+        // request goes to the AI instead (AiIfNotFound).
+        string? item = null;
+        var inFridge = false;
+        Match m;
+        if ((m = Regex.Match(n, @"^(?:ho|abbiamo|hanno|ha)\s+(?:finito|mangiato tutt[oaie]|buttato(?: via)?|consumato)\s+" + Art + @"(?<x>.{2,40}?)(?:\s+(?<f>(?:nel|del|dal|in)\s+frigo(?:rifero)?))?$")).Success
+            || (m = Regex.Match(n, @"^" + Art + @"(?<x>.{2,40}?)\s+(?:e|sono|e gia|sono gia)\s+(?:finit[oaie]|scadut[oaie] e (?:l ho|li ho|le ho|la ho) buttat[oaie])$")).Success
+            || (m = Regex.Match(n, @"^(?:non\s+(?:c e|ce|ci sono)\s+piu|e finito|sono finit[ie]|e finita)\s+" + Art + @"(?<x>.{2,40}?)(?:\s+(?<f>(?:nel|in)\s+frigo(?:rifero)?))?$")).Success
+            || (m = Regex.Match(n, @"^(?:togli|toglimi|cancella|elimina|rimuovi|leva)\s+" + Art + @"(?<x>.{2,40}?)\s+(?<f>(?:dal|dalla lista del|dalle scadenze del)\s+frigo(?:rifero)?|dalle scadenze|dalla lista delle scadenze)$")).Success)
+        {
+            item = m.Groups["x"].Value.Trim();
+            inFridge = m.Groups["f"].Success;
+        }
+        if (item is null || Regex.IsMatch(item, @"\b(?:di|che|e|perche|quando|se|per|lavoro|compiti|libro|film|serie|gioco|partita|capitolo|esame|turno)\b")) return null;
+        return new(IntentKind.FridgeRemove, [new("remove_fridge_item", A(("item", item)))], S(("item", item))) { AiIfNotFound = !inFridge };
     }
 
     /// <summary>

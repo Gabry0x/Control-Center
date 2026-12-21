@@ -59,6 +59,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.HearingDisabled
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
@@ -204,6 +205,13 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
     }
     val speech by c.jarvis.voice.speech.collectAsStateWithLifecycle()
     var historyOpen by rememberSaveable { mutableStateOf(false) }
+    // Fridge scanner: the fridge button at the top or «scansiona una confezione» (said in the last minute).
+    var scanOpen by rememberSaveable { mutableStateOf(false) }
+    val scanAsked by c.jarvis.scanRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(scanAsked) {
+        if (scanAsked > 0 && System.currentTimeMillis() - scanAsked < 60_000 && connected) scanOpen = true
+        if (scanAsked > 0) c.jarvis.scanHandled()
+    }
 
     // Night sky: a faint aurora glow from the top, deep dark below.
     Box(Modifier.fillMaxSize().background(Color(0xFF06050B)).drawBehind {
@@ -229,6 +237,9 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
             IconButton(onClick = { c.jarvis.voice.setSpeakReplies(!speak) }) {
                 Icon(if (speak) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, if (speak) "Non leggere le risposte" else "Leggi le risposte ad alta voce",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = { scanOpen = true }, enabled = connected) {
+                Icon(Icons.Rounded.Kitchen, "Scansiona una confezione per il frigo", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = { historyOpen = true }) { Icon(Icons.Rounded.History, "Conversazione", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Impostazioni Aurora") }
@@ -313,6 +324,10 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
             }
         }
     }
+    }
+    if (scanOpen) com.pcc.app.features.auroraos.FridgeScanDialog { notice ->
+        scanOpen = false
+        notice?.let { scope.launch { snackbar.showSnackbar(it) } }
     }
     if (historyOpen) ModalBottomSheet(onDismissRequest = { historyOpen = false }) {
         Row(Modifier.fillMaxWidth().padding(horizontal = Tokens.pad), verticalAlignment = Alignment.CenterVertically) {

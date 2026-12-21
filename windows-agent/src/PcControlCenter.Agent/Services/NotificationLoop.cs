@@ -9,10 +9,10 @@ namespace PcControlCenter.Agent.Services;
 /// <summary>
 /// What turns into a notification on the phone: reminders and timers when they are due, the morning briefing at the
 /// chosen time, a long research when it is ready, Aurora's questions while no app is open, new important emails and
-/// appointments about to start. One light loop (every 15 s; Gmail every 3 minutes, Calendar every 2) and nothing
+/// appointments about to start, food in the fridge about to expire (once a day). One light loop (every 15 s; Gmail every 3 minutes, Calendar every 2) and nothing
 /// at all while Firebase is not configured or no phone is registered.
 /// </summary>
-public sealed class NotificationLoop(PushService push, ReminderStore reminders, GoogleAccount google, JarvisAssistant assistant,
+public sealed class NotificationLoop(PushService push, ReminderStore reminders, PcControlCenter.Core.Fridge.FridgeStore fridge, GoogleAccount google, JarvisAssistant assistant,
     JarvisConfirmations confirmations, string dataDirectory, ILogger<NotificationLoop> log) : BackgroundService
 {
     public static readonly TimeSpan Tick = TimeSpan.FromSeconds(15);
@@ -23,6 +23,9 @@ public sealed class NotificationLoop(PushService push, ReminderStore reminders, 
     private readonly GoogleAlerts _alerts = new(new GoogleApi(google), TimeProvider.System);
     private readonly HashSet<string> _researchNotified = new();
     private string BriefingStatePath => Path.Combine(dataDirectory, "push", "briefing-last.txt");
+    private string FridgeStatePath => Path.Combine(dataDirectory, "push", "fridge-last.txt");
+    /// <summary>The fridge check is done also when the PC is switched on later in the day.</summary>
+    public static readonly TimeSpan FridgeWindow = TimeSpan.FromHours(14);
     private DateTimeOffset _lastMail = DateTimeOffset.MinValue, _lastCalendar = DateTimeOffset.MinValue;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -65,6 +68,14 @@ public sealed class NotificationLoop(PushService push, ReminderStore reminders, 
             await push.NotifyAsync(PushKind.Briefing, "Buongiorno da Aurora", text, "briefing:" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture), TimeSpan.FromHours(4), ct);
         }
 
+        if (o.Fridge && PushOptions.TryTime(o.FridgeTime, out var fridgeAt) && now.TimeOfDay >= fridgeAt && now.TimeOfDay < fridgeAt + FridgeWindow
+            && LastDay(FridgeStatePath) != now.Date && !o.InQuietHours(now.TimeOfDay))
+        {
+            SaveDay(FridgeStatePath, now.Date);
+            if (fridge.Alert(o.FridgeDays) is { } m)
+                await push.NotifyAsync(PushKind.Fridge, m.Title, m.Body, "fridge:" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture), TimeSpan.FromHours(12), ct);
+        }
+
         if (!google.IsConnected) return;
         if (o.Mail && now - _lastMail >= MailEvery)
         {
@@ -105,15 +116,18 @@ public sealed class NotificationLoop(PushService push, ReminderStore reminders, 
         _ = push.NotifyAsync(PushKind.Research, "Ricerca pronta: " + t.Goal, body + " Chiedi ad Aurora di leggertela.", "research:" + t.Id, TimeSpan.FromDays(1));
     }
 
-    private DateTime? LastBriefing()
+    private DateTime? LastBriefing() => LastDay(BriefingStatePath);
+    private void SaveBriefing(DateTime day) => SaveDay(BriefingStatePath, day);
+
+    private static DateTime? LastDay(string path)
     {
-        try { return File.Exists(BriefingStatePath) && DateTime.TryParseExact(File.ReadAllText(BriefingStatePath).Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null; }
+        try { return File.Exists(path) && DateTime.TryParseExact(File.ReadAllText(path).Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null; }
         catch (IOException) { return null; }
     }
 
-    private void SaveBriefing(DateTime day)
+    private static void SaveDay(string path, DateTime day)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(BriefingStatePath)!);
-        File.WriteAllText(BriefingStatePath, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
     }
 }

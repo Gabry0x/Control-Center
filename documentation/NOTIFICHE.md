@@ -42,6 +42,7 @@ Dopo il passo 6 puoi cancellare i file dal telefono.
 | Domande di Aurora | Quando Aurora aspetta il tuo sì (per esempio dati sensibili) e nessuna app è aperta | Suona comunque |
 | Email importanti | Nuove email non lette che Gmail segna come importanti, niente newsletter (controllo ogni 3 minuti) | Aspetta |
 | Appuntamenti | 5, 10, 15, 30 o 60 minuti prima (controllo ogni 2 minuti) | Aspetta |
+| Scadenze del frigo | Una volta al giorno all'ora scelta (09:00 di base): cosa scade entro 0, 1, 2, 3 o 5 giorni e cosa è già scaduto (vedi [FRIGO.md](FRIGO.md)) | Aspetta |
 
 Ogni tipo si accende o spegne in *Notifiche*; l'orario di silenzio di base è 23:00–07:00. Ogni tipo ha anche il suo
 canale in Android (Impostazioni del telefono → App → PC Control Center → Notifiche), per scegliere suono e vibrazione.

@@ -8,7 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
-| [4.2.0](#420---2026-12-21) | 2026-12-21 | Frasi tue per Aurora, «mandamelo sul telefono» |
+| [4.2.0](#420---2026-12-21) | 2026-12-21 | Scadenze del frigo, frasi tue per Aurora, «mandamelo sul telefono» |
 | [4.1.1](#411---2026-12-20) | 2026-12-20 | Si possono scegliere i file .json di Firebase |
 | [4.1.0](#410---2026-12-20) | 2026-12-20 | Notifiche sul telefono: promemoria, briefing, email, appuntamenti |
 | [4.0.1](#401---2026-12-20) | 2026-12-20 | Foto per significato, un modello alla volta |
@@ -65,7 +65,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
 ## [4.2.0] - 2026-12-21
-Pull request: [#62](https://github.com/Gabry0x/Control-Center/pull/62).
+Pull request: [#62](https://github.com/Gabry0x/Control-Center/pull/62), [#63](https://github.com/Gabry0x/Control-Center/pull/63).
 
 ### Aggiunto
 - **Frasi tue per Aurora**, senza AI (niente attesa, niente token): Impostazioni → Voce e ascolto → **Frasi tue**.
@@ -77,6 +77,15 @@ Pull request: [#62](https://github.com/Gabry0x/Control-Center/pull/62).
 - **«Mandamelo sul telefono»**: l'ultima risposta di Aurora arriva come notifica, con il pulsante **Copia**, anche
   nell'orario di silenzio. Funziona anche «scrivimi sul telefono la lista della spesa»: Aurora prepara il testo e lo
   manda. Servono le notifiche già collegate (Impostazioni → Notifiche).
+- **Frigo (Aurora OS → Frigo, o il frigorifero in alto nella schermata di Aurora, o «Aurora, scansiona una confezione»)**: si apre la fotocamera, che legge il **codice a barre** (il nome del
+  prodotto arriva da Open Food Facts, gratis) e la **data di scadenza stampata**, anche se stanno su lati diversi e in
+  qualsiasi ordine. Tutto letto sul telefono con ML Kit, anche offline: niente AI e niente token. Si può correggere o
+  scrivere la data a mano, e scegliere «da consumarsi entro» o «preferibilmente entro».
+- **Aurora e il frigo**: «cosa scade prima?», «cosa c'è nel frigo?», «cosa sta per scadere?» e «ho finito il latte»
+  hanno risposta immediata sul PC, senza modello AI. «Ho messo in frigo la mozzarella, scade il 28» la aggiunge.
+- **Notifica delle scadenze**: una volta al giorno (alle 9, si cambia in Impostazioni → Notifiche) il telefono riceve
+  cosa scade oggi, domani o entro 2 giorni, e cosa è già scaduto. Rispetta il silenzio notturno.
+- La lista sta nella cartella della memoria di Aurora (`frigo/frigo.json`, anche su Drive se è lì), con i backup giornalieri.
 
 ## [4.1.1] - 2026-12-20
 Pull request: [#61](https://github.com/Gabry0x/Control-Center/pull/61).

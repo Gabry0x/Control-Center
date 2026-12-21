@@ -11,7 +11,7 @@ namespace PcControlCenter.Plugins.Notifications;
 /// <summary>What a notification is about: each kind has its own switch in the app and its own Android channel.</summary>
 public static class PushKind
 {
-    public const string Reminder = "reminder", Briefing = "briefing", Research = "research", Question = "question", Mail = "mail", Calendar = "calendar", Test = "test";
+    public const string Reminder = "reminder", Briefing = "briefing", Research = "research", Question = "question", Mail = "mail", Calendar = "calendar", Fridge = "fridge", Test = "test";
     /// <summary>Text the user asked Aurora to send to the phone ("mandamelo sul telefono"), with a Copy button.</summary>
     public const string Note = "note";
 
@@ -32,6 +32,11 @@ public sealed class PushOptions
     public bool Calendar { get; set; } = true;
     /// <summary>Minutes before an appointment.</summary>
     public int CalendarLeadMinutes { get; set; } = 15;
+    /// <summary>Food in the fridge about to expire: one notification a day at <see cref="FridgeTime"/>.</summary>
+    public bool Fridge { get; set; } = true;
+    public string FridgeTime { get; set; } = "09:00";
+    /// <summary>How many days before the expiry date to warn (0 = only on the day).</summary>
+    public int FridgeDays { get; set; } = 2;
     public bool Quiet { get; set; } = true;
     public string QuietFrom { get; set; } = "23:00";
     public string QuietTo { get; set; } = "07:00";
@@ -39,7 +44,7 @@ public sealed class PushOptions
     public bool Allows(string kind) => kind switch
     {
         PushKind.Reminder => Reminders, PushKind.Briefing => Briefing, PushKind.Research => Research, PushKind.Question => Questions,
-        PushKind.Mail => Mail, PushKind.Calendar => Calendar, _ => true,
+        PushKind.Mail => Mail, PushKind.Calendar => Calendar, PushKind.Fridge => Fridge, _ => true,
     };
 
     public static bool TryTime(string? text, out TimeSpan time) =>
@@ -61,6 +66,8 @@ public sealed class PushOptions
         if (!TryTime(copy.QuietFrom, out _)) copy.QuietFrom = d.QuietFrom;
         if (!TryTime(copy.QuietTo, out _)) copy.QuietTo = d.QuietTo;
         copy.CalendarLeadMinutes = Math.Clamp(copy.CalendarLeadMinutes, 1, 120);
+        if (!TryTime(copy.FridgeTime, out _)) copy.FridgeTime = d.FridgeTime;
+        copy.FridgeDays = Math.Clamp(copy.FridgeDays, 0, 7);
         return copy;
     }
 }

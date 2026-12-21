@@ -160,9 +160,16 @@ class JarvisController(
      * Sends a typed or spoken request. The answer also arrives as a "line" event; it's read aloud when enabled and,
      * when it ends with a question, the phone listens for the reply straight after.
      */
+    private val _scanRequested = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    /** When the user last asked to scan a food package (0 = never): Aurora's screen opens the fridge scanner. */
+    val scanRequested: kotlinx.coroutines.flow.StateFlow<Long> = _scanRequested
+    fun scanHandled() { _scanRequested.value = 0L }
+
     fun submit(text: String) {
         val request = text.trim()
         if (request.isEmpty() || _asking.value) return
+        // «scansiona una confezione», «aggiungi una scadenza»: the fridge scanner opens on the phone, nothing goes to the PC.
+        if (com.pcc.core.commands.FridgeController.isScanRequest(request)) { _scanRequested.value = System.currentTimeMillis(); resumeWaiting(); return }
         val heardAt = System.currentTimeMillis()
         val recognitionMs = input.endOfSpeechAt.takeIf { it > 0 && heardAt - it < 30_000 }?.let { heardAt - it }
         scope.launch {

@@ -193,7 +193,7 @@ to the audit log (it records "confirmation asked").
 Push notifications through Firebase Cloud Messaging of the user's own project. Data-only messages
 `{v:"1", e:base64(nonce12 | AES-256-GCM ciphertext | tag16)}`, associated data `pcc-push-v1`, key = 32 bytes generated
 by each phone and given only to the PC; plaintext `{kind, title, body, tag, at}`, kind one of `reminder`, `briefing`,
-`research`, `question`, `mail`, `calendar`, `test`.
+`research`, `question`, `mail`, `calendar`, `fridge`, `test`.
 
 | Method | Path | Notes |
 |---|---|---|
@@ -202,13 +202,31 @@ by each phone and given only to the PC; plaintext `{kind, title, body, tag, at}`
 | DELETE | `/push/firebase` | forgets the project and every registered phone |
 | PUT | `/push/device` | `{token, key}` (FCM token, base64 32-byte key) for the calling device → status |
 | DELETE | `/push/device` | the calling device stops receiving |
-| PUT | `/push/options` | `{reminders, briefing, briefingTime, research, questions, mail, calendar, calendarLeadMinutes, quiet, quietFrom, quietTo}` → status |
+| PUT | `/push/options` | `{reminders, briefing, briefingTime, research, questions, mail, calendar, calendarLeadMinutes, fridge, fridgeTime, fridgeDays, quiet, quietFrom, quietTo}` → status |
 | POST | `/push/test` | sends a test → status with `sent` |
 | GET | `/push/reminders` | `[{id, text, timer, due, when}]` |
 | DELETE | `/push/reminders/{id}` | |
 
 Actions for Aurora (no confirmation, they only notify): `reminders.set` (`set_reminder`: text, in_minutes or at),
 `reminders.list`, `reminders.cancel`. Revoking a device (`DELETE /devices/{id}`) also unregisters it.
+
+## Frigo (`/fridge`, module `com.pcc.fridge`)
+
+Expiry dates of the food in the fridge, in Aurora's memory folder (`frigo/frigo.json`). The date is read on the phone
+(ML Kit); the PC only keeps the list and looks product names up by barcode on Open Food Facts (only the barcode is sent).
+`item = {id, name, expires (yyyy-MM-dd), kind ("scadenza" | "tmc"), barcode?, daysLeft, when}`.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/fridge` | `{items:[item]}`, the one expiring first at the top |
+| POST | `/fridge` | `{name, expires, kind?, barcode?}` → `{items}`; 400 with an Italian `error` |
+| PUT | `/fridge/{id}` | `{name?, expires?, kind?}` → `{items}` |
+| DELETE | `/fridge/{id}` | → `{items}` ("finito") |
+| GET | `/fridge/product/{barcode}` | `{found, barcode, name?, quantity?, source: "lista" | "openfoodfacts"}` |
+
+Actions for Aurora (no confirmation): `fridge.list` (`list_fridge`, within_days?), `fridge.add` (`add_fridge_item`: name,
+expires, kind?), `fridge.remove` (`remove_fridge_item`: item, all?). Local fast path: «cosa scade prima?», «ho finito il latte».
+Daily push `fridge` at `fridgeTime` for what expires within `fridgeDays` days.
 
 ## Smart home (`com.pcc.smarthome`)
 

@@ -167,6 +167,14 @@ fun NotificationsPage(onBack: (() -> Unit)?) {
                 SettingsSwitchRow("Ricerca pronta", "Quando una ricerca lunga è finita", o.research, { save(o.copy(research = it)) }, enabled = connected)
                 RowDivider()
                 SettingsSwitchRow("Domande di Aurora", "Quando aspetta il tuo sì e l'app è chiusa", o.questions, { save(o.copy(questions = it)) }, enabled = connected)
+                RowDivider()
+                SettingsSwitchRow("Scadenze del frigo", "Il cibo che sta per scadere, una volta al giorno", o.fridge, { save(o.copy(fridge = it)) }, enabled = connected)
+                if (o.fridge) {
+                    TimeField("Ora dell'avviso", o.fridgeTime, connected) { save(o.copy(fridgeTime = it)) }
+                    val ahead = listOf(0, 1, 2, 3, 5)
+                    SettingsChoiceRow("Quanto prima", null, ahead.map { if (it == 0) "il giorno stesso" else if (it == 1) "1 giorno" else "$it giorni" },
+                        ahead.indexOf(o.fridgeDays).coerceAtLeast(0), { save(o.copy(fridgeDays = ahead[it])) }, enabled = connected)
+                }
             }
             SettingsSection("Google") {
                 SettingsSwitchRow("Email importanti", "Nuove email che Gmail segna come importanti (niente newsletter)", o.mail, { save(o.copy(mail = it)) }, enabled = connected)
@@ -180,7 +188,7 @@ fun NotificationsPage(onBack: (() -> Unit)?) {
                 SettingsNote("Servono Gmail e Calendario collegati in Account e collegamenti → Google.")
             }
             SettingsSection("Orario di silenzio") {
-                SettingsSwitchRow("Silenzio di notte", "Email, appuntamenti, ricerche e briefing aspettano; promemoria e domande suonano comunque", o.quiet,
+                SettingsSwitchRow("Silenzio di notte", "Email, appuntamenti, ricerche, briefing e frigo aspettano; promemoria e domande suonano comunque", o.quiet,
                     { save(o.copy(quiet = it)) }, enabled = connected)
                 if (o.quiet) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TimeField("Dalle", o.quietFrom, connected, Modifier.weight(1f), inline = true) { save(o.copy(quietFrom = it)) }

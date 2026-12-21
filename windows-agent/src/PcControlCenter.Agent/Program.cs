@@ -53,8 +53,11 @@ PcControlCenter.Core.Jarvis.AuroraNotes? auroraNotes = null;
 // Projects live in the same memory folder (progetti/progetti.json); the folder is known once the settings are read.
 Func<string>? memoryFolder = null;
 var projectStore = new PcControlCenter.Core.Projects.ProjectStore(() => memoryFolder?.Invoke() ?? Path.Combine(options.DataDirectory, "jarvis", "notes"));
+// Fridge expiry dates, in the same memory folder (frigo/frigo.json) so phone and tablet see the same list.
+var fridgeStore = new PcControlCenter.Core.Fridge.FridgeStore(() => memoryFolder?.Invoke() ?? Path.Combine(options.DataDirectory, "jarvis", "notes"));
+var productLookup = new PcControlCenter.Plugins.Fridge.OpenFoodFactsLookup(cachePath: Path.Combine(options.DataDirectory, "fridge", "products.json"));
 platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions,
-    CloudModel = () => documentsCloud?.Invoke(), Memory = () => auroraNotes, Projects = projectStore };
+    CloudModel = () => documentsCloud?.Invoke(), Memory = () => auroraNotes, Projects = projectStore, Fridge = fridgeStore };
 // Notifications on the phone (Firebase Cloud Messaging of the user's own project, content encrypted per phone) and
 // the reminders and timers Aurora sets, which arrive as notifications.
 var push = new PcControlCenter.Plugins.Notifications.PushService(new ProtectedSecretVault(Path.Combine(options.DataDirectory, "push", "secrets.bin")),
@@ -206,7 +209,9 @@ builder.Services.AddSingleton(sp =>
 });
 builder.Services.AddSingleton(push);
 builder.Services.AddSingleton(reminders);
-builder.Services.AddHostedService(sp => new NotificationLoop(push, reminders, google, sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisAssistant>(),
+builder.Services.AddSingleton(fridgeStore);
+builder.Services.AddSingleton<PcControlCenter.Plugins.Fridge.IProductLookup>(productLookup);
+builder.Services.AddHostedService(sp => new NotificationLoop(push, reminders, fridgeStore, google, sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisAssistant>(),
     jarvisConfirmations, options.DataDirectory, sp.GetRequiredService<ILogger<NotificationLoop>>()));
 builder.Services.AddSingleton<HardwareHub>();
 builder.Services.AddSingleton<ProcessMetrics>();
