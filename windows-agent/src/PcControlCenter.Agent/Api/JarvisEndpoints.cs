@@ -10,6 +10,7 @@ namespace PcControlCenter.Agent.Api;
 /// <param name="Place">Where the phone is (the place of its weather widget), for the weather of the day's briefing.</param>
 public sealed record JarvisAskRequest(string Text, string? Rid = null, BriefingPlace? Place = null);
 public sealed record JarvisConfirmRequest(bool Approve);
+public sealed record JarvisPhrasesRequest(List<AuroraPhrase>? Phrases);
 public sealed record JarvisTtsRequest(string Text, string Voice, string Rate = "+0%", string Pitch = "+0Hz");
 public sealed record JarvisEvalRequest(List<string>? Models);
 public sealed record JarvisSettingsRequest(bool? Enabled, string? BaseUrl, string? Model, List<string>? FallbackModels, int? TimeoutSeconds, string? ApiKey, bool ClearApiKey = false,
@@ -48,6 +49,13 @@ public static class JarvisEndpoints
             return new { ok = false, error = $"{s.BaseUrl} unreachable: {e.Message}", models = new List<string>() };
         }
     }
+
+    /// <summary>The list for the app, with the actions it can offer (macro names come from the app itself).</summary>
+    private static object PhrasesJson(AuroraPhraseDocument doc) => new
+    {
+        phrases = doc.Phrases, updatedAt = doc.UpdatedAt, actions = AuroraPhrases.Actions,
+        defaultDelay = AuroraPhrases.DefaultDelay, minDelay = AuroraPhrases.MinDelay, maxDelay = AuroraPhrases.MaxDelay,
+    };
 
     private static JsonObject ChatGptStatus(ChatGptAccount account, ChatGptClient chatGpt)
     {
@@ -145,6 +153,14 @@ public static class JarvisEndpoints
 
         j.MapPost("/confirm/{id}", (string id, JarvisConfirmRequest req, JarvisConfirmations confirm) =>
             confirm.Answer(id, req.Approve) ? Results.Ok(new { id, approved = req.Approve }) : Results.NotFound(new { error = "This request has expired or was already answered" }));
+
+        // The user's own phrases ("buonanotte Aurora" → spegni il PC): the app sends the whole list.
+        j.MapGet("/phrases", ([Microsoft.AspNetCore.Mvc.FromServices] AuroraPhrases phrases) => Results.Ok(PhrasesJson(phrases.Current)));
+        j.MapPut("/phrases", (JarvisPhrasesRequest req, [Microsoft.AspNetCore.Mvc.FromServices] AuroraPhrases phrases) =>
+        {
+            try { return Results.Ok(PhrasesJson(phrases.Replace(req.Phrases ?? new List<AuroraPhrase>()))); }
+            catch (ArgumentException e) { return Results.BadRequest(new { error = e.Message }); }
+        });
 
         j.MapGet("/settings", (JarvisSettingsStore settings) => Results.Ok(settings.ToJson()));
 

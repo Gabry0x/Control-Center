@@ -12,9 +12,11 @@ namespace PcControlCenter.Plugins.Notifications;
 public static class PushKind
 {
     public const string Reminder = "reminder", Briefing = "briefing", Research = "research", Question = "question", Mail = "mail", Calendar = "calendar", Test = "test";
+    /// <summary>Text the user asked Aurora to send to the phone ("mandamelo sul telefono"), with a Copy button.</summary>
+    public const string Note = "note";
 
-    /// <summary>Reminders, timers and Aurora's questions ring also in the quiet hours: the user asked for them or Aurora is waiting.</summary>
-    public static bool IgnoresQuietHours(string kind) => kind is Reminder or Question or Test;
+    /// <summary>Reminders, timers, Aurora's questions and what the user just asked to receive ring also in the quiet hours.</summary>
+    public static bool IgnoresQuietHours(string kind) => kind is Reminder or Question or Test or Note;
 }
 
 /// <summary>Which notifications the user wants (Impostazioni → Notifiche), saved on the PC.</summary>
@@ -78,6 +80,10 @@ public sealed record FirebaseClientConfig(string ProjectId, string AppId, string
 public sealed class PushService
 {
     public const string AppPackage = "com.pcc.app";
+    /// <summary>Longest text accepted with "mandamelo sul telefono".</summary>
+    public const int MaxNoteChars = 2400;
+    /// <summary>What of it is sent: encrypted and in base64 it stays inside Firebase's 4 kB per message.</summary>
+    public const int MaxNoteBytes = 2600;
     public const string Scope = "https://www.googleapis.com/auth/firebase.messaging";
     private static readonly byte[] Aad = "pcc-push-v1"u8.ToArray();
     private const string AccountKey = "push.serviceAccount", ClientKey = "push.client", DevicesKey = "push.devices";
@@ -243,7 +249,7 @@ public sealed class PushService
             {
                 var payload = JsonSerializer.SerializeToUtf8Bytes(new
                 {
-                    kind, title = Cut(title, 120), body = Cut(body, 1500), tag = tag ?? kind + ":" + Guid.NewGuid().ToString("N")[..8],
+                    kind, title = Cut(title, 120), body = kind == PushKind.Note ? CutBytes(body, MaxNoteBytes) : Cut(body, 1500), tag = tag ?? kind + ":" + Guid.NewGuid().ToString("N")[..8],
                     at = Time.GetUtcNow().ToUnixTimeMilliseconds(),
                 });
                 var message = new JsonObject
@@ -347,4 +353,14 @@ public sealed class PushService
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     private static string Cut(string s, int max) => s.Length <= max ? s : s[..max].TrimEnd() + "…";
+
+    /// <summary>At most <paramref name="maxBytes"/> in UTF-8 (accents take two bytes), cut between characters.</summary>
+    public static string CutBytes(string s, int maxBytes)
+    {
+        if (Encoding.UTF8.GetByteCount(s) <= maxBytes) return s;
+        var n = Math.Min(s.Length, maxBytes);
+        while (n > 0 && Encoding.UTF8.GetByteCount(s.AsSpan(0, n)) > maxBytes - 3) n--;
+        if (n > 0 && char.IsHighSurrogate(s[n - 1])) n--;
+        return s[..n].TrimEnd() + "…";
+    }
 }

@@ -65,6 +65,17 @@ class JarvisController(
     private val _ears = MutableStateFlow(Ears.OFF)
     /** What the phone's microphone is doing for Aurora. */
     val ears: StateFlow<Ears> = _ears.asStateFlow()
+    private val _phrases = MutableStateFlow<List<com.pcc.core.jarvis.AuroraPhrase>>(emptyList())
+    /** The user's own phrases, as the PC has them ("buonanotte Aurora" → spegni il PC). */
+    val phrases: StateFlow<List<com.pcc.core.jarvis.AuroraPhrase>> = _phrases.asStateFlow()
+    @Volatile private var phraseKeys: Set<String> = emptySet()
+
+    /** The list as the PC saved it: also the phrases that wake Aurora when said with her name. */
+    fun setPhrases(list: List<com.pcc.core.jarvis.AuroraPhrase>) {
+        _phrases.value = list
+        phraseKeys = list.flatMap { it.phrases }.map(WakePhrase::key).filter { it.isNotEmpty() }.toSet()
+    }
+
     private val _heard = MutableStateFlow<String?>(null)
     /** The words heard so far while listening for a request. */
     val heard: StateFlow<String?> = _heard.asStateFlow()
@@ -141,6 +152,8 @@ class JarvisController(
         runCatching { c.jarvisState() }
             .onSuccess { _ui.value = JarvisReducer.fromState(it) }
             .onFailure { e -> _ui.update { it.copy(loaded = true, error = if (e.message?.contains("404") == true || e.message?.contains("Agent error 404") == true) "Aggiorna l'agent sul PC per usare Aurora" else e.message) } }
+        // An older agent has no phrases (404): nothing to wake on but the usual phrases.
+        runCatching { c.auroraPhrases() }.onSuccess { setPhrases(it.phrases) }
     }
 
     /**
@@ -331,7 +344,7 @@ class JarvisController(
             val error = attempt.error
             if (_ears.value != Ears.WAKE) return@listen
             _ears.value = Ears.OFF
-            val match = WakePhrase.matchAny(results)
+            val match = WakePhrase.matchAny(results, phraseKeys)
             if (match != null) { failures = 0; woke(match.request); return@listen }
             val pause = when (error) {
                 // Silence or other speech: listen again right away.

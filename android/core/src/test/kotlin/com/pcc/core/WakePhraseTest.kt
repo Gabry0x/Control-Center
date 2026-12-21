@@ -49,4 +49,16 @@ class WakePhraseTest {
         assertFalse(WakePhrase.asksQuestion("Ti chiedi perché? Perché è tardi."))
         assertFalse(WakePhrase.asksQuestion(""))
     }
+
+    @Test fun `the user's own phrases wake Aurora with the name before or after`() {
+        val custom = setOf(WakePhrase.key("buonanotte"), WakePhrase.key("serata film, Aurora"))
+        assertEquals(setOf("buonanotte", "serata film"), custom)
+        assertEquals("buonanotte", WakePhrase.match("buonanotte Aurora", custom)?.request)
+        assertEquals("buonanotte", WakePhrase.match("Aurora, buonanotte", custom)?.request)
+        assertEquals("serata film", WakePhrase.match("ehi Aurora serata film", custom)?.request)
+        assertNull(WakePhrase.match("buonanotte a tutti Aurora", custom))
+        assertNull(WakePhrase.match("Aurora buonanotte a tutti", custom))
+        assertNull(WakePhrase.match("buonanotte", custom)) // without the name the phone keeps waiting
+        assertNull(WakePhrase.match("Aurora buonanotte")) // not one of the user's phrases
+    }
 }

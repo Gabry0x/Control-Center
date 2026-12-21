@@ -63,6 +63,19 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non ancora rilasciata]
+
+### Aggiunto
+- **Frasi tue per Aurora**, senza AI (niente attesa, niente token): Impostazioni → Voce e ascolto → **Frasi tue**.
+  Scrivi una o più frasi e cosa deve fare Aurora: spegnere, riavviare, sospendere o bloccare il PC, eseguire una macro,
+  aprire un sito o rispondere soltanto. Esempio: «buonanotte Aurora» (o «Aurora, buonanotte») spegne il PC. La frase
+  deve essere esattamente quella, con il nome prima, dopo o senza; detta con il nome sveglia Aurora sul telefono come
+  «Aurora, svegliati». L'azione l'hai scelta tu nell'app, quindi parte senza chiedere conferma sul telefono; spegnimento
+  e riavvio aspettano 30 secondi (da 10 a 600) e intanto «Aurora annulla» li ferma. Le frasi sono salvate sul PC.
+- **«Mandamelo sul telefono»**: l'ultima risposta di Aurora arriva come notifica, con il pulsante **Copia**, anche
+  nell'orario di silenzio. Funziona anche «scrivimi sul telefono la lista della spesa»: Aurora prepara il testo e lo
+  manda. Servono le notifiche già collegate (Impostazioni → Notifiche).
+
 ## [4.1.1] - 2026-12-20
 Pull request: [#61](https://github.com/Gabry0x/Control-Center/pull/61).
 
