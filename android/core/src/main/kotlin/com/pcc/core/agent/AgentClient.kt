@@ -408,6 +408,18 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         override suspend fun deleteTask(id: String, taskId: String) = call("DELETE", "/projects/${enc(id)}/tasks/${enc(taskId)}", project, timeoutMs = 15_000)
     }
 
+    /** Fridge expiry dates in Aurora's memory folder on the PC; product names by barcode (Open Food Facts, via the PC). */
+    val fridge: com.pcc.core.commands.FridgeApi get() = object : com.pcc.core.commands.FridgeApi {
+        private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
+        private val list = com.pcc.core.commands.FridgeList.serializer()
+        private fun body(r: com.pcc.core.commands.FridgeRequest) = json.encodeToString(com.pcc.core.commands.FridgeRequest.serializer(), r)
+        override suspend fun list() = call("GET", "/fridge", list, timeoutMs = 15_000)
+        override suspend fun add(item: com.pcc.core.commands.FridgeRequest) = call("POST", "/fridge", list, body(item), timeoutMs = 15_000)
+        override suspend fun update(id: String, item: com.pcc.core.commands.FridgeRequest) = call("PUT", "/fridge/${enc(id)}", list, body(item), timeoutMs = 15_000)
+        override suspend fun remove(id: String) = call("DELETE", "/fridge/${enc(id)}", list, timeoutMs = 15_000)
+        override suspend fun product(barcode: String) = call("GET", "/fridge/product/${enc(barcode)}", com.pcc.core.commands.ProductName.serializer(), timeoutMs = 12_000)
+    }
+
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
     val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }

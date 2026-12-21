@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.2.0](#420---2026-12-21) | 2026-12-21 | Scadenze del frigo: scansioni la confezione, Aurora ti avvisa |
 | [4.1.1](#411---2026-12-20) | 2026-12-20 | Si possono scegliere i file .json di Firebase |
 | [4.1.0](#410---2026-12-20) | 2026-12-20 | Notifiche sul telefono: promemoria, briefing, email, appuntamenti |
 | [4.0.1](#401---2026-12-20) | 2026-12-20 | Foto per significato, un modello alla volta |
@@ -62,6 +63,20 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.2.0] - 2026-12-21
+Pull request: [#63](https://github.com/Gabry0x/Control-Center/pull/63).
+
+### Aggiunto
+- **Frigo (Aurora OS → Frigo)**: «Scansiona confezione» apre la fotocamera, che legge il **codice a barre** (il nome del
+  prodotto arriva da Open Food Facts, gratis) e la **data di scadenza stampata**, anche se stanno su lati diversi e in
+  qualsiasi ordine. Tutto letto sul telefono con ML Kit, anche offline: niente AI e niente token. Si può correggere o
+  scrivere la data a mano, e scegliere «da consumarsi entro» o «preferibilmente entro».
+- **Aurora e il frigo**: «cosa scade prima?», «cosa c'è nel frigo?», «cosa sta per scadere?» e «ho finito il latte»
+  hanno risposta immediata sul PC, senza modello AI. «Ho messo in frigo la mozzarella, scade il 28» la aggiunge.
+- **Notifica delle scadenze**: una volta al giorno (alle 9, si cambia in Impostazioni → Notifiche) il telefono riceve
+  cosa scade oggi, domani o entro 2 giorni, e cosa è già scaduto. Rispetta il silenzio notturno.
+- La lista sta nella cartella della memoria di Aurora (`frigo/frigo.json`, anche su Drive se è lì), con i backup giornalieri.
 
 ## [4.1.1] - 2026-12-20
 Pull request: [#61](https://github.com/Gabry0x/Control-Center/pull/61).

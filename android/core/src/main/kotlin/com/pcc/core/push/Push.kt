@@ -22,6 +22,10 @@ data class PushOptions(
     val mail: Boolean = true,
     val calendar: Boolean = true,
     val calendarLeadMinutes: Int = 15,
+    /** Food in the fridge about to expire, once a day at [fridgeTime], [fridgeDays] days ahead. */
+    val fridge: Boolean = true,
+    val fridgeTime: String = "09:00",
+    val fridgeDays: Int = 2,
     val quiet: Boolean = true,
     val quietFrom: String = "23:00",
     val quietTo: String = "07:00",

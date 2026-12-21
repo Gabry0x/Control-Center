@@ -41,7 +41,7 @@ class PushReceiver : FirebaseMessagingService() {
 
 object PushNotices {
     const val REMINDER = "reminder"; const val BRIEFING = "briefing"; const val RESEARCH = "research"; const val QUESTION = "question"
-    const val MAIL = "mail"; const val CALENDAR = "calendar"
+    const val MAIL = "mail"; const val CALENDAR = "calendar"; const val FRIDGE = "fridge"
 
     private data class Channel(val id: String, val name: String, val description: String, val importance: Int)
 
@@ -50,6 +50,7 @@ object PushNotices {
         RESEARCH -> Channel("push_research", "Ricerche pronte", "Quando una ricerca lunga di Aurora è finita", NotificationManager.IMPORTANCE_DEFAULT)
         QUESTION -> Channel("aurora_questions", "Domande di Aurora", "Quando Aurora ha bisogno del tuo sì, per esempio prima di mandare dati sensibili a un altro servizio", NotificationManager.IMPORTANCE_HIGH)
         MAIL -> Channel("push_mail", "Email importanti", "Nuove email che Gmail segna come importanti", NotificationManager.IMPORTANCE_DEFAULT)
+        FRIDGE -> Channel("push_fridge", "Scadenze del frigo", "Il cibo che sta per scadere, una volta al giorno", NotificationManager.IMPORTANCE_DEFAULT)
         CALENDAR -> Channel("push_calendar", "Appuntamenti", "Poco prima che inizi un appuntamento del calendario", NotificationManager.IMPORTANCE_HIGH)
         else -> Channel("push_reminders", "Promemoria e timer", "I promemoria e i timer che chiedi ad Aurora", NotificationManager.IMPORTANCE_HIGH)
     }
