@@ -23,12 +23,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Kitchen
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -118,7 +120,7 @@ fun FridgeSection(online: Boolean) {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) fc.startScan()
             else askCamera.launch(Manifest.permission.CAMERA)
         }, modifier = Modifier.weight(2f).heightIn(min = 52.dp)) {
-            Icon(Icons.Rounded.CameraAlt, null, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.Kitchen, null, modifier = Modifier.size(20.dp))
             Text("Scansiona confezione", modifier = Modifier.padding(start = 8.dp))
         }
         OutlinedButton(onClick = fc::newItem, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
@@ -157,6 +159,37 @@ private fun Group(title: String, items: List<FridgeItemInfo>, color: Color) {
                 }
                 TextButton(onClick = { scope.launch { fc.finished(i) } }) { Text("Finito") }
             }
+        }
+    }
+}
+
+/**
+ * The fridge scanner over any screen (Aurora's fridge button, «Aurora, scansiona una confezione»): asks for the camera
+ * the first time, closes by itself when the food is saved or the scan cancelled, then [onClosed] gets «Segnato …».
+ */
+@Composable
+fun FridgeScanDialog(onClosed: (String?) -> Unit) {
+    val fc = LocalContainer.current.fridge
+    val state by fc.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var started by remember { mutableStateOf(false) }
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) { fc.startScan(); started = true } else onClosed("Senza fotocamera puoi dirlo ad Aurora: «ho messo in frigo la mozzarella, scade il 28».")
+    }
+    LaunchedEffect(Unit) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { fc.startScan(); started = true }
+        else askCamera.launch(Manifest.permission.CAMERA)
+    }
+    LaunchedEffect(started, state.scan == null) {
+        if (started && state.scan == null) { onClosed(state.notice); fc.dismissNotice() }
+    }
+    if (state.scan == null) return
+    androidx.compose.ui.window.Dialog(onDismissRequest = fc::cancelScan,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(Tokens.radiusM))
+            .verticalScroll(rememberScrollState()).padding(8.dp)) {
+            state.error?.let { Text(it, color = Tokens.warn, style = MaterialTheme.typography.bodyMedium) }
+            ScanCard()
         }
     }
 }

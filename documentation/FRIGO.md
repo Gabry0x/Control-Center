@@ -4,7 +4,9 @@ Aurora tiene la lista di cosa c'è in frigo e di quando scade, ti dice cosa scad
 
 ## Aggiungere una confezione
 
-Nell'app: **Aurora OS → Frigo → Scansiona confezione** (la prima volta l'app chiede il permesso della fotocamera).
+Nell'app: **Aurora OS → Frigo → Scansiona confezione**, oppure nella schermata di Aurora il pulsante col **frigorifero**
+in alto (non è la fotocamera generica), oppure dillo ad Aurora: «scansiona una confezione», «aggiungi una scadenza».
+La prima volta l'app chiede il permesso della fotocamera.
 
 1. Inquadra il **codice a barre**: l'app chiede al PC il nome del prodotto (da [Open Food Facts](https://world.openfoodfacts.org),
    database libero e gratuito; parte solo il numero del codice a barre). Se non lo trova, scrivi tu il nome.

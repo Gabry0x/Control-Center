@@ -68,7 +68,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 Pull request: [#63](https://github.com/Gabry0x/Control-Center/pull/63).
 
 ### Aggiunto
-- **Frigo (Aurora OS → Frigo)**: «Scansiona confezione» apre la fotocamera, che legge il **codice a barre** (il nome del
+- **Frigo (Aurora OS → Frigo, o il frigorifero in alto nella schermata di Aurora, o «Aurora, scansiona una confezione»)**: si apre la fotocamera, che legge il **codice a barre** (il nome del
   prodotto arriva da Open Food Facts, gratis) e la **data di scadenza stampata**, anche se stanno su lati diversi e in
   qualsiasi ordine. Tutto letto sul telefono con ML Kit, anche offline: niente AI e niente token. Si può correggere o
   scrivere la data a mano, e scegliere «da consumarsi entro» o «preferibilmente entro».

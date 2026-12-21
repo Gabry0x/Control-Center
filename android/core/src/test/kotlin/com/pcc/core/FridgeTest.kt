@@ -139,4 +139,13 @@ class FridgeTest {
         assertTrue(c.state.value.items.isEmpty())
         assertEquals("Tolto Uova", c.state.value.notice)
     }
+
+    @Test
+    fun scanRequestsOpenTheCamera() {
+        listOf("Aurora, scansiona una confezione", "scannerizza la scatola", "aggiungi una scadenza", "nuova scadenza del frigo",
+            "apri la fotocamera del frigo").forEach { assertTrue(FridgeController.isScanRequest(it), it) }
+        listOf("aggiungi una scadenza al progetto tesi", "ho messo in frigo la mozzarella, scade il 28", "cosa scade prima?",
+            "aggiungi la scadenza del 28 dicembre", "metti un promemoria per la scadenza della bolletta")
+            .forEach { assertTrue(!FridgeController.isScanRequest(it), it) }
+    }
 }

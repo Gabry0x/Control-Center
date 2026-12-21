@@ -339,6 +339,19 @@ class FridgeController(private val api: () -> FridgeApi?, private val today: () 
 
         fun isBarcode(code: String) = code.length in 8..14 && code.all { it.isDigit() }
 
+        /**
+         * "scansiona una confezione", "aggiungi una scadenza", "apri la fotocamera del frigo": the app opens the scanner
+         * instead of asking the PC. Not "aggiungi una scadenza al progetto…" (projects) nor "ho messo il latte, scade il 28".
+         */
+        fun isScanRequest(text: String): Boolean {
+            val n = java.text.Normalizer.normalize(text.lowercase(Locale.ITALIAN), java.text.Normalizer.Form.NFD)
+                .replace(Regex("\\p{Mn}+"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
+            if (Regex("progett|attivit|task|calendar|appuntament|promemoria|document|contratt|bollett").containsMatchIn(n)) return false
+            return Regex("\\b(?:scansion\\w*|scanneri\\w*|scannerizz\\w*|scann\\w*)\\b").containsMatchIn(n) ||
+                Regex("\\b(?:aggiungi|segna|metti|inserisci|nuova)\\b.*\\bscadenz[ae]\\b(?!.*\\bscade\\b)").containsMatchIn(n) && !Regex("\\b\\d{1,2}\\b").containsMatchIn(n) ||
+                Regex("\\bfotocamera\\b.*\\bfrigo|\\bfrigo\\b.*\\bfotocamera").containsMatchIn(n)
+        }
+
         /** "28/12/2026", "28/12/26", "28/12" (next such day), "28.12.2026", "2026-12-28". */
         fun parseTyped(s: String, today: LocalDate): LocalDate? {
             val t = s.trim()
