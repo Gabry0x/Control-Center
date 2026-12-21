@@ -71,6 +71,8 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 ## [4.3.1] - 2026-12-22
 
 ### Corretto
+- **«La porta è usata da un altro programma»**: Aurora non riconosceva la Strata avviata da lei, quindi con Qwen4 non
+  rispondeva e non liberava la memoria prima della ricerca per significato.
 - **Aurora aspetta che Qwen4 si avvii**: l'app smetteva di aspettare dopo 90 secondi senza risposta, e la chat
   interrompeva la lettura dopo 200 secondi. Ora una richiesta che usa il modello sul PC può durare fino a 15 minuti.
 

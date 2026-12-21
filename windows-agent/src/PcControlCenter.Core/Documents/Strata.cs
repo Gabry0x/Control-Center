@@ -83,6 +83,8 @@ public sealed partial class StrataEngine
     /// <summary>About 20,000 tokens of Italian: leaves room in the 32k context for the instructions, the answer and dense text.</summary>
     public const int ReadChars = 60_000;
     private const string Family = "qwen4-35b-a3b";
+    /// <summary>What the running server calls the same family in <c>/health</c>.</summary>
+    private const string ServedFamily = "qwen4";
     /// <summary>Small pieces Strata may fetch by itself when it starts; more than this means that the model is not on the PC.</summary>
     private const double SmallDownloadGb = 1.5;
 
@@ -210,7 +212,7 @@ public sealed partial class StrataEngine
             using var resp = await _http.GetAsync(Url("/health"), timeout.Token);
             var o = JsonNode.Parse(await resp.Content.ReadAsStringAsync(timeout.Token)) as JsonObject;
             _seesPictures = o?["images"] is JsonValue i && i.TryGetValue<bool>(out var sees) && sees;
-            return o?["service"]?.ToString() == "strata" && o["family"]?.ToString() is null or "" or Family ? Server.Ours : Server.Other;
+            return o?["service"]?.ToString() == "strata" && o["family"]?.ToString() is null or "" or ServedFamily ? Server.Ours : Server.Other;
         }
         catch (HttpRequestException e) when (e.InnerException is SocketException or null) { return Server.Down; }
         catch (HttpRequestException) { return Server.Silent; }

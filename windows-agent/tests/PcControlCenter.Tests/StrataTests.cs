@@ -69,7 +69,7 @@ public class StrataTests
             switch (request.RequestUri!.AbsolutePath)
             {
                 case "/health":
-                    return Json(new JsonObject { ["status"] = "ok", ["service"] = Service, ["family"] = "qwen4-35b-a3b", ["images"] = Sees, ["loaded"] = card.Has("qwen") });
+                    return Json(new JsonObject { ["status"] = "ok", ["service"] = Service, ["family"] = "qwen4", ["images"] = Sees, ["loaded"] = card.Has("qwen") });
                 case "/unload":
                     Assert.Equal("application/json", request.Content!.Headers.ContentType!.MediaType);
                     if (Busy) return Json(new JsonObject { ["status"] = "busy" }, HttpStatusCode.Conflict);
