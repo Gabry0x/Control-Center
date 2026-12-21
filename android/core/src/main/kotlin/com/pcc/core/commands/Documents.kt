@@ -154,7 +154,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
         if (q.isEmpty()) return _state.update { it.copy(pickResults = emptyList()) }
         val f = files() ?: return fail(NO_PC)
         runCatching { f.search(q, null, null) }
-            .onSuccess { r -> _state.update { it.copy(pickResults = r.filter { x -> x.extension.lowercase() in READABLE }) } }
+            .onSuccess { r -> _state.update { it.copy(pickResults = r.filter { x -> canRead(x) }) } }
             .onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
 
@@ -350,7 +350,10 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
     companion object {
         const val NO_PC = "Collega il PC: i documenti si leggono e si elaborano lì"
 
-        /** Files the PC can read the text of (images and scans are not read). */
+        /** A document with text, or a picture the local model looks at. */
+        fun canRead(f: FoundFile): Boolean = f.picture || f.extension.lowercase() in READABLE
+
+        /** Files the PC can read the text of. */
         val READABLE = setOf(".pdf", ".docx", ".odt", ".xlsx", ".ods", ".pptx", ".odp", ".txt", ".md", ".markdown", ".rtf", ".csv", ".tsv",
             ".html", ".htm", ".json", ".xml", ".log", ".tex", ".srt")
 

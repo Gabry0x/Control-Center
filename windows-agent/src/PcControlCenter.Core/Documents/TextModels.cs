@@ -12,7 +12,13 @@ public interface ITextModel
     /// <summary>Shown to the user ("Gemma 3 4B sul PC", "Gemini").</summary>
     string Name { get; }
     bool IsLocal { get; }
+    /// <summary>Characters of a document it can read in one go, next to the instructions and the answer.</summary>
+    int ReadChars => DocumentService.ChunkChars;
     Task<string> ChatAsync(string system, string user, bool json, CancellationToken ct);
+    /// <summary>It can look at a picture.</summary>
+    bool SeesPictures => false;
+    /// <summary>A question about a picture (JPEG).</summary>
+    Task<string> LookAsync(string system, string user, byte[] jpeg, bool json, CancellationToken ct) => throw new NotSupportedException("This model does not read pictures");
 }
 
 public sealed record DocumentSettings
@@ -104,6 +110,8 @@ public sealed partial class OllamaTextModel : ITextModel
 
     /// <summary>Strata, for the big model; null = not available here.</summary>
     public StrataEngine? Strata { get; init; }
+    /// <summary>Qwen4 has four times the context of the models in Ollama: longer documents, and fewer pieces.</summary>
+    public int ReadChars => UsesStrata ? StrataEngine.ReadChars : DocumentService.ChunkChars;
     /// <summary>The user picked the model that runs in Strata for the documents.</summary>
     public bool UsesStrata => StrataEngine.Is(_settings().LocalModel);
 
@@ -230,14 +238,26 @@ public sealed partial class OllamaTextModel : ITextModel
         return true;
     }
 
-    public async Task<string> ChatAsync(string system, string user, bool json, CancellationToken ct)
+    /// <summary>Qwen4 in Strata, and the Gemma 3 sizes that come with a picture reader.</summary>
+    public bool SeesPictures => UsesStrata || _settings().LocalModel.ToLowerInvariant() is "gemma3" or "gemma3:latest" or "gemma3:4b" or "gemma3:12b" or "gemma3:27b";
+
+    public Task<string> ChatAsync(string system, string user, bool json, CancellationToken ct) => AnswerAsync(system, user, null, json, ct);
+    public Task<string> LookAsync(string system, string user, byte[] jpeg, bool json, CancellationToken ct) => AnswerAsync(system, user, jpeg, json, ct);
+
+    /// <summary>What to tell the user when the local model gave no answer.</summary>
+    public string Explain(Exception e) =>
+        e is TaskCanceledException ? "Il modello locale ci ha messo troppo. Un documento lungo conviene aprirlo da Aurora OS → Documenti, che aspetta di più"
+        : !UsesStrata ? "Il modello locale non ha risposto: Ollama è avviato?"
+        : e is InvalidOperationException ? e.Message : "Strata non ha risposto";
+
+    private async Task<string> AnswerAsync(string system, string user, byte[]? jpeg, bool json, CancellationToken ct)
     {
         var model = _settings().LocalModel;
         if (StrataEngine.Is(model))
         {
             if (Strata is null) throw new InvalidOperationException("Strata non è disponibile su questo PC");
             using var alone = await OnlyAsync(model, chat: true, background: false, ct);
-            return await Strata.ChatAsync(system, user, json, ct);
+            return await Strata.ChatAsync(system, user, jpeg, json, ct);
         }
         var body = new JsonObject
         {
@@ -247,6 +267,7 @@ public sealed partial class OllamaTextModel : ITextModel
             ["messages"] = new JsonArray(new JsonObject { ["role"] = "system", ["content"] = system }, new JsonObject { ["role"] = "user", ["content"] = user }),
             ["options"] = new JsonObject { ["num_ctx"] = ContextTokens, ["temperature"] = 0.2 },
         };
+        if (jpeg is not null) body["messages"]![1]!["images"] = new JsonArray(Convert.ToBase64String(jpeg));
         if (json) body["format"] = "json";
         using var turn = await OnlyAsync(model, chat: true, background: false, ct);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);

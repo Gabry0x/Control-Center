@@ -51,7 +51,8 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
         yield return new AnalysisHandler(this, new ActionTypeDescriptor
         {
             Type = "documents.summarize", Timeout = ModelTimeout, Title = "Summarize document", Category = "documents", ReadOnly = true,
-            Description = "Summarizes a document found with search_files. The summary is shown to the user directly and kept private from you.",
+            Description = "Summarizes a document found with search_files. The summary is shown to the user directly and kept private from you. " +
+                          "Also describes a photo or screenshot found with search_files, reading its text.",
             RequiredPermissions = new[] { P.FilesRead }, AiToolName = "summarize_document", Parameters = new[] { DocId, Cloud },
         }, async (doc, model, _, ct) =>
         {
@@ -79,7 +80,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
         yield return new AnalysisHandler(this, new ActionTypeDescriptor
         {
             Type = "documents.ask", Timeout = ModelTimeout, Title = "Ask a document", Category = "documents", ReadOnly = true,
-            Description = "Answers a question using only the text of a document found with search_files. The answer is shown to the user directly, private from you.",
+            Description = "Answers a question about a document, photo or screenshot found with search_files, using only its content. The answer is shown to the user directly, private from you.",
             RequiredPermissions = new[] { P.FilesRead }, AiToolName = "ask_document",
             Parameters = new[] { DocId, Builtin.Str("question", "The user's question", maxLength: 500) with { Private = true }, Cloud },
         }, async (doc, model, ctx, ct) =>
@@ -106,6 +107,34 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
                 : "Attività che ho trovato (non le ho ancora aggiunte):\n" + string.Join("\n", tasks.Select((t, i) => $"{i + 1}. {t.Title}" + (t.Due is { } d ? $" (entro il {d})" : "")));
             return (text, new JsonObject { ["tasks"] = new JsonArray(tasks.Select(t => (JsonNode)new JsonObject { ["title"] = t.Title, ["due"] = t.Due }).ToArray()) });
         }, "Attività");
+
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "documents.summarize_notes", Timeout = ModelTimeout, Title = "Summarize notes on the PC", Category = "documents", ReadOnly = true,
+            Description = "Reads the user's memory notes (Memoria) with the model on the PC and shows the user a summary, or the answer to a question; you never see the notes. " +
+                          "Use it when the user wants it private, local, offline or not sent online.",
+            RequiredPermissions = new[] { P.KnowledgeWrite }, AiToolName = "summarize_notes_privately",
+            Parameters = new[]
+            {
+                Builtin.Str("query", "title of a note, or the subject to look for", maxLength: 200) with { Private = true },
+                Builtin.Str("question", "a question to answer from the notes, instead of a summary", required: false, maxLength: 500) with { Private = true },
+            },
+        }, async (ctx, ct) =>
+        {
+            if (Memory() is not { } notes) return ActionResult.Fail("La memoria di Aurora non è attiva su questo PC");
+            if (!await local.IsReadyAsync(ct)) return ActionResult.Fail($"Il modello locale non è pronto ({local.Name}): si sceglie in Aurora OS → Documenti. Nessuna nota è stata letta");
+            var query = ctx.RequireString("query");
+            var found = notes.Find(query) is { } exact ? new[] { exact } : notes.Search(query, 10).Select(h => h.Note).ToArray();
+            if (found.Length == 0) return ActionResult.Ok("Nessuna nota trovata", new JsonObject { ["notes"] = 0 });
+            var text = string.Join("\n\n", found.Select(n => $"--- Nota «{n.Title}» ({n.Updated:dd/MM/yyyy})\n{n.Text}"));
+            var doc = new DocumentText(0, found.Length == 1 ? found[0].Title : $"{found.Length} note", "Memoria", text, 1);
+            try
+            {
+                var answer = ctx.GetString("question") is { Length: > 0 } q ? await docs.AskAsync(doc, q, local, ct) : await docs.SummarizeAsync(doc, local, ct);
+                return ActionResult.Ok($"{found.Length} note lette sul PC ({local.Name})", new JsonObject { ["notes"] = found.Length, ["model"] = local.Name, ["local"] = true, ["userOnly"] = answer });
+            }
+            catch (Exception e) when (e is HttpRequestException or InvalidOperationException or TaskCanceledException) { return ActionResult.Fail(local.Explain(e)); }
+        });
 
         yield return new AddProposedHandler(this);
 
@@ -152,6 +181,11 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
     /// <summary>The model for this request: local when ready; the online one only when asked (and then the engine has asked the user).</summary>
     private async Task<(ITextModel? Model, string? Problem)> PickAsync(bool wantCloud, DocumentText doc, CancellationToken ct)
     {
+        if (doc.Picture is not null)
+            return wantCloud ? (null, "Le foto le guardo solo sul PC: non le mando online")
+                : !await local.IsReadyAsync(ct) ? (null, $"Il modello locale non è pronto ({local.Name}): si sceglie in Aurora OS → Documenti")
+                : !local.SeesPictures ? (null, $"{local.Name} non legge le immagini: scegli Qwen4 35B Compact o Gemma 3 4B in Aurora OS → Documenti")
+                : (local, null);
         if (wantCloud)
             return cloud() is { } c ? (new CloudTextModel(c.Client, c.Name), null) : (null, "Il servizio AI online non è configurato");
         if (await local.IsReadyAsync(ct)) return (local, null);
@@ -162,9 +196,7 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
 
     private string NoAnswer(ITextModel model, Exception e) =>
         !model.IsLocal ? "Il servizio AI online non ha risposto"
-        : e is TaskCanceledException ? "Il modello locale ci ha messo troppo. Un documento lungo conviene aprirlo da Aurora OS → Documenti, che aspetta di più"
-        : !local.UsesStrata ? "Il modello locale non ha risposto: Ollama è avviato?"
-        : e is InvalidOperationException ? e.Message : "Strata non ha risposto";
+        : local.Explain(e);
 
     internal static bool WantsCloud(ActionDefinition a) => a.Parameters["cloud"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
     internal static long DocIdOf(ActionDefinition a) => a.Parameters["id"] is JsonValue v ? (long)Math.Round(ParameterValidator.ToDouble(v)) : 0;
@@ -194,8 +226,9 @@ public sealed class DocumentsPlugin(DocumentService docs, OllamaTextModel local,
 
         public async Task<ActionResult> ExecuteAsync(ActionExecutionContext context, CancellationToken ct)
         {
-            if (plugin.Service.Read(DocIdOf(context.Action)) is not { } doc)
-                return ActionResult.Fail("Non riesco a leggere il testo di quel file (sparito, non autorizzato, immagine o protetto): rifai la ricerca");
+            var id = DocIdOf(context.Action);
+            if ((plugin.Service.Read(id) ?? plugin.Service.ReadPicture(id)) is not { } doc)
+                return ActionResult.Fail("Non riesco a leggere quel file (sparito, non autorizzato, protetto o di un tipo che non leggo): rifai la ricerca");
             var (model, problem) = await plugin.PickAsync(WantsCloud(context.Action), doc, ct);
             if (model is null) return ActionResult.Fail(problem!);
             try

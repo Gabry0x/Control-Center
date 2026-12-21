@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using PcControlCenter.Core.Actions;
 using PcControlCenter.Core.Documents;
 using PcControlCenter.Core.FileSearch;
+using PcControlCenter.Core.Jarvis;
 using Xunit;
 
 namespace PcControlCenter.Tests;
@@ -36,6 +37,7 @@ public class StrataTests
         public bool Up { get; set; }
         public bool Busy { get; set; }
         public string Service { get; set; } = "strata";
+        public bool Sees { get; set; } = true;
         public int StartingReplies { get; set; }
         public TaskCompletionSource? HoldLaunch { get; set; }
         public TaskCompletionSource? HoldPlan { get; set; }
@@ -67,7 +69,7 @@ public class StrataTests
             switch (request.RequestUri!.AbsolutePath)
             {
                 case "/health":
-                    return Json(new JsonObject { ["status"] = "ok", ["service"] = Service, ["family"] = "qwen4-35b-a3b", ["loaded"] = card.Has("qwen") });
+                    return Json(new JsonObject { ["status"] = "ok", ["service"] = Service, ["family"] = "qwen4-35b-a3b", ["images"] = Sees, ["loaded"] = card.Has("qwen") });
                 case "/unload":
                     Assert.Equal("application/json", request.Content!.Headers.ContentType!.MediaType);
                     if (Busy) return Json(new JsonObject { ["status"] = "busy" }, HttpStatusCode.Conflict);
@@ -135,7 +137,7 @@ public class StrataTests
         Assert.Equal("• Canone di 650 €", await model.ChatAsync("sistema", "riassumi", json: false, default));
         await model.ChatAsync("sistema", "dati", json: true, default);
         var args = string.Join(' ', Assert.Single(strata.Launches));
-        Assert.Contains("--family qwen4-35b-a3b --model Compact --context 32k --kv int8 --vision off --access local --port 18433", args);
+        Assert.Contains("--family qwen4-35b-a3b --model Compact --context 32k --kv int8 --vision cpu --access local --port 18433", args);
         Assert.Contains("--set idle-unload=120", args);                  // Strata frees the memory by itself
         Assert.Contains("--yes", args);
         Assert.All(strata.Hosts, h => Assert.Equal("127.0.0.1:18433", h));
@@ -280,6 +282,173 @@ public class StrataTests
         Assert.True((bool)r.Data["local"]!);
         Assert.Contains("650", r.Data["userOnly"]!.ToString());
         Assert.True(host.Engine.FindDescriptor("documents.summarize")!.Timeout > TimeSpan.FromMinutes(5));
+    }
+
+    // ---- Emails, notes and pictures, on the PC only ----
+
+    private static string Everything(ScriptedLlm llm) => string.Join("\n", llm.Calls.SelectMany(c => c).Select(m => System.Text.RegularExpressions.Regex.Unescape(m.ToJsonString().Replace("\\\"", "'"))));
+    private static List<string> Offered(JsonArray? tools) => tools!.Select(t => t!["function"]!["name"]!.ToString()).ToList();
+
+    private static (JarvisAssistant Jarvis, ScriptedLlm Llm, FakeStrata Strata, TestHost Host) Aurora()
+    {
+        PcControlCenter.Plugins.Google.GoogleApi.Backoff = _ => TimeSpan.Zero;
+        var google = new FakeGoogle();
+        var at = new DateTimeOffset(2026, 12, 15, 8, 30, 0, TimeSpan.FromHours(1));
+        google.AddMessage("m1", "t1", "Clinica Prova <info@clinica.example>", "Referto riservato", "Il referto e pronto da ritirare.", at)
+              .AddMessage("m2", "t2", "Banca Prova <info@banca.example>", "Estratto conto", "Il saldo segreto ammonta a zero.", at.AddHours(-1));
+        var time = FakeGoogle.Clock();
+        var folder = Directory.CreateTempSubdirectory("pcc-notes-").FullName;
+        var notes = new AuroraNotes(() => folder);
+        notes.Save("Diario segreto", "Note del diario: la password del gioco e pippo.");
+        var strata = new FakeStrata(new Card());
+        var host = new TestHost(google: shell => FakeGoogle.Account(google, shell), time: time, strata: strata, strataHttp: strata, memory: notes);
+        host.Documents!.Settings!.Save(new DocumentSettings { LocalModel = StrataEngine.Model });
+        var llm = new ScriptedLlm();
+        var jarvis = new JarvisAssistant(host.Engine, llm, new JarvisMemory(), new AutoConfirm(true), () => "PC", time)
+        {
+            Contexts = new IAssistantContext[] { host.GoogleContext! }, Notes = notes,
+        };
+        return (jarvis, llm, strata, host);
+    }
+
+    [Fact]
+    public async Task Private_emails_are_read_by_Qwen_and_never_reach_the_online_model()
+    {
+        var (jarvis, llm, strata, _) = Aurora();
+        // The online model even tries the usual tools: they are not there.
+        llm.Call(("gmail_search_emails", """{"query":"is:unread"}""")).Call(("summarize_emails_privately", """{"query":"is:unread"}""")).Say("Vuoi altro?");
+        var answer = await jarvis.AskAsync("riassumimi le email non lette senza mandarle online");
+        Assert.Contains("Canone di 650", answer);                                 // Qwen's answer, shown to the user
+        var asked = strata.Chats.Single()["messages"]![1]!["content"]!.ToString();
+        Assert.Contains("referto e pronto", asked);
+        Assert.Contains("Banca Prova", asked);
+        var online = Everything(llm);
+        foreach (var secret in new[] { "Referto", "referto", "Clinica", "Banca Prova", "saldo", "Canone di 650", "pippo" }) Assert.DoesNotContain(secret, online);
+        Assert.DoesNotContain(Offered(llm.LastTools), t => t.StartsWith("gmail_", StringComparison.Ordinal) || t is "search_notes" or "list_notes");
+
+        // Nor afterwards, through the context of recent emails.
+        llm.Say("Ciao!");
+        await jarvis.AskAsync("che tempo fa sulla luna");
+        Assert.DoesNotContain("Clinica", Everything(llm));
+    }
+
+    [Fact]
+    public async Task Private_notes_are_read_by_Qwen_and_never_reach_the_online_model()
+    {
+        var (jarvis, llm, strata, _) = Aurora();
+        llm.Call(("summarize_notes_privately", """{"query":"diario"}""")).Say("Fatto.");
+        var answer = await jarvis.AskAsync("riassumi in privato la nota del diario");
+        Assert.Contains("Canone di 650", answer);
+        Assert.Contains("pippo", strata.Chats.Single()["messages"]![1]!["content"]!.ToString());
+        Assert.DoesNotContain("pippo", Everything(llm));
+    }
+
+    [Fact]
+    public async Task One_email_or_a_question_works_too_and_a_missing_model_reads_nothing()
+    {
+        var (_, _, strata, host) = Aurora();
+        var r = await host.Run("gmail.summarize_private", new JsonObject { ["id"] = "m2", ["question"] = "Quanto ammonta il saldo?" }, ActionSource.Ai);
+        Assert.True(r.IsSuccess, r.Message);
+        Assert.Equal(1, (int)r.Data!["emails"]!);
+        Assert.Contains("Quanto ammonta il saldo?", strata.Chats.Single()["messages"]![1]!["content"]!.ToString());
+        strata.Installed = false;
+        r = await host.Run("gmail.summarize_private", new JsonObject(), ActionSource.Ai);
+        Assert.False(r.IsSuccess);
+        Assert.Contains("Nessuna email", r.Message);
+    }
+
+    [Theory]
+    [InlineData("riassumimi le email senza mandarle online", true)]
+    [InlineData("riassumi in privato i miei appunti sulla tesi", true)]
+    [InlineData("con Qwen, cosa dicono le mail di oggi", true)]
+    [InlineData("riassumi la nota del diario, resti sul pc", true)]
+    [InlineData("riassumimi le email di oggi", false)]
+    [InlineData("ho un appuntamento privato domani", false)]
+    [InlineData("cerca online un regalo", false)]
+    public void Private_requests_are_recognised(string text, bool expected) => Assert.Equal(expected, ToolSelector.IsPrivateRequest(text));
+
+    [Fact]
+    public async Task A_picture_is_described_on_the_PC_and_never_online()
+    {
+        var card = new Card();
+        var strata = new FakeStrata(card);
+        var host = new TestHost(ollama: new CardOllama(card), strata: strata, strataHttp: strata, cloud: () => (new ScriptedLlm(), "Gemini"));
+        host.Documents!.Settings!.Save(new DocumentSettings { LocalModel = StrataEngine.Model });
+        var dir = Directory.CreateDirectory(Path.Combine(Directory.CreateTempSubdirectory("pcc-foto-").FullName, "Immagini")).FullName;
+        ImageSearchTests.Picture(Path.Combine(dir, "Screenshot.png"), SkiaSharp.SKColors.SkyBlue, 1920, 1080);
+        host.FileSearch!.Scan(host.FileSearch.Folders.Add(dir));
+        var id = host.FileSearch.Index.Search("screenshot")[0].File.Id;
+
+        var r = await host.Run("documents.summarize", new JsonObject { ["id"] = id });
+        Assert.True(r.IsSuccess, r.Message);
+        var part = strata.Chats[0]["messages"]![1]!["content"]![0]!;
+        var url = part["image_url"]!["url"]!.ToString();
+        Assert.StartsWith("data:image/jpeg;base64,", url);
+        using (var seen = SkiaSharp.SKBitmap.Decode(Convert.FromBase64String(url[(url.IndexOf(',') + 1)..]))) Assert.Equal(DocumentService.PictureSide, seen.Width);
+        r = await host.Run("documents.ask", new JsonObject { ["id"] = id, ["question"] = "Che colore è?" });
+        Assert.Contains("Che colore è?", strata.Chats[1]["messages"]![1]!["content"]![1]!["text"]!.ToString());
+
+        var cloud = new JsonObject { ["id"] = id, ["cloud"] = true };
+        r = await host.Run("documents.summarize", cloud.DeepClone().AsObject());
+        r = await host.Run("documents.summarize", cloud, token: r.ConfirmationToken);
+        Assert.False(r.IsSuccess);
+        Assert.Contains("solo sul PC", r.Message);
+
+        host.Documents.Settings.Save(new DocumentSettings { LocalModel = "gemma3:4b" });
+        Assert.True(host.Documents.Local.SeesPictures);
+        Assert.True((await host.Run("documents.summarize", new JsonObject { ["id"] = id })).IsSuccess);
+        host.Documents.Settings.Save(new DocumentSettings { LocalModel = "gemma3:1b" });
+        Assert.False(host.Documents.Local.SeesPictures);
+    }
+
+    [Fact]
+    public async Task Without_its_picture_reader_Strata_is_not_asked_to_guess()
+    {
+        var (model, strata, _, _) = Setup();
+        strata.Sees = false;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => model.LookAsync("s", "u", new byte[] { 1 }, json: false, default));
+        Assert.Empty(strata.Chats);
+    }
+
+    [Theory]
+    [InlineData("descrivimi la foto del mare", "summarize_document")]
+    [InlineData("cosa c'è scritto nello screenshot di ieri", "ask_document")]
+    [InlineData("riassumi le mie note sulla tesi", "summarize_notes_privately")]
+    [InlineData("riassumi le email di Marco", "summarize_emails_privately")]
+    public void Aurora_is_offered_the_tools_from_plain_words(string request, string tool) =>
+        Assert.Contains(ToolSelector.Select(PcControlCenter.Core.Ai.ToolCatalog.Build(new TestHost().Engine.GetDescriptors()), request, Array.Empty<string>()), t => t.Name == tool);
+
+    private sealed class Reader(int read) : ITextModel
+    {
+        public List<string> Asked { get; } = new();
+        public string Name => "prova";
+        public bool IsLocal => true;
+        public int ReadChars => read;
+        public Task<string> ChatAsync(string system, string user, bool json, CancellationToken ct) { Asked.Add(user); return Task.FromResult("• ok"); }
+    }
+
+    [Fact]
+    public async Task Qwen_reads_a_long_document_to_the_end_in_a_few_big_pieces()
+    {
+        var text = string.Concat(Enumerable.Repeat("Frase di prova del documento.\n", 12_000)) + "La penale finale è di 99 euro.";
+        var doc = new DocumentText(1, "Dispensa.pdf", "Documenti", text, 170);
+        var docs = new DocumentService(null!);
+        var (gemma, qwen) = (new Reader(DocumentService.ChunkChars), new Reader(StrataEngine.ReadChars));
+        await docs.SummarizeAsync(doc, gemma, default);
+        await docs.SummarizeAsync(doc, qwen, default);
+        Assert.DoesNotContain(gemma.Asked, a => a.Contains("penale finale"));   // stops after 12 small pieces
+        Assert.Contains(qwen.Asked, a => a.Contains("penale finale"));
+        Assert.True(qwen.Asked.Count < gemma.Asked.Count);
+
+        qwen.Asked.Clear();
+        await docs.AskAsync(doc, "Quanto vale la penale finale?", qwen, default);
+        Assert.Contains("99 euro", qwen.Asked[0]);
+        Assert.True(qwen.Asked[0].Length < StrataEngine.ReadChars + 1000);       // still fits the context
+
+        var file = Path.Combine(Directory.CreateTempSubdirectory("pcc-long-").FullName, "lungo.txt");
+        File.WriteAllText(file, text);
+        Assert.EndsWith("99 euro.", TextExtractor.Extract(file, DocumentService.MaxDocumentChars));
+        Assert.True(TextExtractor.Extract(file)!.Length <= TextExtractor.MaxChars); // the search index keeps its limit
     }
 
     [Fact]

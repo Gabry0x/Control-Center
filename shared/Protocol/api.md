@@ -144,6 +144,8 @@ Actions (category `documents`, take a file `id` from `files.search`): `documents
 (`private: {fields: [{label, value}], dates: [{what, date: yyyy-MM-dd}]}`), `documents.ask` (`{id, question}`),
 `documents.draft` (`{request, source_id?}` → `private: {title, text}`), `documents.save_draft` (`{to, format?: word|pdf|markdown, title?}`, sensitive),
 `documents.create` (`{title, text, to, format?}`, sensitive, never overwrites), `documents.local_model`.
+The analyses also take a picture (JPG, PNG, GIF, WebP, BMP) with a model that sees them, never with `cloud`.
+`documents.summarize_notes` (`{query, question?}`) and `gmail.summarize_private` (`{query?, max?, id?, n?, question?}`) read notes and emails with the local model only.
 With `cloud: true` the text goes to Aurora's online model: the call is **critical** (confirmed every time, with the
 document and the service named). Results carry `userOnly` (text) and `private` (data): the app shows them; Aurora writes
 `userOnly` to the user word for word and removes both from what her online model receives. Parameters marked private

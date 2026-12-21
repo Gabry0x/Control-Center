@@ -80,6 +80,8 @@ public sealed partial class StrataEngine
     public const string Prefix = "strata:";
     public const string Model = "strata:qwen4-35b-compact";
     public const string Label = "Qwen4 35B Compact";
+    /// <summary>About 20,000 tokens of Italian: leaves room in the 32k context for the instructions, the answer and dense text.</summary>
+    public const int ReadChars = 60_000;
     private const string Family = "qwen4-35b-a3b";
     /// <summary>Small pieces Strata may fetch by itself when it starts; more than this means that the model is not on the PC.</summary>
     private const double SmallDownloadGb = 1.5;
@@ -95,6 +97,7 @@ public sealed partial class StrataEngine
     private (StrataCheck Check, DateTimeOffset At)? _checked;
     /// <summary>Aurora's Strata server is (or may be) running; null = not looked yet since the agent started.</summary>
     private bool? _up;
+    private volatile bool _seesPictures;
 
     public StrataEngine(Func<DocumentSettings> settings, IStrataTerminal? terminal = null, HttpMessageHandler? handler = null)
     {
@@ -112,9 +115,10 @@ public sealed partial class StrataEngine
 
     private string Url(string path) => $"http://127.0.0.1:{_settings().StrataPort}{path}";
 
+    /// <summary>The picture reader works in RAM (cpu): the graphics card has no room left for it.</summary>
     private string[] LaunchArgs(params string[] more) => new[]
     {
-        "launch", "--family", Family, "--model", "Compact", "--context", "32k", "--kv", "int8", "--vision", "off", "--access", "local",
+        "launch", "--family", Family, "--model", "Compact", "--context", "32k", "--kv", "int8", "--vision", "cpu", "--access", "local",
         "--port", _settings().StrataPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
         "--set", "idle-unload=" + (int)OllamaTextModel.KeepAliveSpan.TotalSeconds, "--no-tui", "--output", "json",
     }.Concat(more).ToArray();
@@ -176,7 +180,7 @@ public sealed partial class StrataEngine
     /// <summary>Strata prints one JSON object; anything before it is ignored.</summary>
     private static JsonObject? Json(string output)
     {
-        foreach (var line in output.Split('\n').Reverse())
+        foreach (var line in Enumerable.Reverse(output.Split('\n')))
         {
             if (!line.TrimStart().StartsWith('{')) continue;
             try { return JsonNode.Parse(line) as JsonObject; } catch (JsonException) { }
@@ -205,6 +209,7 @@ public sealed partial class StrataEngine
         {
             using var resp = await _http.GetAsync(Url("/health"), timeout.Token);
             var o = JsonNode.Parse(await resp.Content.ReadAsStringAsync(timeout.Token)) as JsonObject;
+            _seesPictures = o?["images"] is JsonValue i && i.TryGetValue<bool>(out var sees) && sees;
             return o?["service"]?.ToString() == "strata" && o["family"]?.ToString() is null or "" or Family ? Server.Ours : Server.Other;
         }
         catch (HttpRequestException e) when (e.InnerException is SocketException or null) { return Server.Down; }
@@ -280,11 +285,12 @@ public sealed partial class StrataEngine
         _http.PostAsync(Url(path), new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), ct);
 
     /// <summary>One answer; Strata loads the model first when it had unloaded it.</summary>
-    public async Task<string> ChatAsync(string system, string user, bool json, CancellationToken ct)
+    public async Task<string> ChatAsync(string system, string user, byte[]? jpeg, bool json, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(AnswerWait);
         await EnsureUpAsync(timeout.Token);
+        if (jpeg is not null && !_seesPictures) throw new InvalidOperationException("Strata è partita senza il lettore di immagini: aggiornala dalla sua app");
         var body = new JsonObject
         {
             ["stream"] = false,
@@ -294,7 +300,9 @@ public sealed partial class StrataEngine
             ["reasoning_effort"] = "off",
             ["messages"] = new JsonArray(
                 new JsonObject { ["role"] = "system", ["content"] = system + (json ? "\nRispondi solo con un oggetto JSON valido." : "") },
-                new JsonObject { ["role"] = "user", ["content"] = user }),
+                new JsonObject { ["role"] = "user", ["content"] = jpeg is null ? user : new JsonArray(
+                    new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = "data:image/jpeg;base64," + Convert.ToBase64String(jpeg) } },
+                    new JsonObject { ["type"] = "text", ["text"] = user }) }),
         };
         for (var attempt = 1; ; attempt++)
         {

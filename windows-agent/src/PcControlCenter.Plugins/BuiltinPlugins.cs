@@ -85,6 +85,8 @@ public static class BuiltinPlugins
         // Search by meaning: EmbeddingGemma in the same local Ollama, used only once the user has downloaded it
         // (the multimodal 740M when search in pictures is on and installed).
         fileSearch.Embedder ??= new PcControlCenter.Core.FileSearch.OllamaEmbedder(ollama, p.Time, () => fileSearch.Folders.Options.ImagesByMeaning);
+        var documents = new PcControlCenter.Core.Documents.DocumentService(fileSearch);
+        var googleContext = p.GoogleContext ?? new Google.GoogleContext(p.Time);
         return new IPlugin[]
     {
         new ApplicationsPlugin(p.Apps, tracker ?? new LaunchTracker(), p.AppIcons, p.Windows),
@@ -94,7 +96,7 @@ public static class BuiltinPlugins
         new FilesPlugin(p.Shell),
         new WindowsSettings.SettingsPagesPlugin(p.Shell),
         new FileSearch.FileSearchPlugin(fileSearch, p.Shell),
-        new Documents.DocumentsPlugin(new PcControlCenter.Core.Documents.DocumentService(fileSearch),
+        new Documents.DocumentsPlugin(documents,
             ollama, p.CloudModel ?? (() => null)) { Settings = docSettings, Memory = p.Memory ?? (() => null), Projects = projects },
         new Projects.ProjectsPlugin(projects),
         new Fridge.FridgePlugin(p.Fridge ?? new PcControlCenter.Core.Fridge.FridgeStore(() => Path.Combine(dataDirectory, "memoria"), p.Time)),
@@ -108,7 +110,10 @@ public static class BuiltinPlugins
         new HardwarePlugin(p.Hardware, p.Apps, p.Audio, p.SystemInfo),
         new GitPlugin(p.Git),
         new SmartHomePlugin(p.SmartHome ?? SmartHomeService.CreateDefault(dataDirectory, new InMemorySecretVault())),
-        new Google.GooglePlugin(p.Google ?? new Google.GoogleAccount(new InMemorySecretVault(), p.Shell), p.GoogleContext ?? new Google.GoogleContext(p.Time), p.Shell, p.Time, p.Downloads, p.Pending),
+        new Google.GooglePlugin(p.Google ?? new Google.GoogleAccount(new InMemorySecretVault(), p.Shell), googleContext, p.Shell, p.Time, p.Downloads, p.Pending)
+        {
+            OnPc = (api, gmail) => new Google.GmailPrivate(api, googleContext, gmail, ollama, documents),
+        },
     };
     }
 }

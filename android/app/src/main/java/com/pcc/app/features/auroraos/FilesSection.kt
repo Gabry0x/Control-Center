@@ -286,7 +286,7 @@ private fun FileActions(f: FoundFile, folders: SearchFolders?, meaningOn: Boolea
             if (meaningOn) ActionRow(Icons.Rounded.Collections, if (f.picture) "Trova foto simili" else "Trova file simili", null, accent = true) {
                 scope.launch { fc.similar(f) }
             }
-            if (f.extension.lowercase() in DocumentsController.READABLE) ActionRow(Icons.Rounded.Summarize, "Riassumi, dati e scadenze, domande", null, onClick = onAnalyze)
+            if (DocumentsController.canRead(f)) ActionRow(Icons.Rounded.Summarize, if (f.picture) "Descrivi, leggi il testo, domande" else "Riassumi, dati e scadenze, domande", null, onClick = onAnalyze)
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             listOf(FileChangeKind.RENAME to Icons.Rounded.Edit, FileChangeKind.MOVE to Icons.AutoMirrored.Rounded.DriveFileMove,
                 FileChangeKind.COPY to Icons.Rounded.ContentCopy, FileChangeKind.RECYCLE to Icons.Rounded.Delete).forEach { (k, icon) ->

@@ -22,6 +22,8 @@ public static class ToolSelector
         "set_system_volume", "change_system_volume", "spotify_play_music",
     };
 
+    /// <summary>They read emails and notes with the model on the PC. (Declared before <see cref="Topics"/>, which uses it.)</summary>
+    private static readonly string[] PrivateTools = { "summarize_emails_privately", "summarize_notes_privately" };
     private static readonly Regex MailWords = Rx(@"\b(?:e ?mail\w*|mail|posta|gmail|inbox|casella|bozz\w*|allegat\w*|inoltr\w*|rispond\w*|risposta|mittent\w*|newsletter|" +
         @"conversazion\w*|etichett\w*|archivi\w*|non lett\w*|mi ha scritto|ha scritto|hanno scritto|scritto (?:il|la|lo))\b");
     private static readonly Regex CalendarWords = Rx(@"\b(?:calendari\w*|agenda|appuntament\w*|riunion\w*|event[oi]|impegn\w*|meeting|call|promemoria|invit\w*|" +
@@ -62,6 +64,11 @@ public static class ToolSelector
         // Documents: "riassumimi il contratto", "che scadenze ha la bolletta", "scrivimi una lettera di disdetta", "salvala come pdf".
         (Rx(@"riassum|riassunt|sintesi|scadenz|cosa dice|di cosa parla|dati (?:del|della|dal)|estra[ie]|nel (?:contratto|documento|pdf)|lettera|bozza|verbale|relazione|document|salva\w* (?:come|in) |pdf|word\b|ollama|modello locale"),
             new[] { "documents", "files" }, Array.Empty<string>()),
+        // Emails and notes summarised on the PC, without the online model.
+        (Rx(@"(?:riassum|riassunt|sintesi).*(?:mail|posta|not[ae]\b|appunt[oi]\b)|(?:mail|posta|not[ae]\b|appunt[oi]\b).*(?:riassum|riassunt|sintesi)"), Array.Empty<string>(), PrivateTools),
+        // Pictures looked at on the PC: "descrivimi la foto del mare", "cosa c'è scritto nello screenshot".
+        (Rx(@"descriv|(?:foto|immagin|screenshot|schermat|scansion).{0,60}(?:cosa|chi|testo|scritt|spieg|legg)|(?:cosa|chi|testo|scritt|spieg|legg).{0,60}(?:foto|immagin|screenshot|schermat|scansion)"),
+            new[] { "documents", "files" }, Array.Empty<string>()),
         // Reminders and timers: "ricordami alle 18 di…", "timer 10 minuti", "avvisami tra mezz'ora", "che promemoria ho".
         (Rx(@"ricord\w*|promemoria|timer|avvis\w* (?:tra|fra|alle|domani)|sveglia\w*|tra \d+ minut|fra \d+ minut"), new[] { "reminders" }, Array.Empty<string>()),
         // Fridge: "cosa scade prima", "ho finito il latte", "ho messo in frigo la mozzarella che scade il 28".
@@ -82,6 +89,20 @@ public static class ToolSelector
         (Rx(@"^(?:set_default_audio_device|set_audio_output_device|list_audio_devices|mute_device|set_device_volume|set_audio_profile)$"),
             Rx(@"cuffi|casse|altoparlant|dispositiv|uscita|output|headset|microfon|profilo|bluetooth|monitor|hdmi|speaker|auricolar")),
     };
+
+    private static readonly Regex PrivateWords = Rx(@"\b(?:in privato|privatamente|in modo privato|in locale|localmente|offline|modello locale|(?:solo|resti\w*|rimang\w*|rest\w*) (?:sul|nel|dal) (?:mio )?(?:pc|computer)|sul mio (?:pc|computer)|" +
+        @"(?:con|usa|usando) (?:qwen\w*|gemma)|senza (?:\w+ ){0,4}(?:online|internet|in rete|fuori|gemini|chatgpt)|non (?:\w+ ){0,4}(?:online|su internet|in rete|a gemini|a chatgpt))\b");
+    private static readonly Regex NoteWords = Rx(@"\b(?:not[ae]|appunt[oi]|memoria)\b");
+
+    /// <summary>Emails or notes "senza mandarle online": the online model must not see any of them, whatever it would choose.</summary>
+    public static bool IsPrivateRequest(string request)
+    {
+        var text = IntentRouter.Norm(request);
+        return PrivateWords.IsMatch(text) && (MailWords.IsMatch(text) || NoteWords.IsMatch(text));
+    }
+
+    /// <summary>For a private request: only the tools that read emails and notes on the PC, none that would show them online.</summary>
+    public static IReadOnlyList<AiToolDefinition> OnlyPrivate(IReadOnlyList<AiToolDefinition> all) => all.Where(t => PrivateTools.Contains(t.Name)).ToList();
 
     /// <summary>A request about emails (Gmail tools).</summary>
     public static bool IsMailRequest(string request) => MailWords.IsMatch(IntentRouter.Norm(request));
@@ -123,7 +144,7 @@ public static class ToolSelector
         if (WantsSpecificMusic(request)) chosen.RemoveAll(t => ResumeTools.Contains(t.Name));
         if (chosen.Count > max)
             // What the request is about comes first; the everyday core fills the remaining slots.
-            chosen = chosen.OrderByDescending(t => categories.Contains(t.Category) || extra.Contains(t.Name) ? 3 : used.Contains(t.Name) ? 2 : 1).Take(max).ToList();
+            chosen = chosen.OrderByDescending(t => extra.Contains(t.Name) && PrivateTools.Contains(t.Name) ? 4 : categories.Contains(t.Category) || extra.Contains(t.Name) ? 3 : used.Contains(t.Name) ? 2 : 1).Take(max).ToList();
         return chosen;
     }
 }

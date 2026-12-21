@@ -94,9 +94,20 @@ Serve una scheda NVIDIA RTX con almeno 6 GB e 32 GB di RAM. Ollama resta install
 3. Nell'app: *Aurora OS → Documenti → Cambia → Qwen4 35B Compact*. Il primo controllo dura qualche secondo.
 
 Da lì funziona come con Gemma: il modello si carica quando chiedi qualcosa su un documento e lascia la memoria 2 minuti
-dopo. Resta acceso solo il piccolo server di Strata (porta `18433`, raggiungibile solo dal PC). Contesto 32K, memoria
-della conversazione int8, ragionamento spento per rispondere prima. Quando usi Aurora **chiudi il modello nell'app di
+dopo. Resta acceso solo il piccolo server di Strata (porta `18433`, raggiungibile solo dal PC). Legge documenti fino a
+circa 180 pagine (con Gemma circa 65). Contesto 32K, memoria
+della conversazione int8, lettore di immagini in RAM (se manca, Strata lo scarica al primo avvio: circa 0,9 GB), ragionamento spento per rispondere prima. Quando usi Aurora **chiudi il modello nell'app di
 Strata**: è un altro motore, occuperebbe la stessa scheda video e Aurora non lo può scaricare.
+
+### Email, note e foto senza mandarle online
+
+Funziona con Qwen4 e con Gemma 3 4B. Il testo e la risposta restano tra PC e app: l'AI online riceve solo la tua
+richiesta e quante email o note sono state lette.
+
+- **Email e note:** aggiungi «in privato», «senza mandarle online» o «sul mio PC». Per esempio «riassumimi le email non
+  lette senza mandarle online» o «riassumi in privato la nota sulla tesi». Senza queste parole può leggerle anche l'AI online.
+- **Foto e screenshot** (nelle cartelle autorizzate): *File → tocca la foto → Descrivi, leggi il testo, domande*, oppure
+  «descrivimi la foto del mare», «cosa c'è scritto nello screenshot di ieri?». Le immagini non vanno mai online.
 
 ## Passo 5. Scarica EmbeddingGemma 2 (ricerca per significato)
 

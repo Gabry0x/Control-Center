@@ -850,19 +850,22 @@ public sealed class JarvisAssistant
         List<string> recentTools;
         lock (_lock) recentTools = _recentTools.ToList();
         var active = Contexts.SelectMany(c => c.ActiveCategories).ToList();
-        var selected = SmartToolSelection ? ToolSelector.Select(all, userText, recentTools, activeCategories: active) : all;
-        var tools = ToolBudget.Fit(BuildTools(selected, userText, out var byName));
-        var allNames = all.Select(t => t.Name).Concat(new[] { RememberTool, ForgetTool, SaveNoteTool, SearchNotesTool, DeleteNoteTool, ListNotesTool, SyncMemoryTool, TaskTool }).ToList();
-        var found = Notes?.Search(userText, AutoNotes + 1, minScore: 1.0, excerptChars: 300, area: AuroraNotes.GuessArea(userText), projectExcerptChars: ProjectChars) ?? Array.Empty<NoteHit>();
+        // "Riassumi le email senza mandarle online": no tool and no remembered note may bring them to the online model.
+        var onPc = ToolSelector.IsPrivateRequest(userText);
+        var selected = onPc ? ToolSelector.OnlyPrivate(all) : SmartToolSelection ? ToolSelector.Select(all, userText, recentTools, activeCategories: active) : all;
+        var tools = ToolBudget.Fit(BuildTools(selected, userText, out var byName, notes: !onPc));
+        // For a private request the tools not offered are refused too.
+        var allNames = onPc ? byName.Keys.ToList() : all.Select(t => t.Name).Concat(new[] { RememberTool, ForgetTool, SaveNoteTool, SearchNotesTool, DeleteNoteTool, ListNotesTool, SyncMemoryTool, TaskTool }).ToList();
+        var found = onPc ? Array.Empty<NoteHit>() : Notes?.Search(userText, AutoNotes + 1, minScore: 1.0, excerptChars: 300, area: AuroraNotes.GuessArea(userText), projectExcerptChars: ProjectChars) ?? Array.Empty<NoteHit>();
         // The profile only when the answer may depend on who the user is ("cosa mi consigli", "come mi chiamo", words of
         // the profile itself), not for "alza il volume": the model can still read it with search_notes.
-        var profile = Notes?.Profile();
+        var profile = onPc ? null : Notes?.Profile();
         var profileNeeded = profile is not null && (AboutUser(userText) || Notes!.TouchesProfile(userText));
         var recalled = found.Where(h => !AuroraNotes.IsProfile(h.Note)).Take(AutoNotes).ToList();
         bool firstTurn;
         lock (_lock) firstTurn = !_history.Any(m => m["role"]?.ToString() == "user");
         // "Riprendiamo da dove eravamo": after a restart (or with another model) the last summary says where things were.
-        if (firstTurn && Notes?.LastConversation() is { } last && Regex.IsMatch(IntentRouter.Norm(userText), @"\b(?:continu\w*|riprend\w*|dove eravamo|stavamo|l ultima volta|di prima|di ieri|eravamo rimasti)\b")
+        if (!onPc && firstTurn && Notes?.LastConversation() is { } last && Regex.IsMatch(IntentRouter.Norm(userText), @"\b(?:continu\w*|riprend\w*|dove eravamo|stavamo|l ultima volta|di prima|di ieri|eravamo rimasti)\b")
             && !recalled.Any(h => h.Note.File == last.File))
             recalled.Insert(0, new NoteHit(last, 0, last.Text.Length > 600 ? "…" + last.Text[^600..] : last.Text));
         var about = profileNeeded ? AuroraNotes.ProfileDigest(profile!, userText) : null;
@@ -1109,7 +1112,7 @@ public sealed class JarvisAssistant
         return new ToolOutcome(tool, result.Status.ToString().ToLowerInvariant(), result.Message, result.Data);
     }
 
-    private JsonArray BuildTools(IEnumerable<AiToolDefinition> defs, string userText, out Dictionary<string, AiToolDefinition?> byName)
+    private JsonArray BuildTools(IEnumerable<AiToolDefinition> defs, string userText, out Dictionary<string, AiToolDefinition?> byName, bool notes = true)
     {
         byName = new Dictionary<string, AiToolDefinition?>(StringComparer.Ordinal);
         var tools = new JsonArray();
@@ -1141,7 +1144,7 @@ public sealed class JarvisAssistant
             tools.Add(Tool(TaskTool, "Long jobs in the background while the conversation goes on: a deep web research that ends with a written report " +
                 "with sources. start (goal), status (progress, or the report when done), stop, resume (from where it stopped).", schema));
         }
-        if (Notes is not null)
+        if (Notes is not null && notes)
         {
             byName[SaveNoteTool] = null; byName[SearchNotesTool] = null;
             var save = Schema(("title", "short, specific title, e.g. 'Compleanno di Marco'"), ("text", "the facts, concise"));
@@ -1259,7 +1262,7 @@ public sealed class JarvisAssistant
         {
             // A real tool that was not offered this turn is still allowed (the model may know it from the history).
             var known = ToolCatalog.Build(_engine.GetDescriptors()).FirstOrDefault(t => t.Name == call.Name);
-            if (known is null)
+            if (known is null || !allNames.Contains(call.Name))
             {
                 var hint = ArgumentRepair.Suggest(call.Name, allNames);
                 Trace(call.Name, args.ToJsonString(), "invalid", "unknown tool", 0, "ai");

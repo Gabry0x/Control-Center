@@ -276,13 +276,14 @@ private fun AnalyzeView(state: DocumentsUiState) {
     WhereLine(state)
     when (state.tab) {
         DocTab.SUMMARY -> PccCard(Modifier.fillMaxWidth()) {
-            HudLabel("Riassunto")
-            if (state.summary == null) Text("Il PC legge il documento e lo riassume con il modello locale.", style = MaterialTheme.typography.bodyMedium,
+            val picture = state.document?.picture == true
+            HudLabel(if (picture) "Cosa si vede" else "Riassunto")
+            if (state.summary == null) Text(if (picture) "Il PC guarda l'immagine con il modello locale: non va mai online." else "Il PC legge il documento e lo riassume con il modello locale.", style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             else Text(state.summary!!, style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 Button(onClick = { scope.launch { dc.summarize() } }, enabled = !state.busy, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (state.summary == null) "Riassumi" else "Rifai il riassunto")
+                    Text(if (picture) { if (state.summary == null) "Descrivi" else "Descrivi di nuovo" } else if (state.summary == null) "Riassumi" else "Rifai il riassunto")
                 }
                 if (state.summary != null) OutlinedButton(onClick = { scope.launch { dc.remember() } }, enabled = !state.busy,
                     modifier = Modifier.heightIn(min = 48.dp)) { Text("Salva in Memoria") }

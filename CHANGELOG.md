@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.3.0](#430---2026-12-21) | 2026-12-21 | Qwen4 35B sul PC per documenti, email e note private, foto |
 | [4.2.2](#422---2026-12-21) | 2026-12-21 | La chat di Aurora non si chiude più quando scrivi |
 | [4.2.1](#421---2026-12-21) | 2026-12-21 | Schermo sempre acceso, luminosità al minimo quando non lo tocchi |
 | [4.2.0](#420---2026-12-21) | 2026-12-21 | Scadenze del frigo, frasi tue per Aurora, «mandamelo sul telefono» |
@@ -66,12 +67,17 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Prossima versione]
+## [4.3.0] - 2026-12-21
 
 ### Aggiunto
 - **Documenti con Qwen4 35B Compact** (Aurora OS → Documenti → Cambia), al posto di Gemma 3 4B: Aurora lo avvia con
   Strata quando serve, e dopo 2 minuti senza domande la memoria si libera. Mai insieme a EmbeddingGemma, che resta su
   Ollama. Serve Strata Terminal: i passi sono nella [guida](documentation/AURORA-OS.md).
+- **Email e note riassunte sul PC**: «riassumimi le email non lette senza mandarle online», «riassumi in privato la nota
+  sulla tesi». Le legge il modello locale (Qwen4 o Gemma); l'AI online non riceve né il testo né la risposta.
+- **Foto e screenshot descritti sul PC**, con il testo che contengono e le domande: da File, da Documenti o chiedendolo
+  ad Aurora («cosa c'è scritto in quello screenshot?»). Con Qwen4 o Gemma 3 4B, mai online.
+- Con Qwen4 i documenti si leggono fino a circa 180 pagine, in pezzi cinque volte più grandi; con Gemma restano circa 65.
 - Il modello dei documenti si può cambiare anche quando quello scelto è già pronto.
 
 ### Corretto

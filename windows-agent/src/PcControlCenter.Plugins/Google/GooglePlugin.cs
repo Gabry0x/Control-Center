@@ -47,6 +47,10 @@ public sealed class GooglePlugin : BuiltinPlugin
     protected override string[] RequestedPermissions => new[] { P.GoogleMailRead, P.GoogleMailWrite, P.GoogleCalendarRead, P.GoogleCalendarWrite, P.FilesOpen };
     protected override string[] Platforms => new[] { "windows", "linux", "macos" };
 
+    /// <summary>Emails summarised by the model on the PC; null = not available.</summary>
+    public Func<GoogleApi, GmailTools, GmailPrivate>? OnPc { get; init; }
+
     protected override IEnumerable<IActionHandler> Build() =>
-        _gmail.Handlers().Concat(_gmailWrite.Handlers()).Concat(_calendar.Handlers()).Concat(_calendarWrite.Handlers()).Concat(_flows.Handlers());
+        (OnPc is null ? Enumerable.Empty<IActionHandler>() : new[] { OnPc(_gmail.Api, _gmail).Handler() })
+        .Concat(_gmail.Handlers()).Concat(_gmailWrite.Handlers()).Concat(_calendar.Handlers()).Concat(_calendarWrite.Handlers()).Concat(_flows.Handlers());
 }
