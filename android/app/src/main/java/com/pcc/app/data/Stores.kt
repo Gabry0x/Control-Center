@@ -63,6 +63,10 @@ data class AppSettings(
     val manualCountry: String? = null,
     /** Light HUD animations (map scan line, position pulse, now-playing ring). Off = everything static. */
     val hudEffects: Boolean = true,
+    /** Schermo sempre acceso (4.2.1): the phone never sleeps while the app is open; the screen dims after [dimAfterSeconds] without touches. */
+    val keepScreenOn: Boolean = false,
+    /** Seconds without touches before the screen drops to the lowest brightness (only with [keepScreenOn]). */
+    val dimAfterSeconds: Int = 60,
     /** The location permission was asked once automatically; after that only from the map's button. */
     val locationPermissionAsked: Boolean = false,
     /** Last weather shown next to the clock (Open-Meteo), so it appears at once at start-up. */

@@ -424,6 +424,18 @@ private fun AppearancePage(onBack: (() -> Unit)?) {
             SettingsSwitchRow("Animazioni leggere", "Linea di scansione della mappa, impulso della posizione, anello del brano. Spente: tutto fermo.",
                 s.hudEffects, { on -> scope.launch { c.settings.update { it.copy(hudEffects = on) } } })
         }
+        SettingsSection("Schermo") {
+            SettingsSwitchRow("Schermo sempre acceso", "Con l'app aperta il telefono non va mai in stand-by. Se non lo tocchi la luminosità scende al minimo; al primo tocco torna al massimo.",
+                s.keepScreenOn, { on -> scope.launch { c.settings.update { it.copy(keepScreenOn = on) } } })
+            if (s.keepScreenOn) {
+                RowDivider()
+                val choices = com.pcc.app.ScreenAwake.DIM_CHOICES
+                SettingsChoiceRow("Abbassa la luminosità dopo", "Tempo senza toccare lo schermo. Il tocco che lo riaccende non preme niente.",
+                    choices.map(com.pcc.app.ScreenAwake::label), choices.indexOf(s.dimAfterSeconds), { i ->
+                        scope.launch { c.settings.update { it.copy(dimAfterSeconds = choices[i]) } }
+                    })
+            }
+        }
     }
 }
 
