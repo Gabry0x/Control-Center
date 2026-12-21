@@ -175,7 +175,8 @@ public sealed class TestHost
         PcControlCenter.Plugins.SmartHome.SmartHomeService? smartHome = null, Func<IShellOpener, PcControlCenter.Plugins.Media.SpotifyAccount>? spotify = null,
         Func<IShellOpener, PcControlCenter.Plugins.Google.GoogleAccount>? google = null, PcControlCenter.Plugins.Google.GoogleContext? googleContext = null, TimeProvider? time = null,
         PcControlCenter.Core.Jarvis.PendingActions? pending = null, IDisplayService? displays = null, HttpMessageHandler? ollama = null,
-        Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? cloud = null, PcControlCenter.Core.Jarvis.AuroraNotes? memory = null, PcControlCenter.Core.Projects.ProjectStore? projects = null)
+        Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? cloud = null, PcControlCenter.Core.Jarvis.AuroraNotes? memory = null, PcControlCenter.Core.Projects.ProjectStore? projects = null,
+        IEnumerable<PcControlCenter.Plugins.BuiltinPlugin>? extra = null)
     {
         EqDir = Directory.CreateDirectory(Path.Combine(DataDir, "eqapo")).FullName;
         Engine = new ActionEngine(new DefaultSourcePolicy(Security), new ConfirmationService(), Audit);
@@ -189,6 +190,7 @@ public sealed class TestHost
                 if (p is PcControlCenter.Plugins.Documents.DocumentsPlugin d) Documents = d;
                 Plugins.AddBuiltIn(p);
             }
+        foreach (var p in extra ?? Array.Empty<PcControlCenter.Plugins.BuiltinPlugin>()) Plugins.AddBuiltIn(p);
         Plugins.Initialize();
         Macros = new PcControlCenter.Core.Macros.PcMacroStore(Path.Combine(DataDir, "macros", "macros.json"), time);
         Engine.Register(new PcControlCenter.Core.Macros.MacroRunHandler(Macros));

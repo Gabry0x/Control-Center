@@ -125,14 +125,15 @@ public sealed class ReminderStore
 /// "Promemoria": Aurora sets reminders and timers that arrive as a notification on the phone at the right time, also
 /// with the app closed. No confirmation: they only ever notify the user. The text is private (not in the audit log).
 /// </summary>
-public sealed class RemindersPlugin(ReminderStore store, Func<bool> notificationsReady) : BuiltinPlugin
+public sealed class RemindersPlugin(ReminderStore store, Func<bool> notificationsReady,
+    Func<string, string, CancellationToken, Task<int>>? sendToPhone = null, Func<string?>? sendProblem = null) : BuiltinPlugin
 {
     public const string PluginId = "com.pcc.reminders";
     public const int MaxMinutes = 60 * 24 * 60; // 60 days
 
     protected override string Id => PluginId;
     protected override string Name => "Promemoria";
-    protected override string Description => "Reminders and timers set by Aurora, delivered as notifications on your phone.";
+    protected override string Description => "Reminders and timers set by Aurora, and texts sent to your phone, delivered as notifications.";
     protected override string Icon => "alarm";
     protected override string[] RequestedPermissions => new[] { P.Reminders };
     protected override string[] Platforms => new[] { "windows", "linux", "macos" };
@@ -163,6 +164,26 @@ public sealed class RemindersPlugin(ReminderStore store, Func<bool> notification
             var when = ReminderStore.When(due, now);
             var warn = notificationsReady() ? "" : " (attenzione: le notifiche sul telefono non sono ancora configurate, vedi Impostazioni → Notifiche)";
             return ActionResult.Ok($"Ok, te lo ricordo {when}{warn}", new JsonObject { ["id"] = r.Id, ["when"] = when, ["notificationsReady"] = notificationsReady() });
+        });
+
+        if (sendToPhone is not null) yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "reminders.send_to_phone", Title = "Send to phone", Category = "reminders",
+            Description = "Sends a text to the user's phone now, as a notification with a Copy button (\"mandamelo sul telefono\", \"scrivimi sul telefono la lista della spesa\").",
+            RequiredPermissions = new[] { P.Reminders }, AiToolName = "send_to_phone",
+            Parameters = new[]
+            {
+                Builtin.Str("text", "The full text to send, ready to read or copy", maxLength: PushService.MaxNoteChars) with { Private = true },
+                Builtin.Str("title", "Short title (e.g. \"Lista della spesa\")", required: false, maxLength: 80),
+            },
+        }, async (ctx, ct) =>
+        {
+            if (!notificationsReady()) return ActionResult.Fail("Le notifiche sul telefono non sono configurate: Impostazioni → Notifiche");
+            var title = ctx.GetString("title") is { Length: > 0 } t ? t.Trim() : "Da Aurora";
+            var sent = await sendToPhone(title, ctx.RequireString("text").Trim(), ct);
+            return sent > 0
+                ? ActionResult.Ok(sent == 1 ? "Inviato sul telefono" : $"Inviato su {sent} dispositivi", new JsonObject { ["devices"] = sent })
+                : ActionResult.Fail("Non sono riuscita a mandarlo" + (sendProblem?.Invoke() is { Length: > 0 } why ? ": " + why : ""));
         });
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor

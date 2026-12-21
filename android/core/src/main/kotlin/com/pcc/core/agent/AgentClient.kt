@@ -237,6 +237,11 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun jarvisClear(): JsonElement = jarvis("POST", "/clear")
     suspend fun jarvisClearMemory(): JsonElement = jarvis("DELETE", "/memory")
     suspend fun jarvisConfirm(id: String, approve: Boolean): JsonElement = jarvis("POST", "/confirm/$id", buildJsonObject { put("approve", approve) })
+    /** The user's own phrases ("buonanotte Aurora" → spegni il PC), kept on the PC. */
+    suspend fun auroraPhrases(): com.pcc.core.jarvis.AuroraPhraseList = call("GET", "/jarvis/phrases", com.pcc.core.jarvis.AuroraPhraseList.serializer())
+    suspend fun setAuroraPhrases(list: List<com.pcc.core.jarvis.AuroraPhrase>): com.pcc.core.jarvis.AuroraPhraseList =
+        call("PUT", "/jarvis/phrases", com.pcc.core.jarvis.AuroraPhraseList.serializer(),
+            json.encodeToString(com.pcc.core.jarvis.AuroraPhraseUpdate.serializer(), com.pcc.core.jarvis.AuroraPhraseUpdate(list)))
     suspend fun jarvisSettings(): JsonElement = jarvis("GET", "/settings")
     suspend fun jarvisUpdateSettings(changes: JsonObject): JsonElement = jarvis("PUT", "/settings", changes)
     suspend fun jarvisTest(): JsonElement = jarvis("POST", "/test", timeoutMs = 20_000)

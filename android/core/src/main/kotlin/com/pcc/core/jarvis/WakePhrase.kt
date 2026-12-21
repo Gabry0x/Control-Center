@@ -15,7 +15,11 @@ object WakePhrase {
 
     private const val MAX_GAP = 3
 
-    fun match(heard: String): Match? {
+    /**
+     * [custom]: the user's own phrases ("buonanotte"), already as [key]s. Said with the name before or after ("buonanotte
+     * Aurora", "Aurora, buonanotte") they wake Aurora like the briefing phrases, and the phrase is the request.
+     */
+    fun match(heard: String, custom: Set<String> = emptySet()): Match? {
         val words = heard.split(Regex("\\s+")).filter { it.isNotBlank() }
         val norm = words.map(::normalize)
         for (i in norm.indices) {
@@ -31,12 +35,33 @@ object WakePhrase {
             if (isBriefing(norm.drop(i + 1))) return Match(after.joinToString(" ").trim().trimStart(',', '.', '!', ':', ';', ' '))
             val before = norm.subList(0, i)
             if (i in 1..6 && isBriefing(before) && norm.size - i - 1 <= 1) return Match(words.take(i).joinToString(" ").trim().trimEnd(',', ' '))
+            if (custom.isNotEmpty()) {
+                if (joined(norm.drop(i + 1)) in custom) return Match(after.joinToString(" ").trim().trimStart(',', '.', '!', ':', ';', ' '))
+                if (i >= 1 && norm.size - i - 1 == 0 && joined(dropFiller(before)) in custom) return Match(words.take(i).joinToString(" ").trim().trimEnd(',', ' '))
+            }
         }
         return null
     }
 
     /** Any of the recognizer's alternatives with the wake phrase (the first one that has it). */
-    fun matchAny(candidates: List<String>): Match? = candidates.firstNotNullOfOrNull(::match)
+    fun matchAny(candidates: List<String>, custom: Set<String> = emptySet()): Match? = candidates.firstNotNullOfOrNull { match(it, custom) }
+
+    /** A user's phrase as it is compared: lowercase words without accents or punctuation, without "ehi" and the name. */
+    fun key(phrase: String): String {
+        var w = phrase.split(Regex("[\\s,.;:!?]+")).map(::normalize).filter { it.isNotEmpty() }
+        w = dropFiller(w)
+        while (w.isNotEmpty() && isName(w.last())) w = w.dropLast(1)
+        return w.joinToString(" ")
+    }
+
+    private fun dropFiller(words: List<String>): List<String> {
+        var w = words.filter { it.isNotEmpty() }
+        while (w.isNotEmpty() && (isName(w.first()) || w.first() in FILLER)) w = w.drop(1)
+        return w
+    }
+
+    private val FILLER = setOf("ehi", "hey", "ok", "okay", "ciao", "senti")
+    private fun joined(words: List<String>) = words.filter { it.isNotEmpty() }.joinToString(" ")
 
     /** True when Aurora's answer ends with a question, so the phone listens for the reply without another wake phrase. */
     fun asksQuestion(answer: String): Boolean = answer.trimEnd { it.isWhitespace() || it in "\"'»”)*_." && it != '?' }.endsWith("?")

@@ -64,6 +64,8 @@ public static class ToolSelector
             new[] { "documents", "files" }, Array.Empty<string>()),
         // Reminders and timers: "ricordami alle 18 di…", "timer 10 minuti", "avvisami tra mezz'ora", "che promemoria ho".
         (Rx(@"ricord\w*|promemoria|timer|avvis\w* (?:tra|fra|alle|domani)|sveglia\w*|tra \d+ minut|fra \d+ minut"), new[] { "reminders" }, Array.Empty<string>()),
+        // "mandami sul telefono la lista della spesa", "scrivimi sul cellulare l'indirizzo".
+        (Rx(@"(?:mand|invi|scriv)\w* .*(?:telefon|cellular|smartphone)|(?:telefon|cellular|smartphone)\w* .*(?:mand|invi|scriv)"), Array.Empty<string>(), new[] { "send_to_phone" }),
         (MailWords, new[] { "gmail" }, Array.Empty<string>()),
         (CalendarWords, new[] { "calendar" }, Array.Empty<string>()),
         (Rx(@"organizz\w* (?:la |la mia )?(?:giornata|mattina|settimana)|prepar\w* (?:alla|per la|la) (?:riunion|call|lezion|incontr)|cosa (?:ho|c e) (?:di nuovo|oggi)"), new[] { "gmail", "calendar" }, Array.Empty<string>()),

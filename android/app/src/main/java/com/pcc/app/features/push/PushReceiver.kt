@@ -42,6 +42,8 @@ class PushReceiver : FirebaseMessagingService() {
 object PushNotices {
     const val REMINDER = "reminder"; const val BRIEFING = "briefing"; const val RESEARCH = "research"; const val QUESTION = "question"
     const val MAIL = "mail"; const val CALENDAR = "calendar"
+    /** "Mandamelo sul telefono": a text from Aurora, with a Copy button. */
+    const val NOTE = "note"
 
     private data class Channel(val id: String, val name: String, val description: String, val importance: Int)
 
@@ -50,6 +52,7 @@ object PushNotices {
         RESEARCH -> Channel("push_research", "Ricerche pronte", "Quando una ricerca lunga di Aurora è finita", NotificationManager.IMPORTANCE_DEFAULT)
         QUESTION -> Channel("aurora_questions", "Domande di Aurora", "Quando Aurora ha bisogno del tuo sì, per esempio prima di mandare dati sensibili a un altro servizio", NotificationManager.IMPORTANCE_HIGH)
         MAIL -> Channel("push_mail", "Email importanti", "Nuove email che Gmail segna come importanti", NotificationManager.IMPORTANCE_DEFAULT)
+        NOTE -> Channel("push_notes", "Da Aurora", "Quello che chiedi ad Aurora di mandarti sul telefono («mandamelo sul telefono»)", NotificationManager.IMPORTANCE_HIGH)
         CALENDAR -> Channel("push_calendar", "Appuntamenti", "Poco prima che inizi un appuntamento del calendario", NotificationManager.IMPORTANCE_HIGH)
         else -> Channel("push_reminders", "Promemoria e timer", "I promemoria e i timer che chiedi ad Aurora", NotificationManager.IMPORTANCE_HIGH)
     }
@@ -84,7 +87,29 @@ object PushNotices {
                 else -> NotificationCompat.CATEGORY_STATUS
             })
             .apply { if (p.kind == QUESTION) setTimeoutAfter(120_000) }
+            .apply {
+                if (p.kind == NOTE) {
+                    setAutoCancel(false) // stays until copied or swiped away
+                    val copy = PendingIntent.getBroadcast(context, id, Intent(context, CopyNoteReceiver::class.java)
+                        .putExtra(CopyNoteReceiver.TEXT, p.body).putExtra(CopyNoteReceiver.ID, id),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                    addAction(0, "Copia", copy)
+                }
+            }
             .build()
         runCatching { NotificationManagerCompat.from(context).notify(id, n) }
     }
+}
+
+/** The "Copia" button of a text Aurora sent: copies it and closes the notification (Android confirms the copy itself). */
+class CopyNoteReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val text = intent.getStringExtra(TEXT) ?: return
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java) ?: return
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Aurora", text))
+        if (Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(context, "Copiato", android.widget.Toast.LENGTH_SHORT).show()
+        NotificationManagerCompat.from(context).cancel(intent.getIntExtra(ID, 0))
+    }
+
+    companion object { const val TEXT = "text"; const val ID = "id" }
 }

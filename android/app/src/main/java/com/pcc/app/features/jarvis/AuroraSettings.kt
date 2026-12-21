@@ -503,6 +503,7 @@ fun AuroraVoicePage(onBack: (() -> Unit)?) {
                 }
             })
         }
+        SettingsSection("Frasi tue") { AuroraPhrasesBlock() }
     }
 }
 

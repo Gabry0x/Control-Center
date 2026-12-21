@@ -21,6 +21,7 @@ public class JarvisSettingsEndpointTests
         builder.Services.AddSingleton(new JarvisSettingsStore(dir));
         builder.Services.AddSingleton<JarvisAssistant>(_ => throw new InvalidOperationException("Not used in this test."));
         builder.Services.AddSingleton<JarvisMemory>();
+        builder.Services.AddSingleton(AuroraPhrases.InMemory());
         builder.Services.AddSingleton<JarvisConfirmations>();
         builder.Services.AddSingleton<JarvisDiagnostics>();
         builder.Services.AddSingleton<ProcessMetrics>();
@@ -50,6 +51,15 @@ public class JarvisSettingsEndpointTests
             var gpt = await client.GetFromJsonAsync<JsonObject>("/api/jarvis/chatgpt");
             Assert.False(gpt!["connected"]!.GetValue<bool>());
             Assert.DoesNotContain("token", gpt.ToJsonString(), StringComparison.OrdinalIgnoreCase);
+
+            // The user's phrases: the whole list goes and comes back; a wrong one is refused with the reason.
+            using var phrases = await client.PutAsJsonAsync("/api/jarvis/phrases", new { phrases = new[] { new { id = "notte", phrases = new[] { "buonanotte" }, action = "shutdown", delaySeconds = 30 } } });
+            Assert.Equal(HttpStatusCode.OK, phrases.StatusCode);
+            var listed = await client.GetFromJsonAsync<JsonObject>("/api/jarvis/phrases");
+            Assert.Equal("buonanotte", listed!["phrases"]![0]!["phrases"]![0]!.GetValue<string>());
+            Assert.Contains("shutdown", listed["actions"]!.ToJsonString());
+            using var wrong = await client.PutAsJsonAsync("/api/jarvis/phrases", new { phrases = new[] { new { id = "x", phrases = new[] { "Aurora" }, action = "shutdown" } } });
+            Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
 
             using var custom = await client.PutAsJsonAsync("/api/jarvis/settings", new { provider = "custom", baseUrl = "http://localhost:1234/v1", model = "qwen3-8b", reasoningEffort = "" });
             Assert.Equal(HttpStatusCode.OK, custom.StatusCode);

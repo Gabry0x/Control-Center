@@ -103,6 +103,10 @@ public sealed class JarvisAssistant
     public IReadOnlyList<IAssistantContext> Contexts { get; init; } = Array.Empty<IAssistantContext>();
     /// <summary>Sensitive operations prepared by tools and waiting for the user's "sì" (see <see cref="PendingActions"/>).</summary>
     public PendingActions? Pending { get; init; }
+    /// <summary>The user's own phrases ("buonanotte Aurora" → spegni il PC), run at once with no AI; null = none.</summary>
+    public AuroraPhrases? Phrases { get; init; }
+    /// <summary>Until when "annulla" stops the shutdown or restart that one of the user's phrases has just started.</summary>
+    private DateTimeOffset _powerCancelUntil;
     /// <summary>Where the user is (the place of the phone's weather), updated by each request from the phone: for the briefing's weather.</summary>
     public BriefingPlace? Place { get; set; }
     /// <summary>Today's weather for a place (Open-Meteo); null = no weather in the briefing.</summary>
@@ -287,6 +291,21 @@ public sealed class JarvisAssistant
                 return;
             }
 
+            // The user's own phrases, "annulla" right after one of them started a shutdown, "mandamelo sul telefono":
+            // fixed answers, decided here with no AI.
+            if (await QuickLocalAsync(text, cts.Token) is { } quick)
+            {
+                local = true;
+                success = quick.Ok;
+                Write(quick.Reply);
+                Remember(new JsonObject { ["role"] = "user", ["content"] = text });
+                Remember(new JsonObject { ["role"] = "assistant", ["content"] = quick.Reply });
+                AddLine("assistant", quick.Reply);
+                Composer.NoteSpoken(quick.Reply);
+                SetState(JarvisState.Standby);
+                return;
+            }
+
             var plan = UseLocalIntents ? ContinuePending(text) ?? IntentRouter.Route(text) : null;
             // "ok" / "va bene" answering a question of Aurora ("Vuoi che lo aggiunga al calendario?") is an answer for the AI,
             // not small talk to acknowledge.
@@ -391,6 +410,78 @@ public sealed class JarvisAssistant
             _turn.Release();
             output.TryComplete();
         }
+    }
+
+    private static readonly Regex SendLastAnswer = new(
+        @"^(?:(?:mand|invi|scriv)a(?:me)?(?:lo|la|li|le)|(?:mand|invi)ami\s+(?:questo|questa|quello|quella|tutto|la risposta|l ultima risposta|il testo|la lista))" +
+        @"\s+(?:anche\s+)?(?:sul|al|nel|sullo|sulla)\s+(?:telefono|cellulare|telefonino|smartphone|cell)(?:\s+come notifica)?$", RegexOptions.CultureInvariant);
+
+    /// <summary>"mandamelo sul telefono", "inviami la risposta sul cellulare": the last answer, as it is, goes to the phone.</summary>
+    public static bool IsSendLastAnswer(string text) => SendLastAnswer.IsMatch(AuroraPhrases.Key(text));
+
+    /// <summary>
+    /// Requests answered at once without the AI: one of the user's own phrases, "annulla" just after such a phrase
+    /// started a shutdown or restart, and "mandamelo sul telefono". Null = not one of these.
+    /// </summary>
+    private async Task<(string Reply, bool Ok)?> QuickLocalAsync(string text, CancellationToken ct)
+    {
+        if (_powerCancelUntil > _time.GetUtcNow() && AuroraPhrases.IsCancel(text))
+        {
+            _powerCancelUntil = default;
+            var o = await RunPreApprovedAsync("system.cancel_shutdown", new JsonObject(), ct);
+            return o.Ok ? ("Ok, non spengo più il PC.", true) : (Composer.Say(Situation.Failure, Slots.Of(("reason", Explain(o.Message)))), false);
+        }
+        if (Phrases?.Match(text) is { } phrase) return await RunPhraseAsync(phrase, ct);
+        if (IsSendLastAnswer(text))
+        {
+            var lines = Lines;
+            var last = lines.Take(lines.Count - 1).LastOrDefault(l => l.Role == "assistant")?.Text.Trim();
+            if (string.IsNullOrEmpty(last)) return ("Non ho ancora niente da mandarti: chiedimi prima qualcosa.", false);
+            if (last.Length > 2400) last = last[..2399] + "…";
+            var o = await ExecuteNamedAsync("send_to_phone", new JsonObject { ["text"] = last, ["title"] = "Da Aurora" }, "local", ct);
+            return o.Ok ? ("Fatto, te l'ho mandato sul telefono.", true) : (Composer.Say(Situation.Failure, Slots.Of(("reason", Explain(o.Message)))), false);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// One of the user's phrases. Its action was chosen and saved by the user in the app, which is their approval:
+    /// it runs as the user's own (no confirmation on the phone), and a shutdown or restart waits so "annulla" can stop it.
+    /// </summary>
+    private async Task<(string Reply, bool Ok)> RunPhraseAsync(AuroraPhrase phrase, CancellationToken ct)
+    {
+        var reply = AuroraPhrases.ReplyFor(phrase);
+        if (AuroraPhrases.ActionFor(phrase) is not { } action) return (reply, true);
+        if (phrase.Action == AuroraPhrases.Sleep)
+        {
+            // Asleep at once, the PC could not finish saying (or sending) the answer: a few seconds first.
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(6), CancellationToken.None);
+                await RunPreApprovedAsync(action.Type, action.Args, CancellationToken.None);
+            }, CancellationToken.None);
+            return (reply, true);
+        }
+        var o = await RunPreApprovedAsync(action.Type, action.Args, ct);
+        if (!o.Ok) return (Composer.Say(Situation.Failure, Slots.Of(("reason", Explain(o.Message)))), false);
+        if (phrase.Action is AuroraPhrases.Shutdown or AuroraPhrases.Restart)
+            _powerCancelUntil = _time.GetUtcNow().AddSeconds(Math.Clamp(phrase.DelaySeconds, AuroraPhrases.MinDelay, AuroraPhrases.MaxDelay));
+        return (reply, true);
+    }
+
+    /// <summary>An action the user set up beforehand: run as theirs, with the confirmation the engine asks given at once.</summary>
+    private async Task<ToolOutcome> RunPreApprovedAsync(string type, JsonObject args, CancellationToken ct)
+    {
+        var action = new ActionDefinition { Id = "phrase_" + Guid.NewGuid().ToString("N")[..8], Type = type, Name = type, Parameters = args.DeepClone().AsObject() };
+        SetState(JarvisState.Executing, type);
+        var sw = Stopwatch.StartNew();
+        var result = await _engine.ExecuteAsync(new ActionRequest { Action = action, Source = ActionSource.User }, ct);
+        if (result.Status == ActionStatus.ConfirmationRequired)
+            result = await _engine.ExecuteAsync(new ActionRequest { Action = action, Source = ActionSource.User, ConfirmationToken = result.ConfirmationToken }, ct);
+        var status = result.Status.ToString().ToLowerInvariant();
+        Emit("action", new JsonObject { ["tool"] = type, ["type"] = type, ["status"] = status, ["message"] = result.Message, ["durationMs"] = Math.Round(sw.Elapsed.TotalMilliseconds) });
+        Trace(type, Redacted(type, args), status, result.Message, sw.Elapsed.TotalMilliseconds, "phrase");
+        return new ToolOutcome(type, status, result.Message, result.Data);
     }
 
     /// <summary>Runs the operation the user just approved, with the same trace and events as any tool.</summary>
@@ -1340,6 +1431,8 @@ public sealed class JarvisAssistant
         if (Has("read_smart_life"))
             guide.AppendLine("- Smart Life: read_smart_life per temperature, sensori, termostati, stati di tutto l'account; set_smart_life_value per il resto " +
                              "(codici dal campo settable, es. temp_set 21); run_smart_life_scene per gli scenari.");
+        if (Has("send_to_phone"))
+            guide.AppendLine("- \"Mandami/scrivimi sul telefono…\" (una lista, un indirizzo, un testo da copiare) = send_to_phone con il testo completo; poi rispondi in una frase.");
         if (Has("set_reminder"))
             guide.AppendLine("- Promemoria e timer: \"ricordami alle 18 di…\", \"timer 10 minuti\", \"avvisami tra mezz'ora\" = set_reminder (arriva come notifica " +
                              "sul telefono); con un orario o una durata non è una nota in memoria. list_reminders / cancel_reminder per vederli o toglierli.");
