@@ -64,6 +64,8 @@ public static class ToolSelector
             new[] { "documents", "files" }, Array.Empty<string>()),
         // Reminders and timers: "ricordami alle 18 di…", "timer 10 minuti", "avvisami tra mezz'ora", "che promemoria ho".
         (Rx(@"ricord\w*|promemoria|timer|avvis\w* (?:tra|fra|alle|domani)|sveglia\w*|tra \d+ minut|fra \d+ minut"), new[] { "reminders" }, Array.Empty<string>()),
+        // Fridge: "cosa scade prima", "ho finito il latte", "ho messo in frigo la mozzarella che scade il 28".
+        (Rx(@"frigo|scad[eoa]\w*|scadut|ho finito|abbiamo finito|e finit[oaie]|sono finit|buttat|non c e piu|mozzarell|yogurt|latte\b|formagg|prosciutt|uova\b|affettat"), new[] { "fridge" }, Array.Empty<string>()),
         (MailWords, new[] { "gmail" }, Array.Empty<string>()),
         (CalendarWords, new[] { "calendar" }, Array.Empty<string>()),
         (Rx(@"organizz\w* (?:la |la mia )?(?:giornata|mattina|settimana)|prepar\w* (?:alla|per la|la) (?:riunion|call|lezion|incontr)|cosa (?:ho|c e) (?:di nuovo|oggi)"), new[] { "gmail", "calendar" }, Array.Empty<string>()),

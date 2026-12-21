@@ -39,6 +39,8 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public Func<PcControlCenter.Core.Jarvis.AuroraNotes?>? Memory { get; init; }
     /// <summary>Projects in the memory folder (shared with the REST API); null = one in the data folder (tests).</summary>
     public PcControlCenter.Core.Projects.ProjectStore? Projects { get; init; }
+    /// <summary>Fridge expiry dates in the memory folder (shared with the REST API); null = one in the data folder (tests).</summary>
+    public PcControlCenter.Core.Fridge.FridgeStore? Fridge { get; init; }
     /// <summary>Keyboard input (WhatsApp send after confirmation).</summary>
     public IInputService Input { get; init; } = new UnsupportedInput();
     /// <summary>Reads web pages as text for get_page_content; null = not available.</summary>
@@ -88,6 +90,7 @@ public static class BuiltinPlugins
         new Documents.DocumentsPlugin(new PcControlCenter.Core.Documents.DocumentService(fileSearch),
             ollama, p.CloudModel ?? (() => null)) { Settings = docSettings, Memory = p.Memory ?? (() => null), Projects = projects },
         new Projects.ProjectsPlugin(projects),
+        new Fridge.FridgePlugin(p.Fridge ?? new PcControlCenter.Core.Fridge.FridgeStore(() => Path.Combine(dataDirectory, "memoria"), p.Time)),
         new Workspaces.WorkspacesPlugin(p.Ambienti ?? new PcControlCenter.Core.Workspaces.AmbienteStore(Path.Combine(dataDirectory, "workspaces", "ambienti.json"), p.Time),
             p.Displays, p.Windows, p.Apps),
         new AudioPlugin(p.Audio, p.Mixer),

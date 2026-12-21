@@ -586,7 +586,7 @@ public sealed class JarvisAssistant
 
         if (failed is not null)
         {
-            if (plan.AiIfNotFound && failed.Status is "failed" or "invalid" && Regex.IsMatch(failed.Message, @"Nessun dispositivo|corrisponde a più|not found|non trovat", RegexOptions.IgnoreCase))
+            if (plan.AiIfNotFound && failed.Status is "failed" or "invalid" && Regex.IsMatch(failed.Message, @"Nessun dispositivo|corrisponde a più|not found|non trovat|nella lista del frigo", RegexOptions.IgnoreCase))
                 return (HandToAi, false);
             if (failed.Status == "denied") return (plan.Kind == IntentKind.SendMessage ? Say(Situation.MessageCancelled) : Say(Situation.Denied), false);
             if (plan.Kind is IntentKind.OpenApp or IntentKind.FocusApp && IsNotFound(failed.Message)) return (Say(Situation.AppNotFound), false);
@@ -671,6 +671,12 @@ public sealed class JarvisAssistant
             {
                 var said = HomeTemperatures(Find("read_smart_life")?.Data);
                 return (said ?? "Non trovo sensori di temperatura nell'account Smart Life.", said is not null);
+            }
+            case IntentKind.FridgeList or IntentKind.FridgeRemove:
+            {
+                // The plugin's own sentence: "Scade prima il latte, domani…", "Tolto Latte dalle scadenze".
+                var said = outcomes.LastOrDefault()?.Message?.Trim();
+                return (string.IsNullOrEmpty(said) ? Say(Situation.Done) : said, outcomes.LastOrDefault()?.Ok ?? false);
             }
             case IntentKind.NowPlaying:
             {
@@ -1343,6 +1349,9 @@ public sealed class JarvisAssistant
         if (Has("set_reminder"))
             guide.AppendLine("- Promemoria e timer: \"ricordami alle 18 di…\", \"timer 10 minuti\", \"avvisami tra mezz'ora\" = set_reminder (arriva come notifica " +
                              "sul telefono); con un orario o una durata non è una nota in memoria. list_reminders / cancel_reminder per vederli o toglierli.");
+        if (Has("list_fridge"))
+            guide.AppendLine("- Frigo: \"cosa scade prima\", \"cosa c'è nel frigo\" = list_fridge; \"ho finito il latte\", \"ho buttato lo yogurt\" = remove_fridge_item; " +
+                             "\"ho messo in frigo la mozzarella, scade il 28\" = add_fridge_item con la data AAAA-MM-GG (anno: il prossimo che non sia passato). Non è una nota in memoria.");
         if (Has(SaveNoteTool))
             guide.AppendLine("- Memoria: save_note per conservare in breve fatti utili e duraturi (persone, date, progetti, decisioni, ciò che ti chiede di ricordare), " +
                              "senza dirlo ogni volta, con l'area giusta; stato provvisoria con giorni per le cose temporanee, definitiva per fatti e decisioni " +
