@@ -14,6 +14,9 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -71,7 +74,10 @@ class DayUiTest {
 
     @Composable
     private fun Dark(content: @Composable () -> Unit) = PccTheme(ThemeMode.DARK, "#8555F2", effects = false) {
-        Box(Modifier.fillMaxSize()) { AppBackdrop(); content() }
+        // Same text colour as the app's Scaffold.
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+            Box(Modifier.fillMaxSize()) { AppBackdrop(); content() }
+        }
     }
 
     private val google = GoogleOverview(true,
@@ -162,7 +168,8 @@ class DayUiTest {
                 androidx.compose.material3.Text(spoken)
             }
         } }
-        mainClock.advanceTimeBy(2000)
+        // Rows are composed during layout: draw while the clock moves, so they can come in.
+        repeat(20) { mainClock.advanceTimeBy(100); onAllNodes(isRoot())[0].captureToImage() }
         check()
         shot(name)
     }

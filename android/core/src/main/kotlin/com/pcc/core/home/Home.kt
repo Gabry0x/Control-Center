@@ -80,7 +80,7 @@ object BriefingReveal {
     private val weatherWords = Regex("\\b(?:grad[io]|meteo|seren[oi]|nuvol\\w*|coperto|piogg\\w*|piov\\w*|neve|nevic\\w*|temporal\\w*|nebbia|ombrello|massima|minima|caldo|freddo)\\b|°")
     private val eventWords = Regex("\\b(?:appuntament\\w*|impegn\\w*|agenda|calendario|riunion\\w*)\\b")
     private val mailWords = Regex("\\b(?:e ?mail|mail|posta|messaggi\\w*)\\b")
-    private val taskWords = Regex("\\b(?:progett\\w*|scadenz\\w*|attivita|consegn\\w*)\\b")
+    private val taskWords = Regex("\\b(?:progetti|scadenz\\w*|attivita|consegn\\w*)\\b")
     private val generic = setOf("della", "delle", "degli", "dello", "nella", "alla", "allo", "con", "per", "appuntamento", "riunione", "lezione", "visita", "email", "nuovo", "nuova")
 
     private fun norm(s: String): String = java.text.Normalizer.normalize(s.lowercase(java.util.Locale.ITALIAN), java.text.Normalizer.Form.NFD)

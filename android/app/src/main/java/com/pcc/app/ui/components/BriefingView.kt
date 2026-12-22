@@ -41,6 +41,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,7 +102,7 @@ fun BriefingView(
                     // The orb shrinks once there is something to read below.
                     orb(Modifier.size(if (parts.isEmpty()) minOf(240.dp, height * 0.4f) else minOf(120.dp, height * 0.18f)))
                     Column(Modifier.fillMaxWidth().height(minOf(130.dp, height * 0.2f)), horizontalAlignment = Alignment.CenterHorizontally) { words() }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(Tokens.gap))
                     list(Modifier.weight(1f).fillMaxWidth())
                 }
             }
@@ -111,7 +116,12 @@ private fun Sections(cards: BriefingCards?, shown: BriefingShown, parts: List<Pa
     val rows = shown.events.size + shown.mails.size + shown.tasks.size
     // What Aurora is talking about stays in view.
     LaunchedEffect(parts.size, rows) { if (parts.isNotEmpty()) state.animateScrollToItem(parts.size - 1) }
-    LazyColumn(modifier, state = state, verticalArrangement = Arrangement.spacedBy(Tokens.gap)) {
+    // Rows scrolled out at the top fade away instead of being cut under Aurora's words.
+    val fade = Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        if (state.canScrollBackward) drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = 28.dp.toPx()), blendMode = BlendMode.DstIn)
+    }
+    LazyColumn(modifier.then(fade), state = state, verticalArrangement = Arrangement.spacedBy(Tokens.gap)) {
         if (cards != null) parts.forEach { part ->
             item(key = part.name) {
                 Appear {

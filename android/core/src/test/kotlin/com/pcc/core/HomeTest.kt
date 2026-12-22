@@ -48,6 +48,10 @@ class HomeTest {
         assertEquals(setOf(0), BriefingReveal.of(cards, "Oggi devi chiudere la bozza.", false).tasks)
     }
 
+    @Test fun `an appointment about a project does not open the tasks`() {
+        assertFalse(BriefingReveal.of(cards, "Alle 10:00 hai la riunione progetto.", false).tasksSection)
+    }
+
     @Test fun `when she stops everything is on screen`() {
         val all = BriefingReveal.of(cards, "", true)
         assertTrue(all.weather)
