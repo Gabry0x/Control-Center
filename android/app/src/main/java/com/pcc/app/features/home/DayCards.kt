@@ -88,6 +88,7 @@ import java.util.Locale
 
 private val Secondary = Color(0xFFB8C0D0)
 private val Faint = Color(0xFF9AA3B8)
+private val OnCyan = Color(0xFF06121A)
 
 // ---------------------------------------------------------------- header
 
@@ -207,13 +208,20 @@ fun MailCard(data: GoogleOverview?, oldAgent: Boolean, listHeight: Dp, onOpen: (
         val mails = data?.mails
         CardHeader("Posta", Icons.Rounded.Mail, Tokens.violetLight) {
             val unread = mails?.count { it.unread } ?: 0
-            if (unread > 0) Tag(if (unread == 1) "1 nuova" else "$unread nuove", Tokens.violetLight)
+            // The count is only text; the button is solid, with an icon, so the two are not mistaken for each other.
+            if (unread > 0) Text(if (unread == 1) "1 nuova" else "$unread nuove", style = MaterialTheme.typography.labelSmall, color = Faint, maxLines = 1)
             if (!mails.isNullOrEmpty()) {
-                Spacer(Modifier.width(6.dp))
-                Text("Riassumi", style = MaterialTheme.typography.labelMedium, color = Tokens.cyan, maxLines = 1,
-                    modifier = Modifier.clip(CircleShape).background(Tokens.cyan.copy(alpha = 0.14f))
+                Spacer(Modifier.width(12.dp))
+                Row(
+                    Modifier.clip(RoundedCornerShape(10.dp)).background(Tokens.cyan)
                         .clickable(role = Role.Button, onClickLabel = "Riassumi le email sul PC", onClick = onSummarize)
-                        .padding(horizontal = 12.dp, vertical = 6.dp))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, null, tint = OnCyan, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Riassumi", style = MaterialTheme.typography.labelLarge, color = OnCyan, maxLines = 1)
+                }
             }
         }
         val problem = googleProblem(data, oldAgent, mails == null)
