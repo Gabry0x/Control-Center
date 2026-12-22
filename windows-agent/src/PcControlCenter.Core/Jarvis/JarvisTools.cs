@@ -79,6 +79,7 @@ public static class ToolSelector
         (Rx(@"organizz\w* (?:la |la mia )?(?:giornata|mattina|settimana)|prepar\w* (?:alla|per la|la) (?:riunion|call|lezion|incontr)|cosa (?:ho|c e) (?:di nuovo|oggi)"), new[] { "gmail", "calendar" }, Array.Empty<string>()),
         (Rx(@"luc[ei]|lampad|led|stris|presa|prese|smart|tapo|condizionator|clima|telecomando|tv\b|televis|accend|spegn|colore|luminosit|termostat|riscald|caldaia|gradi|in casa|umidit|sensor|tapparell|tend[ae]\b|scenari|deumidific|stufa|broadlink"), new[] { "smarthome" }, Array.Empty<string>()),
         // Circuits: "progettami un circuito con arduino", "fammi lo schema di un filtro".
+        (Rx(@"\bkaggle\b"), new[] { "kaggle", "files" }, Array.Empty<string>()),
         (Rx(@"circuit|arduino|esp32|schema elettric|resistenz|condensator|induttan|microcontroll|breadboard|simulator|trasformator|dc ?dc|convertitor|raddrizzator|alimentator|\bbuck\b|\bboost\b|sketch|sulla scheda|carica\w* .*(?:programma|scheda)"), new[] { "circuits" }, Array.Empty<string>()),
         (Rx(@"\b(?:schermo|schermata|screenshot|errore|monitor)\b"), Array.Empty<string>(), new[] { "look_at_screen" }),
     };

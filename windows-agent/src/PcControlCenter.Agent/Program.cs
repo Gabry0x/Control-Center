@@ -64,6 +64,11 @@ platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = go
 var push = new PcControlCenter.Plugins.Notifications.PushService(new ProtectedSecretVault(Path.Combine(options.DataDirectory, "push", "secrets.bin")),
     Path.Combine(options.DataDirectory, "push", "settings.json"));
 var reminders = new PcControlCenter.Plugins.Notifications.ReminderStore(Path.Combine(options.DataDirectory, "push", "reminders.json"));
+// Heavy, non private jobs on the free GPU of the user's Kaggle account; results in Documents\Aurora\Kaggle.
+var kaggle = new PcControlCenter.Core.Kaggle.KaggleJobs(new PcControlCenter.Core.Kaggle.KaggleClient(), Path.Combine(options.DataDirectory, "kaggle"),
+    () => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Aurora", "Kaggle"));
+kaggle.Start();
+platform = platform with { Kaggle = kaggle };
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory)
     .Append(new PcControlCenter.Plugins.Notifications.RemindersPlugin(reminders, () => push.Configured && push.Devices().Count > 0,
         // "mandamelo sul telefono": the text arrives now, with a Copy button, also in the quiet hours (the user asked).
@@ -217,7 +222,7 @@ builder.Services.AddSingleton(reminders);
 builder.Services.AddSingleton(fridgeStore);
 builder.Services.AddSingleton<PcControlCenter.Plugins.Fridge.IProductLookup>(productLookup);
 builder.Services.AddHostedService(sp => new NotificationLoop(push, reminders, fridgeStore, google, sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisAssistant>(),
-    jarvisConfirmations, options.DataDirectory, sp.GetRequiredService<ILogger<NotificationLoop>>()));
+    jarvisConfirmations, options.DataDirectory, sp.GetRequiredService<ILogger<NotificationLoop>>(), kaggle));
 builder.Services.AddSingleton<HardwareHub>();
 builder.Services.AddSingleton<ProcessMetrics>();
 builder.Services.AddSingleton<UpdateService>();

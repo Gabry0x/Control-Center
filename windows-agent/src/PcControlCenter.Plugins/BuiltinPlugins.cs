@@ -57,6 +57,8 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public PcControlCenter.Core.Circuits.IArduinoCli? Arduino { get; init; }
     /// <summary>Where circuits are saved; null = Documents\Aurora\Circuiti.</summary>
     public Func<string>? Circuits { get; init; }
+    /// <summary>Batch jobs on the user's Kaggle account; null = created in the data directory.</summary>
+    public PcControlCenter.Core.Kaggle.KaggleJobs? Kaggle { get; init; }
     /// <summary>Reads web pages as text for get_page_content; null = not available.</summary>
     public IPageReader? PageReader { get; init; } = new HttpPageReader();
     /// <summary>Web result lists for search_web; null = only open the results page.</summary>
@@ -122,6 +124,8 @@ public static class BuiltinPlugins
         new Workspaces.WorkspacesPlugin(p.Ambienti ?? new PcControlCenter.Core.Workspaces.AmbienteStore(Path.Combine(dataDirectory, "workspaces", "ambienti.json"), p.Time),
             p.Displays, p.Windows, p.Apps),
         new Circuits.CircuitsPlugin(circuits, velxio, uploader, p.Shell) { Library = new PcControlCenter.Core.Circuits.CircuitLibrary(circuitsFolder) },
+        new Kaggle.KagglePlugin(p.Kaggle ?? new PcControlCenter.Core.Kaggle.KaggleJobs(new PcControlCenter.Core.Kaggle.KaggleClient(),
+            Path.Combine(dataDirectory, "kaggle"), time: p.Time), documents),
         new Screen.ScreenPlugin(p.Screen, ollama, p.ScreenCloud ?? (() => null)),
         new AudioPlugin(p.Audio, p.Mixer),
         new SonarPlugin(p.Mixer, p.Sonar),

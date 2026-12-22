@@ -80,6 +80,15 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 ### Aggiunto
 - Circuiti (sperimentale): Aurora progetta circuiti con il modello sul PC, li simula in Velxio e controlla che diano i risultati attesi. Trasformatori, alimentatori e convertitori DC-DC con ngspice e schema disegnato. Lista della spesa, montaggio passo passo su breadboard e caricamento del programma sulla scheda con arduino-cli. Schema, esito, lista e passi anche nell'app (Aurora OS → Circuiti). Guida: [CIRCUITI.md](documentation/CIRCUITI.md).
 
+## [Unreleased]
+
+Aggiornare sia l'agent sul PC sia l'app.
+
+### Aggiunto
+
+- **Lavori su Kaggle**: «fai su Kaggle: …» manda un lavoro pesante e non privato alla GPU gratuita del tuo account,
+  con conferma ogni volta; arriva la notifica quando è pronto. Preparazione in `documentation/KAGGLE.md`.
+
 ## [4.5.2] - 2026-12-22
 
 Basta aggiornare l'app.

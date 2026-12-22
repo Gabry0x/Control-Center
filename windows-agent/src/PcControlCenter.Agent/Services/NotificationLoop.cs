@@ -13,7 +13,7 @@ namespace PcControlCenter.Agent.Services;
 /// at all while Firebase is not configured or no phone is registered.
 /// </summary>
 public sealed class NotificationLoop(PushService push, ReminderStore reminders, PcControlCenter.Core.Fridge.FridgeStore fridge, GoogleAccount google, JarvisAssistant assistant,
-    JarvisConfirmations confirmations, string dataDirectory, ILogger<NotificationLoop> log) : BackgroundService
+    JarvisConfirmations confirmations, string dataDirectory, ILogger<NotificationLoop> log, PcControlCenter.Core.Kaggle.KaggleJobs? kaggle = null) : BackgroundService
 {
     public static readonly TimeSpan Tick = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan MailEvery = TimeSpan.FromMinutes(3), CalendarEvery = TimeSpan.FromMinutes(2);
@@ -32,6 +32,7 @@ public sealed class NotificationLoop(PushService push, ReminderStore reminders, 
     {
         confirmations.Requested += OnQuestion;
         if (assistant.Tasks is { } tasks) tasks.Changed += OnTask;
+        if (kaggle is not null) kaggle.Changed += OnKaggle;
         try
         {
             using var timer = new PeriodicTimer(Tick);
@@ -47,6 +48,7 @@ public sealed class NotificationLoop(PushService push, ReminderStore reminders, 
         {
             confirmations.Requested -= OnQuestion;
             if (assistant.Tasks is { } t) t.Changed -= OnTask;
+            if (kaggle is not null) kaggle.Changed -= OnKaggle;
         }
     }
 
@@ -106,6 +108,14 @@ public sealed class NotificationLoop(PushService push, ReminderStore reminders, 
         var title = info["title"]?.ToString() ?? "Domanda";
         _ = push.NotifyAsync(PushKind.Question, "Aurora: " + title.ToLowerInvariant(), (info["message"]?.ToString() ?? "") + " Apri l'app per rispondere.",
             "question:" + info["id"], TimeSpan.FromMinutes(2));
+    }
+
+    private void OnKaggle(PcControlCenter.Core.Kaggle.KaggleJob job)
+    {
+        if (!Ready) return;
+        var done = job.Status == PcControlCenter.Core.Kaggle.KaggleJob.Done;
+        _ = push.NotifyAsync(PushKind.Research, done ? "Lavoro Kaggle pronto" : "Lavoro Kaggle non riuscito",
+            job.Title + (done ? ". Chiedi ad Aurora com'è andato." : ". Chiedi ad Aurora perché."), "kaggle:" + job.Slug, TimeSpan.FromDays(1));
     }
 
     private void OnTask(BackgroundTask t)

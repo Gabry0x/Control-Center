@@ -38,6 +38,7 @@ public static class Permissions
     public const string Fridge = "fridge.manage";
     public const string ScreenRead = "screen.read";
     public const string CircuitsDesign = "circuits.design";
+    public const string KaggleRun = "kaggle.run";
 
     public static readonly IReadOnlyDictionary<string, string> Descriptions = new Dictionary<string, string>
     {
@@ -75,6 +76,7 @@ public static class Permissions
         [Reminders] = "Set, list and cancel reminders and timers that arrive as notifications on your phone",
         [ScreenRead] = "Take a picture of the screen when you ask about it — read on the PC; sent online only with your yes each time",
         [CircuitsDesign] = "Design circuits with the model on the PC and run the Velxio simulator in Docker (saved in Documents\\Aurora\\Circuiti)",
+        [KaggleRun] = "Send non private jobs to your Kaggle account (the text goes to Kaggle) — asked every time",
         [Fridge] = "Keep the list of the food in your fridge and its expiry dates (in Aurora's memory folder)",
     };
 }
