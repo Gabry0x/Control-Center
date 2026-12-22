@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.5.1](#451---2026-12-22) | 2026-12-22 | Temperature del PC corrette |
 | [4.5.0](#450---2026-12-22) | 2026-12-22 | Nuovo design: Home, briefing sullo schermo, grafo delle note, Sezioni |
 | [4.4.2](#442---2026-12-22) | 2026-12-22 | Il grafo di Obsidian con l'aspetto di Aurora |
 | [4.4.1](#441---2026-12-22) | 2026-12-22 | Le note di Aurora collegate tra loro |
@@ -72,6 +73,16 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.5.1] - 2026-12-22
+
+Aggiornare sia l'agent sul PC sia l'app.
+
+### Corretto
+
+- **Temperature PC**: le soglie di allarme dei dischi (Warning, Critical) non compaiono più come temperature, né
+  contano come «disco più caldo». Ogni disco, processore e scheda video ha una riga sola; l'Hot Spot della scheda
+  video è scritto accanto alla temperatura della GPU.
 
 ## [4.5.0] - 2026-12-22
 
