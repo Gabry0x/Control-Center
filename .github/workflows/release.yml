@@ -114,7 +114,7 @@ jobs:
           $text = Get-Content CHANGELOG.md -Raw
           $m = [regex]::Match($text, "(?s)## \[$([regex]::Escape($v))\].*?(?=\n## \[|\z)")
           $(if ($m.Success) { $m.Value } else { "Release $v" }) | Set-Content publish/notes.md
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           body_path: publish/notes.md
           prerelease: ${{ contains(github.ref_name, '-') }}
