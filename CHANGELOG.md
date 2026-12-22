@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.6.0](#460---2026-12-22) | 2026-12-22 | Aurora progetta e simula circuiti, lavori pesanti su Kaggle |
 | [4.5.2](#452---2026-12-22) | 2026-12-22 | Il widget Note non è più vuoto |
 | [4.5.1](#451---2026-12-22) | 2026-12-22 | Temperature del PC corrette, grafo delle note come in Obsidian, widget Posta e Calendario |
 | [4.5.0](#450---2026-12-22) | 2026-12-22 | Nuovo design: Home, briefing sullo schermo, grafo delle note, Sezioni |
@@ -75,17 +76,13 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## Non ancora rilasciata
-
-### Aggiunto
-- Circuiti (sperimentale): Aurora progetta circuiti con il modello sul PC, li simula in Velxio e controlla che diano i risultati attesi. Trasformatori, alimentatori e convertitori DC-DC con ngspice e schema disegnato. Lista della spesa, montaggio passo passo su breadboard e caricamento del programma sulla scheda con arduino-cli. Schema, esito, lista e passi anche nell'app (Aurora OS → Circuiti). Guida: [CIRCUITI.md](documentation/CIRCUITI.md).
-
-## [Unreleased]
+## [4.6.0] - 2026-12-22
 
 Aggiornare sia l'agent sul PC sia l'app.
 
 ### Aggiunto
 
+- **Circuiti** (sperimentale): Aurora progetta circuiti con il modello sul PC, li simula in Velxio e controlla che diano i risultati attesi. Trasformatori, alimentatori e convertitori DC-DC con ngspice e schema disegnato. Lista della spesa, montaggio passo passo su breadboard e caricamento del programma sulla scheda con arduino-cli. Schema, esito, lista e passi anche nell'app (Aurora OS → Circuiti). Guida: [CIRCUITI.md](documentation/CIRCUITI.md).
 - **Lavori su Kaggle**: «fai su Kaggle: …» manda un lavoro pesante e non privato alla GPU gratuita del tuo account,
   con conferma ogni volta; arriva la notifica quando è pronto. Preparazione in `documentation/KAGGLE.md`.
 
@@ -1381,6 +1378,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.6.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.0
 [4.0.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.0.1
 [4.0.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.0.0
 [3.0.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v3.0.3
