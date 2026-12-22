@@ -138,7 +138,11 @@ class JarvisController(
         }
         scope.launch {
             events.jarvisEvents.collect { (type, data) ->
-                if (type == "speak") onSpeak(data as? JsonObject) else _ui.update { JarvisReducer.apply(it, type, data) }
+                when (type) {
+                    "speak" -> onSpeak(data as? JsonObject)
+                    "briefing" -> onBriefing(data)
+                    else -> _ui.update { JarvisReducer.apply(it, type, data) }
+                }
             }
         }
         scope.launch { events.state.collect { if (it == ConnectionState.CONNECTED) refresh(); resumeWaiting() } }
@@ -155,6 +159,26 @@ class JarvisController(
         // An older agent has no phrases (404): nothing to wake on but the usual phrases.
         runCatching { c.auroraPhrases() }.onSuccess { setPhrases(it.phrases) }
     }
+
+    /** The data of the briefing being said, and the voice that was speaking before it (not part of it). */
+    data class Briefing(val cards: com.pcc.core.home.BriefingCards, val speechBefore: Int?)
+
+    private val _briefing = MutableStateFlow<Briefing?>(null)
+    val briefing: StateFlow<Briefing?> = _briefing.asStateFlow()
+    private val _briefingEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** A briefing this phone asked for is starting: its screen opens. */
+    val briefingEvents: SharedFlow<Unit> = _briefingEvents.asSharedFlow()
+    private var speechBefore: Int? = null
+
+    private fun onBriefing(data: kotlinx.serialization.json.JsonElement?) {
+        // Every phone connected to the PC gets the event: only the one that asked shows it.
+        if (!_asking.value || data == null) return
+        val cards = runCatching { briefingJson.decodeFromJsonElement(com.pcc.core.home.BriefingCards.serializer(), data) }.getOrNull() ?: return
+        _briefing.value = Briefing(cards, speechBefore)
+        _briefingEvents.tryEmit(Unit)
+    }
+
+    private val briefingJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
     /**
      * Sends a typed or spoken request. The answer also arrives as a "line" event; it's read aloud when enabled and,
@@ -175,6 +199,8 @@ class JarvisController(
         scope.launch {
             _asking.value = true
             voice.stop()
+            speechBefore = voice.speech.value?.id
+            _briefing.value = null
             resumeWaiting()
             val rid = UUID.randomUUID().toString().take(12)
             streamRid = rid

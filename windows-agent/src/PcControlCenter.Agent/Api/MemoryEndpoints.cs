@@ -32,6 +32,17 @@ public static class MemoryEndpoints
             });
         });
 
+        secured.MapGet("/memory/graph", (JarvisAssistant jarvis) =>
+        {
+            if (jarvis.Notes is not { } notes) return Results.NotFound(new { error = "La memoria di Aurora non è attiva" });
+            var (all, edges) = notes.Graph();
+            return Results.Ok(new
+            {
+                nodes = all.Select(n => new { id = notes.IdOf(n), title = n.Title, area = n.Area, profile = AuroraNotes.IsProfile(n) }),
+                edges = edges.Select(e => new[] { e.From, e.To }),
+            });
+        });
+
         secured.MapGet("/memory/note", (string id, JarvisAssistant jarvis) =>
         {
             if (jarvis.Notes is not { } notes) return Results.NotFound(new { error = "La memoria di Aurora non è attiva" });

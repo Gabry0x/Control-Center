@@ -57,7 +57,7 @@ fun SectionManager(onDismiss: () -> Unit) {
     var deleting by remember { mutableStateOf<Section?>(null) }
     var newCategory by remember { mutableStateOf("") }
 
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("Sections") },
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Sezioni") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 ws.sections.forEachIndexed { i, s ->
@@ -65,43 +65,43 @@ fun SectionManager(onDismiss: () -> Unit) {
                         Icon(IconRegistry.get(s.icon), null, tint = parseColor(s.color), modifier = Modifier.size(20.dp))
                         Column(Modifier.weight(1f).padding(start = 8.dp)) {
                             Text(s.name)
-                            Text(ws.categories.firstOrNull { it.id == s.categoryId }?.name ?: "No category", style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
+                            Text(ws.categories.firstOrNull { it.id == s.categoryId }?.name ?: "Nessuna categoria", style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
                         }
-                        IconButton(onClick = { c.workspace.setSectionHidden(s.id, !s.hidden) }) { Icon(if (s.hidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "Hide") }
-                        IconButton(enabled = i > 0, onClick = { c.workspace.moveSection(i, i - 1) }) { Icon(Icons.Filled.ArrowUpward, "Up") }
-                        IconButton(enabled = i < ws.sections.size - 1, onClick = { c.workspace.moveSection(i, i + 1) }) { Icon(Icons.Filled.ArrowDownward, "Down") }
+                        IconButton(onClick = { c.workspace.setSectionHidden(s.id, !s.hidden) }) { Icon(if (s.hidden) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, "Mostra o nascondi") }
+                        IconButton(enabled = i > 0, onClick = { c.workspace.moveSection(i, i - 1) }) { Icon(Icons.Filled.ArrowUpward, "Su") }
+                        IconButton(enabled = i < ws.sections.size - 1, onClick = { c.workspace.moveSection(i, i + 1) }) { Icon(Icons.Filled.ArrowDownward, "Giù") }
                     }
                     Row {
-                        TextButton(onClick = { editing = s }) { Icon(Icons.Filled.Edit, null); Text(" Edit") }
-                        TextButton(onClick = { c.workspace.duplicateSection(s.id) }) { Icon(Icons.Filled.ContentCopy, null); Text(" Duplicate") }
-                        TextButton(onClick = { deleting = s }) { Icon(Icons.Filled.Delete, null, tint = Tokens.danger); Text(" Delete", color = Tokens.danger) }
+                        TextButton(onClick = { editing = s }) { Icon(Icons.Filled.Edit, null); Text(" Modifica") }
+                        TextButton(onClick = { c.workspace.duplicateSection(s.id) }) { Icon(Icons.Filled.ContentCopy, null); Text(" Duplica") }
+                        TextButton(onClick = { deleting = s }) { Icon(Icons.Filled.Delete, null, tint = Tokens.danger); Text(" Elimina", color = Tokens.danger) }
                     }
                     HorizontalDivider()
                 }
-                TextButton(onClick = { creating = true }) { Text("+ New section") }
+                TextButton(onClick = { creating = true }) { Text("+ Nuova sezione") }
                 Spacer(Modifier.height(12.dp))
-                Text("Categories", style = MaterialTheme.typography.titleMedium)
+                Text("Categorie", style = MaterialTheme.typography.titleMedium)
                 ws.categories.forEach { cat ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(cat.name, Modifier.weight(1f))
-                        IconButton(onClick = { c.workspace.deleteCategory(cat.id) }) { Icon(Icons.Filled.Delete, "Delete category") }
+                        IconButton(onClick = { c.workspace.deleteCategory(cat.id) }) { Icon(Icons.Filled.Delete, "Elimina categoria") }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(newCategory, { newCategory = it }, label = { Text("New category") }, singleLine = true, modifier = Modifier.weight(1f))
-                    TextButton(enabled = newCategory.isNotBlank(), onClick = { c.workspace.createCategory(newCategory); newCategory = "" }) { Text("Add") }
+                    OutlinedTextField(newCategory, { newCategory = it }, label = { Text("Nuova categoria") }, singleLine = true, modifier = Modifier.weight(1f))
+                    TextButton(enabled = newCategory.isNotBlank(), onClick = { c.workspace.createCategory(newCategory); newCategory = "" }) { Text("Aggiungi") }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } })
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Fatto") } })
 
     if (creating) SectionEditor(null) { creating = false }
     editing?.let { SectionEditor(it) { editing = null } }
     deleting?.let { s ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Delete \"${s.name}\"?") },
-            text = { Text("The section and its ${s.buttons.size} buttons will be removed. A daily backup is kept in Settings → Backups.") },
-            confirmButton = { TextButton(onClick = { c.workspace.deleteSection(s.id); deleting = null }) { Text("Delete", color = Tokens.danger) } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } })
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Eliminare «${s.name}»?") },
+            text = { Text("La sezione e i suoi ${s.buttons.size} pulsanti verranno rimossi. Una copia di riserva giornaliera resta in Impostazioni → Home e backup.") },
+            confirmButton = { TextButton(onClick = { c.workspace.deleteSection(s.id); deleting = null }) { Text("Elimina", color = Tokens.danger) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Annulla") } })
     }
 }
 
@@ -116,17 +116,17 @@ private fun SectionEditor(section: Section?, onDone: () -> Unit) {
     var color by remember { mutableStateOf(section?.color ?: "#5B8DEF") }
     var category by remember { mutableStateOf(section?.categoryId) }
     var columns by remember { mutableStateOf((section?.columns ?: 4).toFloat()) }
-    AlertDialog(onDismissRequest = onDone, title = { Text(if (section == null) "New section" else "Edit section") },
+    AlertDialog(onDismissRequest = onDone, title = { Text(if (section == null) "Nuova sezione" else "Modifica sezione") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("Columns: ${columns.toInt()}", style = MaterialTheme.typography.labelSmall)
+                OutlinedTextField(name, { name = it.take(40) }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Colonne: ${columns.toInt()}", style = MaterialTheme.typography.labelSmall)
                 Slider(columns, { columns = it }, valueRange = 2f..6f, steps = 3)
-                Text("Category", style = MaterialTheme.typography.labelSmall)
-                Row { (listOf(null) + ws.categories).forEach { cat -> FilterChip(selected = category == cat?.id, onClick = { category = cat?.id }, label = { Text(cat?.name ?: "None") }, modifier = Modifier.padding(end = 4.dp)) } }
-                Text("Color", style = MaterialTheme.typography.labelSmall)
+                Text("Categoria", style = MaterialTheme.typography.labelSmall)
+                Row { (listOf(null) + ws.categories).forEach { cat -> FilterChip(selected = category == cat?.id, onClick = { category = cat?.id }, label = { Text(cat?.name ?: "Nessuna") }, modifier = Modifier.padding(end = 4.dp)) } }
+                Text("Colore", style = MaterialTheme.typography.labelSmall)
                 ColorPicker(color) { color = it }
-                Text("Icon", style = MaterialTheme.typography.labelSmall)
+                Text("Icona", style = MaterialTheme.typography.labelSmall)
                 IconPicker(icon, parseColor(color)) { icon = it }
             }
         },
@@ -135,8 +135,8 @@ private fun SectionEditor(section: Section?, onDone: () -> Unit) {
                 runCatching {
                     if (section == null) c.workspace.createSection(name, icon, color, category, columns.toInt())
                     else c.workspace.updateSection(section.id) { it.copy(name = name.trim(), icon = icon, color = color, categoryId = category, columns = columns.toInt()) }
-                }.onSuccess { onDone() }.onFailure { scope.launch { snackbar.showSnackbar(it.message ?: "Invalid section") } }
-            }) { Text("Save") }
+                }.onSuccess { onDone() }.onFailure { scope.launch { snackbar.showSnackbar(it.message ?: "Sezione non valida") } }
+            }) { Text("Salva") }
         },
-        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } })
+        dismissButton = { TextButton(onClick = onDone) { Text("Annulla") } })
 }

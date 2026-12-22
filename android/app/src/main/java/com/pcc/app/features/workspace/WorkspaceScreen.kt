@@ -2,9 +2,6 @@ package com.pcc.app.features.workspace
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +29,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -40,8 +36,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,7 +52,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -79,6 +72,13 @@ import com.pcc.core.model.ButtonSize
 import com.pcc.core.model.DashboardButton
 import com.pcc.core.model.Feedback
 import com.pcc.core.model.Section
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.FilledTonalButton
+import com.pcc.app.ui.components.ButtonTileFace
+import com.pcc.app.ui.components.SectionChip
+import com.pcc.app.ui.components.TintBadge
 import kotlinx.coroutines.launch
 
 private val SIZES = listOf(ButtonSize(1, 1), ButtonSize(2, 1), ButtonSize(2, 2), ButtonSize(4, 1))
@@ -97,33 +97,45 @@ fun WorkspaceScreen(onEditButton: (String, String?) -> Unit, onMacros: () -> Uni
     LaunchedEffect(requested) { requested?.let { selectedId = it; c.sectionRequest.value = null } }
     val section = visible.firstOrNull { it.id == selectedId } ?: visible.firstOrNull()
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = Tokens.pad, top = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Sezioni", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-            IconButton(onClick = { editMode = !editMode }) { Icon(if (editMode) Icons.Filled.Check else Icons.Filled.Edit, if (editMode) "Done" else "Edit") }
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text("Manage sections") }, onClick = { menu = false; manageSections = true })
-                    DropdownMenuItem(text = { Text("Macros") }, onClick = { menu = false; onMacros() })
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 700.dp
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(start = Tokens.pad, top = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Sezioni", style = MaterialTheme.typography.headlineMedium, maxLines = 1)
+                    Text(if (editMode) "Tieni premuto e trascina per spostare" else "I tuoi pulsanti per il PC",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                }
+                IconButton(onClick = { editMode = !editMode }) { Icon(if (editMode) Icons.Filled.Check else Icons.Filled.Edit, if (editMode) "Fatto" else "Modifica") }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Altro") }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text("Gestisci sezioni") }, onClick = { menu = false; manageSections = true })
+                        DropdownMenuItem(text = { Text("Macro") }, onClick = { menu = false; onMacros() })
+                    }
                 }
             }
-        }
-        if (visible.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { TextButton(onClick = { manageSections = true }) { Text("Create your first section") } }
-        } else {
-            ScrollableTabRow(selectedTabIndex = visible.indexOf(section).coerceAtLeast(0), edgePadding = Tokens.pad, containerColor = Color.Transparent, divider = {}) {
-                visible.forEach { s ->
-                    Tab(selected = s.id == section?.id, onClick = { selectedId = s.id }, text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(IconRegistry.get(s.icon), null, Modifier.size(18.dp), tint = parseColor(s.color))
-                            Text("  " + s.name)
-                            if (s.hidden) Icon(Icons.Filled.VisibilityOff, "hidden", Modifier.size(14.dp).padding(start = 4.dp))
-                        }
-                    })
+            section?.let {
+                FilledTonalButton(onClick = { onEditButton(it.id, null) }, modifier = Modifier.padding(horizontal = Tokens.pad, vertical = 8.dp)) {
+                    Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Aggiungi pulsante")
                 }
             }
-            section?.let { ButtonGrid(it, editMode, onEditButton) }
+            val chip: @Composable (Section) -> Unit = { s ->
+                SectionChip(s.name, IconRegistry.get(s.icon), parseColor(s.color), s.buttons.size, s.id == section?.id, s.hidden, wide) { selectedId = s.id }
+            }
+            if (visible.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { TextButton(onClick = { manageSections = true }) { Text("Crea la prima sezione") } }
+            } else if (wide) {
+                Row(Modifier.fillMaxSize()) {
+                    Column(Modifier.width(240.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = Tokens.pad, top = 4.dp, bottom = Tokens.pad),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) { visible.forEach { chip(it) } }
+                    section?.let { Box(Modifier.weight(1f)) { ButtonGrid(it, editMode, onEditButton) } }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Tokens.pad),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) { visible.forEach { chip(it) } }
+                section?.let { ButtonGrid(it, editMode, onEditButton) }
+            }
         }
     }
     if (manageSections) SectionManager { manageSections = false }
@@ -198,9 +210,6 @@ private fun ButtonGrid(section: Section, editMode: Boolean, onEditButton: (Strin
                 onClick = { if (editMode) menuFor = b else press(b) },
                 onLongClick = { if (!editMode) menuFor = b })
         }
-        item(span = { GridItemSpan(columns) }) {
-            TextButton(onClick = { onEditButton(section.id, null) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Filled.Add, null); Text(" Aggiungi pulsante") }
-        }
     }
     }
 
@@ -217,32 +226,19 @@ fun DashboardTile(b: DashboardButton, running: Boolean, editMode: Boolean, modif
     LaunchedEffect(running) {
         if (running && b.feedback == Feedback.PULSE) { pulse.animateTo(0.94f); pulse.animateTo(1f) }
     }
-    Box(
-        modifier
-            .scale(pulse.value)
-            .height((88 * b.size.height + Tokens.gap.value * (b.size.height - 1)).dp)
-            .clip(RoundedCornerShape(Tokens.radiusM))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .background(color.copy(alpha = 0.14f))
-            .border(1.dp, com.pcc.app.ui.theme.LocalPccColors.current.cardBorder, RoundedCornerShape(Tokens.radiusM))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(12.dp),
+    val large = b.size.width > 1 || b.size.height > 1
+    // Buttons that open an app show that app's real icon (from the PC) instead of a generic glyph.
+    val app = if (b.action.type == "application.launch") (b.action.parameters["application"] as? kotlinx.serialization.json.JsonPrimitive)?.content else null
+    ButtonTileFace(
+        b.name, if (large) b.description else null, color, editMode,
+        modifier.scale(pulse.value).height((96 * b.size.height + Tokens.gap.value * (b.size.height - 1)).dp),
+        onClick, onLongClick,
+        corner = { if (editMode) Icon(Icons.Filled.Edit, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
     ) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Buttons that open an app show that app's real icon (from the PC) instead of a generic glyph.
-                val app = if (b.action.type == "application.launch") (b.action.parameters["application"] as? kotlinx.serialization.json.JsonPrimitive)?.content else null
-                if (app != null && !running) Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { com.pcc.app.ui.components.AppIcon(app, 30.dp, color) }
-                else Box(Modifier.size(34.dp).background(color, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                    if (running) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = com.pcc.app.ui.theme.readableOn(color))
-                    else Icon(IconRegistry.get(b.icon), null, tint = com.pcc.app.ui.theme.readableOn(color), modifier = Modifier.size(20.dp))
-                }
-                if (editMode) { Spacer(Modifier.weight(1f)); Icon(Icons.Filled.Edit, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            Column {
-                Text(b.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (b.size.width > 1 || b.size.height > 1) b.description?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2) }
-            }
+        when {
+            running -> Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = color) }
+            app != null -> Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { com.pcc.app.ui.components.AppIcon(app, 30.dp, color) }
+            else -> TintBadge(IconRegistry.get(b.icon), color)
         }
     }
 }
@@ -256,20 +252,20 @@ private fun ButtonMenu(section: Section, b: DashboardButton, onDismiss: () -> Un
     AlertDialog(onDismissRequest = onDismiss, title = { Text(b.name) },
         text = {
             Column {
-                TextButton(onClick = onEdit) { Text("Edit") }
-                TextButton(onClick = { c.workspace.duplicateButton(section.id, b.id); onDismiss() }) { Text("Duplicate") }
+                TextButton(onClick = onEdit) { Text("Modifica") }
+                TextButton(onClick = { c.workspace.duplicateButton(section.id, b.id); onDismiss() }) { Text("Duplica") }
                 Row { SIZES.forEach { s -> TextButton(onClick = { c.workspace.resizeButton(section.id, b.id, s) }) { Text("${s.width}×${s.height}" + if (s == b.size) " ✓" else "") } } }
-                TextButton(onClick = { moveTo = !moveTo }) { Text("Move to section…") }
+                TextButton(onClick = { moveTo = !moveTo }) { Text("Sposta in una sezione…") }
                 if (moveTo) ws.sections.filter { it.id != section.id }.forEach { s ->
                     TextButton(onClick = { c.workspace.moveButtonToSection(section.id, b.id, s.id); onDismiss() }) { Text("   → ${s.name}") }
                 }
-                TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = Tokens.danger) }
+                TextButton(onClick = { confirmDelete = true }) { Text("Elimina", color = Tokens.danger) }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } })
-    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete \"${b.name}\"?") },
-        confirmButton = { TextButton(onClick = { c.workspace.deleteButton(section.id, b.id); confirmDelete = false; onDismiss() }) { Text("Delete", color = Tokens.danger) } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Chiudi") } })
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Eliminare «${b.name}»?") },
+        confirmButton = { TextButton(onClick = { c.workspace.deleteButton(section.id, b.id); confirmDelete = false; onDismiss() }) { Text("Elimina", color = Tokens.danger) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annulla") } })
 }
 
 /** One-line outcome for a popup: "✓ Name: message" or "✗ Name: what failed" (first failing step of a sequence). */

@@ -1,0 +1,191 @@
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Mail
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
+import com.pcc.app.data.ThemeMode
+import com.pcc.app.features.home.Automation
+import com.pcc.app.features.home.AutomationsCard
+import com.pcc.app.features.home.BriefCard
+import com.pcc.app.features.home.CalendarCard
+import com.pcc.app.features.home.HomeTop
+import com.pcc.app.features.home.MailCard
+import com.pcc.app.features.home.NotesCard
+import com.pcc.app.features.home.PcCard
+import com.pcc.app.features.home.PcPart
+import com.pcc.app.ui.components.AppBackdrop
+import com.pcc.app.ui.components.AuroraHologram
+import com.pcc.app.ui.components.AuroraMode
+import com.pcc.app.ui.components.BriefingView
+import com.pcc.app.ui.components.ButtonTileFace
+import com.pcc.app.ui.components.NotesView
+import com.pcc.app.ui.components.SectionChip
+import com.pcc.app.ui.components.TintBadge
+import com.pcc.app.ui.theme.PccTheme
+import com.pcc.app.ui.theme.Tokens
+import com.pcc.core.home.BriefingCards
+import com.pcc.core.home.BriefingEventCard
+import com.pcc.core.home.BriefingMailCard
+import com.pcc.core.home.BriefingReveal
+import com.pcc.core.home.BriefingWeatherCard
+import com.pcc.core.home.GoogleOverview
+import com.pcc.core.home.GraphNode
+import com.pcc.core.home.NoteGraph
+import com.pcc.core.home.OverviewEvent
+import com.pcc.core.home.OverviewMail
+import com.pcc.core.weather.WeatherNow
+import java.io.File
+import java.time.LocalDate
+import java.time.LocalDateTime
+import javax.imageio.ImageIO
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/** The 4.5.0 screens with made-up data: Home header and day cards, notes graph, briefing, sections. */
+@OptIn(ExperimentalTestApi::class)
+class DayUiTest {
+    private val out = File(System.getProperty("shots") ?: "build/shots").apply { mkdirs() }
+
+    private fun ComposeUiTest.shot(name: String) {
+        waitForIdle()
+        val roots = onAllNodes(isRoot())
+        ImageIO.write(roots[roots.fetchSemanticsNodes().size - 1].captureToImage().toAwtImage(), "png", File(out, "$name.png"))
+    }
+
+    @Composable
+    private fun Dark(content: @Composable () -> Unit) = PccTheme(ThemeMode.DARK, "#8555F2", effects = false) {
+        Box(Modifier.fillMaxSize()) { AppBackdrop(); content() }
+    }
+
+    private val google = GoogleOverview(true,
+        events = listOf(OverviewEvent("Riunione progetto", "2026-12-22", "10:00", "Aula B3"), OverviewEvent("Palestra", "2026-12-23", "19:00")),
+        mails = listOf(OverviewMail("Mario Rossi", "Preventivo per il tirocinio", true), OverviewMail("Segreteria", "Iscrizione agli esami")))
+    private val graph = NoteGraph(
+        listOf("Profilo" to "personale", "Esame di Fisica" to "universita", "Progetto Robot" to "progetti", "Palestra" to "routine", "Caffè" to "preferenze", "Tesi" to "universita", "Viaggio" to "personale", "Sito" to "progetti")
+            .mapIndexed { i, (t, a) -> GraphNode("n$i", t, a, profile = i == 0) },
+        listOf(listOf("n0", "n3"), listOf("n0", "n4"), listOf("n1", "n5"), listOf("n2", "n1"), listOf("n2", "n7"), listOf("n0", "n6"), listOf("n5", "n0")))
+
+    @Composable
+    private fun Home() {
+        Column(Modifier.padding(horizontal = Tokens.pad), verticalArrangement = Arrangement.spacedBy(Tokens.gap)) {
+            HomeTop("Buonasera", "Aurora è pronta · DESKTOP-PC01", Tokens.ok, LocalDateTime.of(2026, 12, 22, 20, 5),
+                WeatherNow(9.0, 2, false, "Firenze"), {}, {}, { orbTaps++ }) { AuroraHologram(AuroraMode.STANDBY, { 0f }, it) }
+            Box(Modifier.height(300.dp)) { MailCard(google, false, 3) }
+            Box(Modifier.height(220.dp)) { CalendarCard(google, false, LocalDate.of(2026, 12, 22), 2) }
+            Box(Modifier.height(260.dp)) {
+                PcCard("DESKTOP-PC01", listOf(PcPart("CPU", 23.0, "Ryzen 7 7700", 52.0), PcPart("GPU", 41.0, "GeForce RTX 4060", 61.0), PcPart("RAM", 48.0, "15,4 / 32 GB")), true)
+            }
+            Box(Modifier.height(240.dp)) { NotesCard(graph, false, 140) {} }
+            Box(Modifier.height(230.dp)) {
+                BriefCard(listOf(Icons.Rounded.Cloud to "9° poco nuvoloso", Icons.Rounded.CalendarMonth to "Riunione progetto, oggi · 10:00", Icons.Rounded.Mail to "2 email, 1 da rispondere")) {}
+            }
+            Box(Modifier.height(230.dp)) {
+                AutomationsCard(listOf(Automation("Chiamare la segreteria", "domani alle 9", true), Automation("«buonanotte»", "Spegni il PC tra 30 s")), 3) {}
+            }
+        }
+    }
+
+    private var orbTaps = 0
+
+    @Test fun `home on a phone greets by the hour and the orb opens Aurora`() = runDesktopComposeUiTest(width = 360, height = 2000) {
+        setContent { Dark { Home() } }
+        mainClock.autoAdvance = false; mainClock.advanceTimeBy(1500)
+        onNodeWithText("Buonasera").assertExists()
+        onNodeWithText("20:05").assertExists()
+        onNodeWithText("Mario Rossi").assertExists()
+        // Nothing runs under the orb: the words end where it starts.
+        val words = onNodeWithText("Buonasera").fetchSemanticsNode().boundsInRoot
+        val orb = onNode(hasClickAction() and SemanticsMatcher("apri Aurora") { n -> n.config.getOrElseNullable(androidx.compose.ui.semantics.SemanticsActions.OnClick) { null }?.label == "Apri Aurora" })
+        assertTrue(words.right <= orb.fetchSemanticsNode().boundsInRoot.left + 1f)
+        orb.performClick()
+        assertTrue(orbTaps == 1)
+        shot("40-home-phone")
+    }
+
+    @Test fun `home header on a tablet`() = runDesktopComposeUiTest(width = 1280, height = 420) {
+        setContent { Dark { Column(Modifier.padding(horizontal = 16.dp)) {
+            HomeTop("Buongiorno", "Aurora è pronta · DESKTOP-PC01", Tokens.ok, LocalDateTime.of(2026, 12, 22, 8, 5),
+                WeatherNow(4.0, 0, true, "Firenze"), {}, {}, {}) { AuroraHologram(AuroraMode.STANDBY, { 0f }, it) }
+            Row(Modifier.fillMaxWidth().height(230.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.weight(1f)) { MailCard(google, false, 2) }
+                Box(Modifier.weight(1f)) { CalendarCard(google, false, LocalDate.of(2026, 12, 22), 2) }
+                Box(Modifier.weight(1f)) { NotesCard(graph, false, 130) {} }
+                Box(Modifier.weight(1f)) { MailCard(GoogleOverview(false), false, 2) }
+            }
+        } } }
+        mainClock.autoAdvance = false; mainClock.advanceTimeBy(1500)
+        shot("41-home-tablet")
+    }
+
+    private fun notes(width: Int, height: Int, name: String) = runDesktopComposeUiTest(width = width, height = height) {
+        val selected = mutableStateOf<String?>(null)
+        setContent { Dark { NotesView(graph, null, selected.value, "Ripassare i circuiti prima di venerdì.", { selected.value = it }, {}) } }
+        waitForIdle()
+        onNodeWithText("8 note · tocca un nodo").assertExists()
+        selected.value = "n1"
+        waitForIdle()
+        onNodeWithText("Collegata a").assertExists()
+        onNodeWithText("Ripassare i circuiti prima di venerdì.").assertExists()
+        shot(name)
+    }
+
+    @Test fun `notes graph on a phone`() = notes(360, 740, "42-note-phone")
+    @Test fun `notes graph on a tablet`() = notes(1100, 700, "43-note-tablet")
+
+    private val cards = BriefingCards("today", BriefingWeatherCard("Firenze", 9, "poco nuvoloso", 2, 4, 12, 20),
+        listOf(BriefingEventCard("10:00", "Riunione progetto", "Aula B3"), BriefingEventCard("19:00", "Palestra")),
+        listOf(BriefingMailCard("Mario Rossi", "Preventivo", true)), listOf("Bozza capitolo (Tesi), oggi"))
+
+    private fun briefing(width: Int, height: Int, spoken: String, name: String, check: ComposeUiTest.() -> Unit) = runDesktopComposeUiTest(width = width, height = height) {
+        setContent { Dark {
+            BriefingView(cards, BriefingReveal.of(cards, spoken, false), true, {}, {}, orb = { AuroraHologram(AuroraMode.SPEAKING, { 0.3f }, it) }) {
+                androidx.compose.material3.Text(spoken)
+            }
+        } }
+        mainClock.autoAdvance = false; mainClock.advanceTimeBy(2000)
+        check()
+        shot(name)
+    }
+
+    @Test fun `the briefing shows only what Aurora has said`() = briefing(360, 740, "Fuori ci sono 9 gradi. Alle 10:00 hai la riunione.", "44-briefing-phone") {
+        onNodeWithText("Riunione progetto").assertExists()
+        onNodeWithText("Palestra").assertDoesNotExist()
+        onNodeWithText("Email da leggere").assertDoesNotExist()
+    }
+
+    @Test fun `the briefing on a tablet`() = briefing(1100, 700, "Ci sono 9 gradi, hai la riunione, la palestra, un'email di Mario Rossi e la bozza.", "45-briefing-tablet") {
+        onNodeWithText("Mario Rossi").assertExists()
+    }
+
+    @Test fun `sections chips and tiles`() = runDesktopComposeUiTest(width = 360, height = 420) {
+        setContent { Dark { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionChip("Audio", Icons.Rounded.MusicNote, Tokens.cyan, 6, true, false, false) {}
+                SectionChip("Sistema", Icons.Rounded.Lock, Tokens.violetLight, 4, false, false, false) {}
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ButtonTileFace("Blocca", null, Tokens.violetLight, false, Modifier.width(100.dp).height(96.dp), {}, {}) { TintBadge(Icons.Rounded.Lock, Tokens.violetLight) }
+                ButtonTileFace("Documenti", "Apre la cartella", Tokens.cyan, true, Modifier.width(200.dp).height(96.dp), {}, {}) { TintBadge(Icons.Rounded.Folder, Tokens.cyan) }
+            }
+        } } }
+        waitForIdle()
+        shot("46-sezioni")
+    }
+}

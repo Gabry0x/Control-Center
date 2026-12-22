@@ -169,7 +169,7 @@ private fun WeatherBadge(w: WeatherNow, showLabel: Boolean) {
     }
 }
 
-private fun weatherIcon(kind: WeatherKind, day: Boolean): ImageVector = when (kind) {
+internal fun weatherIcon(kind: WeatherKind, day: Boolean): ImageVector = when (kind) {
     WeatherKind.CLEAR -> if (day) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay
     WeatherKind.PARTLY_CLOUDY -> Icons.Rounded.FilterDrama
     WeatherKind.CLOUDY -> Icons.Rounded.Cloud
@@ -180,7 +180,7 @@ private fun weatherIcon(kind: WeatherKind, day: Boolean): ImageVector = when (ki
     WeatherKind.STORM -> Icons.Rounded.Thunderstorm
 }
 
-private fun weatherTint(kind: WeatherKind, day: Boolean): Color = when (kind) {
+internal fun weatherTint(kind: WeatherKind, day: Boolean): Color = when (kind) {
     WeatherKind.CLEAR -> if (day) Color(0xFFFFD166) else Palette.VioletLight
     WeatherKind.STORM -> Palette.VioletLight
     else -> Tokens.cyanLight

@@ -67,30 +67,52 @@ data class DashboardState(
         const val BASE_COLUMNS = 4
 
         /**
-         * The default dashboard: the holographic map as the centerpiece with the clock and Spotify on its left,
-         * the hardware cards on its right and the audio mixer below it (12 columns, a tablet in landscape), with
-         * hand-made arrangements for 8 columns and the phone. Other widths are derived from the closest one.
+         * The default dashboard (4.5.0): Spotify and Sonar first, then the day (mail, calendar, brief, notes), the
+         * house and the PC. Hand-made sizes for a tablet in landscape (12 columns), 8 columns and the phone, packed in
+         * reading order; other widths are derived from the closest one. The map and the clock stay in the library:
+         * time, date and weather are next to the greeting.
          */
         fun defaults(): DashboardState {
-            fun g(id: String, x: Int, y: Int, w: Int, h: Int) = GridItem(id, x, y, w, h)
+            fun s(w: Int, h: Int) = Span(w, h)
             val wide = listOf(
-                g("clock", 0, 0, 3, 3), g("map", 3, 0, 6, 5), g("cpu", 9, 0, 3, 2),
-                g("gpu", 9, 2, 3, 2), g("spotify", 0, 3, 3, 6), g("ram", 9, 4, 3, 2), g("sonar", 3, 5, 6, 4),
-                g("disk", 9, 6, 3, 2), g("network", 9, 8, 3, 2), g("quick", 0, 9, 4, 2), g("shortcuts", 4, 9, 5, 2),
-                g("apps", 9, 10, 3, 4),
+                "spotify" to s(6, 5), "sonar" to s(6, 5),
+                "mail" to s(3, 4), "calendar" to s(3, 4), "brief" to s(3, 4), "notes" to s(3, 4),
+                "automations" to s(6, 3), "pc" to s(3, 3), "smarthome" to s(3, 3),
+                "pc_temps" to s(3, 3), "network" to s(3, 3), "disk" to s(3, 3), "quick" to s(3, 3),
+                "equalizer" to s(4, 4), "processes" to s(8, 4),
+                "apps" to s(8, 3), "shortcuts" to s(4, 3),
             )
             val medium = listOf(
-                g("map", 0, 0, 5, 4), g("cpu", 5, 0, 3, 2), g("ram", 5, 2, 3, 2),
-                g("spotify", 0, 4, 3, 4), g("clock", 3, 4, 2, 2), g("gpu", 5, 4, 3, 2), g("network", 3, 6, 2, 2), g("disk", 5, 6, 3, 2),
-                g("sonar", 0, 8, 4, 4), g("quick", 4, 8, 4, 2), g("shortcuts", 4, 10, 4, 2), g("apps", 0, 12, 4, 4),
+                "spotify" to s(4, 5), "sonar" to s(4, 5), "calendar" to s(4, 4), "mail" to s(4, 4),
+                "pc" to s(4, 3), "smarthome" to s(4, 3), "pc_temps" to s(4, 3), "network" to s(4, 3),
+                "notes" to s(4, 4), "brief" to s(4, 4), "automations" to s(8, 3), "disk" to s(4, 3), "quick" to s(4, 3),
+                "equalizer" to s(4, 4), "processes" to s(4, 4), "apps" to s(4, 4), "shortcuts" to s(4, 2),
             )
-            val phoneSpans = mapOf("map" to Span(4, 3), "clock" to Span(2, 2))
-            val phone = fromWidgets(PHONE_ORDER) { phoneSpans[it] ?: WidgetCatalog.rulesOrDefault(it).default }.layouts.getValue(BASE_COLUMNS)
-            return DashboardState(layouts = mapOf(BASE_COLUMNS to phone, 8 to medium, 12 to wide))
+            val phoneSpans = mapOf("spotify" to s(4, 4), "sonar" to s(4, 4), "smarthome" to s(4, 3), "disk" to s(2, 2), "quick" to s(2, 2),
+                "shortcuts" to s(4, 2), "network" to s(4, 3), "apps" to s(4, 3), "processes" to s(4, 3))
+            fun packed(items: List<Pair<String, Span>>, columns: Int): List<GridItem> =
+                DashboardGrid.compact(items.fold(emptyList<GridItem>()) { all, (id, span) ->
+                    DashboardGrid.add(all, id, WidgetCatalog.rulesOrDefault(id).clamp(span.w, span.h, columns), columns)
+                }, columns)
+            val phone = PHONE_ORDER.map { it to (phoneSpans[it] ?: WidgetCatalog.rulesOrDefault(it).default) }
+            return DashboardState(layouts = mapOf(BASE_COLUMNS to packed(phone, BASE_COLUMNS), 8 to packed(medium, 8), 12 to packed(wide, 12)))
         }
 
         /** Widgets of [defaults], in phone reading order. */
-        val PHONE_ORDER = listOf("map", "clock", "cpu", "ram", "gpu", "disk", "spotify", "sonar", "quick", "network", "shortcuts", "apps")
+        val PHONE_ORDER = listOf("spotify", "sonar", "calendar", "mail", "pc", "smarthome", "pc_temps", "network", "disk", "quick",
+            "equalizer", "processes", "apps", "notes", "brief", "automations", "shortcuts")
+
+        /** Replaced by the 4.5.0 defaults: the map and clock are now the header, CPU/RAM/GPU the PC card. */
+        private val REPLACED = setOf("map", "clock", "cpu", "ram", "gpu")
+
+        /**
+         * The 4.5.0 layout for someone who already had a dashboard: the new arrangement, followed by any other widget
+         * they had added, with its options.
+         */
+        fun redesigned(had: List<String>, options: Map<String, WidgetOptions> = emptyMap()): DashboardState =
+            had.filter { it !in REPLACED && it !in PHONE_ORDER && WidgetCatalog[it] != null }.distinct()
+                .fold(defaults()) { d, id -> d.add(id, WidgetCatalog.rulesOrDefault(id).default, BASE_COLUMNS) }
+                .copy(options = options)
 
         /** A dashboard with [ids] in this order, each with [spanOf], packed from the top on the phone grid. */
         fun fromWidgets(ids: List<String>, spanOf: (String) -> Span = { WidgetCatalog.rulesOrDefault(it).default }): DashboardState {

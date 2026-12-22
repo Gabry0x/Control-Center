@@ -160,6 +160,7 @@ Links between notes are written `[[Titolo]]` in the text.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/memory/notes?q=&area=&filter=review` | `{notes:[{id,title,area,status,expires,learned,source,updated,excerpt}], status:{online,count,pending,conflicts,toReview,synced,areas}}`; `filter=review` = learned by Aurora or to verify. With the embedding model, `q` also finds notes by meaning (vectors kept only in the agent's data folder). |
+| GET | `/memory/graph` | `{nodes:[{id,title,area,profile}], edges:[[id,id]]}`: every note and link, no note text |
 | GET | `/memory/note?id=` | full note + `links`, `backlinks` (`{id,title}`), `missingLinks` (titles without a note) |
 | PUT | `/memory/note` | `{id?, title, text, area?, status?, expires?}`: create or edit (a new title renames; an edited note becomes the user's own, keeps its source); 400 if another note has that title |
 | DELETE | `/memory/note?id=` | deletes the note file |
@@ -290,3 +291,13 @@ A sensor that cannot be read always has `value: null` and an `unavailable` reaso
 | POST | `/api/v1/update/check` | controlla subito la release GitHub più recente e scarica installer e APK |
 | GET | `/api/v1/update/apk` | l'APK scaricato dall'agent (`application/vnd.android.package-archive`, supporta Range) |
 | POST | `/api/v1/update/agent/install` | avvia l'installer dell'agent in modalità silenziosa (Windows chiede la conferma amministratore sul PC) |
+
+## Home e briefing (4.5.0)
+
+| Method | Path | What |
+|---|---|---|
+| GET | `/google/overview` | Read-only, for the Home widgets, kept 3 minutes: `{connected, events?:[{title,date,time?,place?}], mails?:[{from,subject,needsReply}], error?}` (next 7 days; unread of the last 3 days) |
+
+Live event `jarvis` / `briefing`, sent just before Aurora says the day's briefing:
+`{mode, weather?:{place,now,condition,code,min?,max?,rain?}, events?:[{when,title,place?}], mails?:[{from,subject,needsReply}], tasks?:[string]}`.
+

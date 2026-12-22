@@ -122,6 +122,7 @@ builder.Services.AddSingleton(smartHome);
 builder.Services.AddSingleton(spotify);
 builder.Services.AddSingleton(google);
 builder.Services.AddSingleton(googleContext);
+builder.Services.AddSingleton(new PcControlCenter.Plugins.Google.GoogleOverview(google, platform.Shell));
 builder.Services.AddSingleton<PcControlCenter.Agent.Services.DesktopPrompts>();
 
 // JARVIS: text assistant. The LLM runs remotely (Gemini API by default, or any OpenAI-compatible endpoint) and the

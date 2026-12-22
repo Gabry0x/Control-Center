@@ -26,12 +26,12 @@ class SettingsMigrationTest {
         assertTrue("sonar" in m.homeWidgets)
     }
 
-    @Test fun `a customized layout is kept, equalizer becomes Sonar and new widgets are appended`() {
+    @Test fun `a customized dashboard gets the new arrangement and keeps the added widgets`() {
         val m = AppSettings.migrate(decode("""{"uiVersion":2,"accent":"#EC407A","homeWidgets":["system","equalizer","cpu"]}"""))
         assertEquals("#EC407A", m.accent)
-        assertEquals(listOf("system", "sonar", "cpu"), m.homeWidgets.take(3))
-        assertTrue(m.homeWidgets.containsAll(AppSettings.DEFAULT_WIDGETS))
-        assertTrue("equalizer" !in m.homeWidgets)
+        assertEquals("spotify", m.homeWidgets.first())
+        assertTrue(m.homeWidgets.containsAll(AppSettings.DEFAULT_WIDGETS + "system"))
+        assertTrue("cpu" !in m.homeWidgets, "CPU is in the PC card now")
         assertEquals(m.homeWidgets.distinct(), m.homeWidgets)
     }
 
@@ -53,7 +53,7 @@ class SettingsMigrationTest {
         assertTrue("from_the_future" !in m.homeWidgets)
     }
 
-    @Test fun `2_5_0 untouched dashboard becomes the holographic default with the map`() {
+    @Test fun `2_5_0 untouched dashboard becomes the current default`() {
         val v3 = decode("""{"uiVersion":3,"homeWidgets":["cpu","ram","gpu","disk","spotify","shortcuts","quick","apps","network","sonar"]}""")
         val m = AppSettings.migrate(v3)
         assertEquals(AppSettings.DEFAULT_WIDGETS, m.homeWidgets)
@@ -61,15 +61,15 @@ class SettingsMigrationTest {
         assertEquals(AppSettings.CURRENT_UI_VERSION, m.uiVersion)
     }
 
-    @Test fun `2_5_0 arranged dashboard keeps every widget and gets the map on top`() {
-        val arranged = com.pcc.core.dashboard.DashboardState(layouts = mapOf(4 to listOf(
-            com.pcc.core.dashboard.GridItem("spotify", 0, 0, 4, 4), com.pcc.core.dashboard.GridItem("cpu", 0, 4, 2, 2))))
-        val m = AppSettings.migrate(AppSettings(uiVersion = 3).withDashboard(arranged))
-        val layout = m.dashboardState().layoutFor(4)
-        assertEquals(setOf("map", "clock", "spotify", "cpu"), layout.map { it.id }.toSet())
-        assertEquals(0, layout.first { it.id == "map" }.y)
-        assertTrue(layout.first { it.id == "spotify" }.y < layout.first { it.id == "cpu" }.y)
-        assertTrue("map" in m.homeWidgets)
+    @Test fun `4_5_0 replaces the map with the new Home and keeps the user's widgets and options`() {
+        val arranged = com.pcc.core.dashboard.DashboardState(
+            layouts = mapOf(4 to listOf(com.pcc.core.dashboard.GridItem("map", 0, 0, 4, 3), com.pcc.core.dashboard.GridItem("jarvis", 0, 3, 4, 1))),
+            options = mapOf("network" to com.pcc.core.dashboard.WidgetOptions(sparkline = false)))
+        val m = AppSettings.migrate(AppSettings(uiVersion = 5).withDashboard(arranged))
+        assertEquals(AppSettings.CURRENT_UI_VERSION, m.uiVersion)
+        assertTrue("jarvis" in m.homeWidgets && "map" !in m.homeWidgets)
+        assertTrue(m.homeWidgets.containsAll(AppSettings.DEFAULT_WIDGETS))
+        assertEquals(false, m.sparklineFor("network"))
     }
 
     @Test fun `sizes default per widget and can be overridden`() {

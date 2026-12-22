@@ -183,6 +183,10 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun setPushOptions(o: com.pcc.core.push.PushOptions): com.pcc.core.push.PushStatus =
         call("PUT", "/push/options", com.pcc.core.push.PushStatus.serializer(), json.encodeToString(com.pcc.core.push.PushOptions.serializer(), o))
     suspend fun testPush(): com.pcc.core.push.PushStatus = call("POST", "/push/test", com.pcc.core.push.PushStatus.serializer(), "{}", timeoutMs = 30_000)
+    /** Appointments and unread emails for the Home (read-only). */
+    suspend fun googleOverview(): com.pcc.core.home.GoogleOverview = call("GET", "/google/overview", com.pcc.core.home.GoogleOverview.serializer(), timeoutMs = 30_000)
+    /** Aurora's notes and their links, without their text. */
+    suspend fun memoryGraph(): com.pcc.core.home.NoteGraph = call("GET", "/memory/graph", com.pcc.core.home.NoteGraph.serializer(), timeoutMs = 20_000)
     suspend fun reminders(): List<com.pcc.core.push.ReminderItem> = call("GET", "/push/reminders", ListSerializer(com.pcc.core.push.ReminderItem.serializer()))
     suspend fun cancelReminder(id: String): JsonElement = call("DELETE", "/push/reminders/${java.net.URLEncoder.encode(id, "UTF-8")}", JsonElement.serializer())
 

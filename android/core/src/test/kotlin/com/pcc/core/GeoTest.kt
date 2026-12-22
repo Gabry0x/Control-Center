@@ -90,7 +90,7 @@ class GeoTest {
         assertEquals("5 min fa", GeoPolicy.formatAge(5 * 60_000L))
     }
 
-    @Test fun `default dashboard is valid and puts the map in the middle on tablets`() {
+    @Test fun `default dashboard is valid, starts with Spotify and Sonar and has no map`() {
         val d = DashboardState.defaults()
         DashboardGrid.COLUMN_STEPS.forEach { cols ->
             val l = d.layoutFor(cols)
@@ -98,10 +98,21 @@ class GeoTest {
             assertEquals(DashboardState.PHONE_ORDER.toSet(), l.map { it.id }.toSet(), "$cols columns")
         }
         assertEquals(d.layouts.getValue(12), d.layoutFor(12), "the hand-made tablet layout is kept as is")
-        val map = d.layoutFor(12).first { it.id == "map" }
-        assertEquals(0, map.y); assertEquals(3, map.x); assertEquals(6, map.w)
-        val phoneMap = d.layoutFor(4).first { it.id == "map" }
-        assertEquals(GridItem("map", 0, 0, 4, 3), phoneMap)
+        assertTrue(DashboardState.PHONE_ORDER.none { it == "map" || it == "clock" })
+        assertEquals(DashboardState.PHONE_ORDER, d.widgetIds, "saving the default keeps its order")
+        val wide = d.layoutFor(12)
+        assertEquals(GridItem("spotify", 0, 0, 6, 5), wide.first { it.id == "spotify" })
+        assertEquals(GridItem("sonar", 6, 0, 6, 5), wide.first { it.id == "sonar" })
+        assertEquals(GridItem("spotify", 0, 0, 4, 4), d.layoutFor(4).first { it.id == "spotify" })
+    }
+
+    @Test fun `the redesigned dashboard keeps the widgets the user had added`() {
+        val d = DashboardState.redesigned(listOf("map", "clock", "cpu", "jarvis", "spotify", "remote", "sconosciuto"))
+        d.layouts.forEach { (cols, l) ->
+            assertTrue(DashboardGrid.isValid(l, cols), "$cols: $l")
+            assertEquals(DashboardState.PHONE_ORDER.toSet() + "jarvis" + "remote", l.map { it.id }.toSet())
+        }
+        assertEquals("spotify", d.widgetIds.first())
     }
 
     @Test fun `insertAtTop pushes an arranged layout down without losing widgets`() {

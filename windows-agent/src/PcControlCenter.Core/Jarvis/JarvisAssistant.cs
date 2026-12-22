@@ -332,6 +332,8 @@ public sealed class JarvisAssistant
                 var (weather, day, problem, tasks) = await GatherBriefingAsync(cts.Token);
                 Diagnostics.Stage("briefing_data", routeSw.Elapsed.TotalMilliseconds, weather is not null || day is not null);
                 var now = _time.GetLocalNow();
+                // The briefing screen on the phone: the data first, then Aurora says it.
+                Emit("briefing", Briefing.Cards(mode, now, weather, day, tasks));
                 try
                 {
                     success = await RunAiAsync(text, Briefing.Note(mode, now, weather, day, problem, tasks), Write, cts.Token);

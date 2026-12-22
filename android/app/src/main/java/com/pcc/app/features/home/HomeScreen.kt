@@ -20,9 +20,7 @@ import com.pcc.core.dashboard.DashboardGrid
 import com.pcc.core.dashboard.GridItem
 import com.pcc.core.dashboard.WidgetCatalog
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,16 +32,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,20 +48,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.IconButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pcc.app.LocalContainer
 import com.pcc.app.data.AppSettings
 import com.pcc.app.net.ConnectionState
+import com.pcc.app.ui.components.AuroraHologram
+import com.pcc.app.ui.components.AuroraMode
+import com.pcc.core.home.Greeting
 import com.pcc.app.ui.components.GlassCard
-import com.pcc.app.ui.components.StatusDot
 
 import com.pcc.app.ui.theme.Tokens
 import kotlinx.coroutines.delay
@@ -85,7 +78,8 @@ internal fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.contentOrNu
 private const val WIDE = 4
 
 @Composable
-fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit, onSmartHome: () -> Unit = {}, onJarvis: () -> Unit = {}) {
+fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit, onSmartHome: () -> Unit = {}, onJarvis: () -> Unit = {},
+               onNotes: () -> Unit = {}, onBrief: () -> Unit = {}, onPhrases: () -> Unit = {}) {
     val c = LocalContainer.current
     val settings by c.settings.state.collectAsStateWithLifecycle()
     val state by c.events.state.collectAsStateWithLifecycle()
@@ -105,6 +99,7 @@ fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (Strin
     /** Every change is saved at once (atomic write of settings.json), so nothing is lost if the app is closed. */
     fun save(transform: (AppSettings) -> AppSettings) { scope.launch { c.settings.update(transform) } }
 
+    HomeRefresh()
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { viewport.coords = it }) {
         val columns = DashboardGrid.columnsFor(maxWidth.value)
         val dashboard = remember(settings.dashboard, settings.homeWidgets, settings.widgetSizes) { settings.dashboardState() }
@@ -127,7 +122,8 @@ fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (Strin
         ) {
             AnimatedContent(editing, transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) }, label = "header") { edit ->
                 if (edit) EditBar(onAdd = { library = true }, onPreferences = { preferences = true }, onDone = { editing = false })
-                else HomeHeader(pc?.name, if (pc == null) null else state, away = route == com.pcc.app.ConnectionRoute.AWAY, onEdit = { editing = true }, onSettings = onSettings)
+                else HomeHeader(pc?.name, if (pc == null) null else state, away = route == com.pcc.app.ConnectionRoute.AWAY, settings.weather,
+                    onEdit = { editing = true }, onSettings = onSettings, onJarvis = onJarvis)
             }
             when {
                 pc == null -> PairCard(onPair)
@@ -140,7 +136,7 @@ fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (Strin
                 onCommit = ::saveLayout,
                 onRemove = ::remove,
                 onSettings = { settingsFor = it },
-            ) { item -> HomeWidget(item, settings, onOpenSection, onOpenMacros, onSmartHome, onJarvis) }
+            ) { item -> HomeWidget(item, settings, onOpenSection, onOpenMacros, onSmartHome, onJarvis, onNotes, onBrief, onPhrases) }
             if (items.isEmpty()) GlassCard {
                 Text("La dashboard è vuota", style = MaterialTheme.typography.titleMedium)
                 Text("Aggiungi i widget per vedere il PC a colpo d'occhio.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -215,10 +211,17 @@ private fun EditBar(onAdd: () -> Unit, onPreferences: () -> Unit, onDone: () -> 
 }
 
 @Composable
-private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit, onSmartHome: () -> Unit, onJarvis: () -> Unit) {
+private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (String) -> Unit, onOpenMacros: () -> Unit, onSmartHome: () -> Unit, onJarvis: () -> Unit,
+                       onNotes: () -> Unit, onBrief: () -> Unit, onPhrases: () -> Unit) {
     val id = item.id
     val large = item.w >= WIDE
     when (id) {
+        "pc" -> PcWidget(settings.temperatureFor(id))
+        "mail" -> MailWidget(rows = (item.h - 1).coerceIn(1, 8))
+        "calendar" -> CalendarWidget(rows = (item.h - 1).coerceIn(1, 8))
+        "brief" -> BriefWidget(onBrief)
+        "notes" -> NotesWidget(height = (item.h * 80 - 100).coerceIn(90, 480), onNotes)
+        "automations" -> AutomationsWidget(rows = (item.h - 1).coerceIn(1, 8), onPhrases)
         "map" -> MapWidget(large = item.w >= 5 && item.h >= 4)
         "clock" -> ClockWidget()
         "spotify" -> SpotifyWidget(large && item.h >= 4)
@@ -242,50 +245,19 @@ private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (St
 }
 
 @Composable
-private fun HomeHeader(pcName: String?, state: ConnectionState?, away: Boolean = false, onEdit: () -> Unit, onSettings: () -> Unit) {
-    // With the HUD top bar (large tablets) the name, PC and status are already on screen: only a slim row here.
-    if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 960) {
-        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            com.pcc.app.ui.components.HudLabel("Centro di controllo // dashboard", color = Tokens.cyan, modifier = Modifier.weight(1f))
-            TextButton(onClick = onEdit) {
-                Icon(Icons.Rounded.DashboardCustomize, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Personalizza")
-            }
-        }
-        return
+private fun HomeHeader(pcName: String?, state: ConnectionState?, away: Boolean, weather: com.pcc.core.weather.WeatherNow?,
+                       onEdit: () -> Unit, onSettings: () -> Unit, onJarvis: () -> Unit) {
+    val (label, color) = when (state) {
+        null -> "Nessun PC associato" to Tokens.muted
+        ConnectionState.CONNECTED -> "Aurora è pronta" + (if (away) " · connesso da remoto" else "") to Tokens.ok
+        ConnectionState.CONNECTING -> "Connessione…" to Tokens.warn
+        ConnectionState.UNAUTHORIZED -> "Accesso revocato" to Tokens.danger
+        ConnectionState.ERROR, ConnectionState.DISCONNECTED -> "PC offline" to Tokens.danger
     }
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        LogoMark()
-        Spacer(Modifier.width(12.dp))
-        // As in the reference design: app name as the title, "● Connesso · <PC>" underneath.
-        Column(Modifier.weight(1f)) {
-            Text("PC CONTROL CENTER", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(2.dp))
-            val (label, color) = when (state) {
-                null -> "Nessun PC associato" to Tokens.muted
-                ConnectionState.CONNECTED -> if (away) "Connesso da remoto" to Tokens.cyan else "Connesso" to Tokens.ok
-                ConnectionState.CONNECTING -> "Connessione…" to Tokens.warn
-                ConnectionState.UNAUTHORIZED -> "Accesso revocato" to Tokens.danger
-                ConnectionState.ERROR, ConnectionState.DISCONNECTED -> "Offline" to Tokens.danger
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StatusDot(color)
-                Spacer(Modifier.width(6.dp))
-                Text(label + (pcName?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        IconButton(onClick = onEdit) { Icon(Icons.Rounded.DashboardCustomize, "Personalizza dashboard") }
-        IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Impostazioni") }
+    val now = rememberNow()
+    HomeTop(Greeting.of(now.hour), label + (pcName?.let { " · $it" } ?: ""), color, now, weather, onEdit, onSettings, onJarvis) { modifier ->
+        AuroraHologram(AuroraMode.STANDBY, { 0f }, modifier)
     }
-}
-
-@Composable
-private fun LogoMark() {
-    Box(
-        Modifier.size(44.dp).shadow(14.dp, RoundedCornerShape(12.dp), clip = false, ambientColor = Tokens.violet, spotColor = Tokens.violet)
-            .clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(listOf(Tokens.violet, Tokens.cyan))),
-        contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Rounded.Computer, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
 }
 
 @Composable

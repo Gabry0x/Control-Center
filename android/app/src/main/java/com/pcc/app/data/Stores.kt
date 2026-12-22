@@ -102,7 +102,7 @@ data class AppSettings(
 
     companion object {
         const val DEFAULT_ACCENT = "#8555F2"
-        const val CURRENT_UI_VERSION = 5
+        const val CURRENT_UI_VERSION = 6
         /** Default accents of earlier versions, replaced by the current one. */
         private val OLD_DEFAULT_ACCENTS = setOf("#5B8DEF", "#7C5CFF")
         /** Default layouts of earlier versions: an untouched one is replaced by the current default. */
@@ -112,11 +112,11 @@ data class AppSettings(
         /** Gemini ids retired by Google, mapped to their replacement. */
         private val RETIRED_MODELS = mapOf("gemini-2.5-flash" to "gemini-3.8-flash")
 
-        val ALL_WIDGETS = listOf("map", "clock", "cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "sonar", "quick", "network", "apps", "equalizer",
+        val ALL_WIDGETS = listOf("pc", "mail", "calendar", "brief", "notes", "automations", "map", "clock", "cpu", "ram", "gpu", "disk", "spotify", "shortcuts", "sonar", "quick", "network", "apps", "equalizer",
             "cpu_temp", "gpu_temp", "storage", "system", "processes", "smarthome", "remote", "jarvis", "pc_temps", "fans")
-        /** The widgets of [DashboardState.defaults]: holographic map and clock first, then hardware, Spotify, audio and the rest. */
+        /** The widgets of [DashboardState.defaults]. */
         val DEFAULT_WIDGETS = DashboardState.PHONE_ORDER
-        private val LARGE_BY_DEFAULT = setOf("map", "spotify", "shortcuts", "sonar", "network", "apps", "quick", "equalizer", "storage", "system", "processes", "smarthome", "remote", "pc_temps", "fans")
+        private val LARGE_BY_DEFAULT = setOf("pc", "mail", "calendar", "brief", "notes", "automations", "map", "spotify", "shortcuts", "sonar", "network", "apps", "quick", "equalizer", "storage", "system", "processes", "smarthome", "remote", "pc_temps", "fans")
         /** Widgets that have only one sensible size. */
         val FIXED_SIZE = setOf("shortcuts")
 
@@ -125,10 +125,18 @@ data class AppSettings(
         /** One-time upgrade of settings written by older versions: dashboard layout, palette, retired AI models. */
         fun migrate(s: AppSettings): AppSettings {
             if (s.uiVersion >= CURRENT_UI_VERSION) return s
+            val older = migrateTo5(s)
+            // 4.5.0: the redesigned Home. Widgets the user had added are kept, after the new arrangement.
+            val had = older.dashboard?.widgetIds ?: older.homeWidgets
+            return older.withDashboard(DashboardState.redesigned(had, older.dashboard?.options.orEmpty())).copy(uiVersion = CURRENT_UI_VERSION)
+        }
+
+        private fun migrateTo5(s: AppSettings): AppSettings {
+            if (s.uiVersion >= 5) return s
             // 2.11.1: a device already paired before this version is set up: it shares its settings, never replaces them.
             val shared = s.profileShared || s.pcs.isNotEmpty()
-            if (s.uiVersion == 4) return s.copy(uiVersion = CURRENT_UI_VERSION, profileShared = shared)
-            if (s.uiVersion == 3) return addMapAndClock(s).copy(uiVersion = CURRENT_UI_VERSION, profileShared = shared)
+            if (s.uiVersion == 4) return s.copy(uiVersion = 5, profileShared = shared)
+            if (s.uiVersion == 3) return addMapAndClock(s).copy(uiVersion = 5, profileShared = shared)
             val widgets = when (s.homeWidgets) {
                 V1_DEFAULT_WIDGETS, V2_DEFAULT_WIDGETS -> DEFAULT_WIDGETS
                 // A customized layout is kept: Sonar replaces the Equalizer APO card, new widgets are appended.
@@ -139,7 +147,7 @@ data class AppSettings(
                 accent = if (s.accent.uppercase() in OLD_DEFAULT_ACCENTS) DEFAULT_ACCENT else s.accent,
                 homeWidgets = widgets,
                 ai = ai,
-                uiVersion = CURRENT_UI_VERSION,
+                uiVersion = 5,
                 profileShared = shared,
             )
         }

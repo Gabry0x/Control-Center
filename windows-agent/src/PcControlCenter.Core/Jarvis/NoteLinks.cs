@@ -143,6 +143,26 @@ public sealed partial class AuroraNotes
         return slash > 0 && Areas.Contains(t[..slash].ToLowerInvariant()) ? t[(slash + 1)..].Trim() : t;
     }
 
+    /// <summary>The whole graph for the app: every note and each connection once (no note text).</summary>
+    public (IReadOnlyList<AuroraNote> Notes, IReadOnlyList<(string From, string To)> Edges) Graph()
+    {
+        lock (_lock)
+        {
+            Load();
+            var notes = _notes.Select(n => n.Note).Where(n => !AuroraMemoryStore.IsConflictCopy(Rel(n.File))).ToList();
+            var byFile = notes.ToDictionary(n => n.File, StringComparer.OrdinalIgnoreCase);
+            var edges = new HashSet<(string, string)>();
+            foreach (var n in notes)
+                foreach (var t in LinkTitles(n.Text).Select(Resolve).OfType<AuroraNote>().Concat(_related.GetValueOrDefault(n.File) ?? new()))
+                {
+                    if (t.File == n.File || !byFile.ContainsKey(t.File)) continue;
+                    var (x, y) = (IdOf(n), IdOf(t));
+                    edges.Add(string.CompareOrdinal(x, y) < 0 ? (x, y) : (y, x));
+                }
+            return (notes, edges.OrderBy(e => e.Item1, StringComparer.Ordinal).ThenBy(e => e.Item2, StringComparer.Ordinal).ToList());
+        }
+    }
+
     /// <summary>Notes this one links to (in its text or among the related ones) and notes that link to it.</summary>
     public (IReadOnlyList<AuroraNote> Links, IReadOnlyList<AuroraNote> Backlinks) Links(AuroraNote note)
     {

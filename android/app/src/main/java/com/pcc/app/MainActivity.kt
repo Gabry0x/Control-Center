@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -67,8 +68,6 @@ import com.pcc.app.features.builder.ButtonEditorScreen
 import com.pcc.app.features.builder.MacrosScreen
 import com.pcc.app.features.home.HomeScreen
 import com.pcc.app.ui.components.AppBackdrop
-import com.pcc.app.ui.components.HudTopBar
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -94,12 +93,13 @@ import kotlinx.coroutines.launch
 val LocalContainer = staticCompositionLocalOf<AppContainer> { error("No container") }
 val LocalSnackbar = staticCompositionLocalOf<SnackbarHostState> { error("No snackbar") }
 
-private data class Tab(val route: String, val label: String, val icon: ImageVector)
-private val hudTabs get() = tabs.map { com.pcc.app.ui.components.HudTab(it.route, it.label, it.icon) }
+/** [short]: the label under the icon on a phone, where five tabs share the width. */
+private data class Tab(val route: String, val label: String, val icon: ImageVector, val short: String = label)
 private val tabs = listOf(
-    Tab("home", "Home", Icons.Rounded.Home), Tab("workspace", "Sezioni", Icons.Rounded.Dashboard),
+    Tab("home", "Home", Icons.Rounded.Home), Tab("notes", "Note", Icons.Rounded.Hub),
     // Aurora OS: the command center and, as they arrive, the other modules. Plugins moved into Settings → Strumenti.
-    Tab("auroraos", "Aurora OS", Icons.Rounded.AutoAwesome), Tab("settings", "Impostazioni", Icons.Rounded.Settings),
+    Tab("auroraos", "Aurora OS", Icons.Rounded.AutoAwesome), Tab("workspace", "Sezioni", Icons.Rounded.Dashboard),
+    Tab("settings", "Impostazioni", Icons.Rounded.Settings, short = "Altro"),
 )
 
 class MainActivity : ComponentActivity() {
@@ -218,21 +218,19 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     LaunchedEffect(Unit) {
         container.jarvis.wakeEvents.collect { if (nav.currentDestination?.route != "jarvis") nav.navigate("jarvis") { launchSingleTop = true } }
     }
+    // "Che abbiamo oggi?": the screen where the briefing appears as Aurora says it.
+    LaunchedEffect(Unit) {
+        container.jarvis.briefingEvents.collect { if (nav.currentDestination?.route != "briefing") nav.navigate("briefing") { launchSingleTop = true } }
+    }
     LaunchedEffect(pairingLink) {
         if (pairingLink != null) { nav.navigate("pair?link=" + Uri.encode(pairingLink.toString())); onPairingHandled() }
     }
 
     fun openTab(route: String) = nav.navigate(route) { popUpTo(nav.graph.findStartDestination().id) { saveState = true }; launchSingleTop = true; restoreState = true }
 
-    // Landscape phones and small tablets: the tabs become a side rail so the content keeps its height.
-    // Large tablets: a HUD top bar (app name and PC link, tabs, date and status) leaves the whole width to the dashboard.
-    val widthDp = LocalConfiguration.current.screenWidthDp
-    val hudBar = widthDp >= 960
-    val wide = widthDp >= 600 && !hudBar
+    // Landscape phones and tablets: the tabs become a side rail so the content keeps its height.
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
     val showTabs = tabs.any { it.route == route }
-    val settingsState by container.settings.state.collectAsStateWithLifecycle()
-    val connection by container.events.state.collectAsStateWithLifecycle()
-    val connectionRoute by container.route.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
     AppBackdrop()
     Row(Modifier.fillMaxSize()) {
@@ -252,27 +250,6 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     }
     Scaffold(
         modifier = Modifier.weight(1f),
-        topBar = {
-            if (hudBar && showTabs) {
-                val pc = settingsState.activePc
-                val (status, color) = when {
-                    pc == null -> "nessun PC" to Tokens.muted
-                    connection == com.pcc.app.net.ConnectionState.CONNECTED && connectionRoute == ConnectionRoute.AWAY -> "da remoto" to Tokens.cyan
-                    connection == com.pcc.app.net.ConnectionState.CONNECTED -> "online" to Tokens.ok
-                    connection == com.pcc.app.net.ConnectionState.CONNECTING -> "connessione…" to Tokens.warn
-                    else -> "offline" to Tokens.danger
-                }
-                // Weather next to the clock: refreshed when the bar is visible, at most every 30 minutes or when the place changes.
-                val place = settingsState.location
-                val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-                androidx.compose.runtime.LaunchedEffect(place?.countryCode, place?.latitude, place?.longitude, settingsState.manualCountry) {
-                    lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-                        while (true) { container.weather.refresh(); kotlinx.coroutines.delay(10 * 60_000L) }
-                    }
-                }
-                HudTopBar(hudTabs, route, ::openTab, pc?.name, status, color, Modifier.statusBarsPadding(), weather = settingsState.weather)
-            }
-        },
         contentWindowInsets = if (wide && showTabs) ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Vertical + WindowInsetsSides.End) else ScaffoldDefaults.contentWindowInsets,
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
@@ -283,10 +260,10 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             }
         },
         bottomBar = {
-            if (!wide && !hudBar && showTabs) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f), tonalElevation = 0.dp) {
+            if (!wide && showTabs) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f), tonalElevation = 0.dp) {
                 tabs.forEach { tab ->
                     NavigationBarItem(
-                        selected = route == tab.route, label = { Text(tab.label) }, icon = { Icon(tab.icon, tab.label) },
+                        selected = route == tab.route, label = { Text(tab.short, maxLines = 1) }, icon = { Icon(tab.icon, tab.label) },
                         onClick = { openTab(tab.route) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -307,7 +284,17 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
             composable("home") {
                 HomeScreen(onPair = { nav.navigate("pair") }, onSettings = { openTab("settings") },
                     onOpenSection = { id -> container.sectionRequest.value = id; openTab("workspace") }, onOpenMacros = { nav.navigate("macros") },
-                    onSmartHome = { nav.navigate("smarthome") }, onJarvis = { nav.navigate("jarvis") })
+                    onSmartHome = { nav.navigate("smarthome") }, onJarvis = { nav.navigate("jarvis") },
+                    onNotes = { openTab("notes") },
+                    // The briefing screen opens by itself when the PC sends the data.
+                    onBrief = { nav.navigate("jarvis"); container.jarvis.submit("Che abbiamo oggi?") },
+                    onPhrases = { nav.navigate("aurora-phrases") })
+            }
+            composable("notes") { com.pcc.app.features.notes.NotesScreen() }
+            composable("briefing") { com.pcc.app.features.jarvis.BriefingScreen(onBack = { nav.popBackStack() }) }
+            composable("aurora-phrases") {
+                SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") },
+                    onSmartHome = { nav.navigate("smarthome") }, onPlugins = { nav.navigate("plugins") }, start = com.pcc.app.features.settings.SettingsPage.VOICE, onClose = { nav.popBackStack() })
             }
             composable("workspace") { WorkspaceScreen(onEditButton = { s, b -> nav.navigate("editor/$s?button=${b ?: ""}") }, onMacros = { nav.navigate("macros") }) }
             composable("editor/{section}?button={button}", arguments = listOf(navArgument("button") { type = NavType.StringType; nullable = true; defaultValue = null })) { e ->

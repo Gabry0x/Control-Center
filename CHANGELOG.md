@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.5.0](#450---2026-12-22) | 2026-12-22 | Nuovo design: Home, briefing sullo schermo, grafo delle note, Sezioni |
 | [4.4.2](#442---2026-12-22) | 2026-12-22 | Il grafo di Obsidian con l'aspetto di Aurora |
 | [4.4.1](#441---2026-12-22) | 2026-12-22 | Le note di Aurora collegate tra loro |
 | [4.4.0](#440---2026-12-22) | 2026-12-22 | «Annulla» e Aurora che guarda lo schermo |
@@ -71,6 +72,27 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.5.0] - 2026-12-22
+
+Per avere posta, calendario, grafo e briefing sullo schermo va aggiornato anche l'agent sul PC.
+
+### Aggiunto
+
+- **Briefing sullo schermo**: chiedendo ad Aurora «che abbiamo oggi?», «buongiorno» o «sono a casa» si apre una
+  schermata dove meteo, appuntamenti, email e scadenze compaiono mentre li dice.
+- Scheda **Note**: il grafo delle note di Aurora e dei loro collegamenti, con filtri per area e il testo della nota toccata.
+- Nuovi widget della Home: **Posta**, **Calendario**, **Brief del giorno**, **Automazioni**, **Note** e **PC**
+  (CPU, GPU e RAM con le temperature di processore e scheda video).
+
+### Cambiato
+
+- **Nuovo design** della Home: schede pulite, saluto in base all'ora, ora, data e meteo, e la sfera di Aurora in alto
+  (toccandola si apre). Spotify mantiene volume, shuffle e ripetizione; Sonar resta com'era.
+- La nuova disposizione sostituisce quella salvata; i widget aggiunti restano in fondo. Mappa e orologio non sono più
+  nella Home ma si possono rimettere da «Personalizza».
+- **Sezioni** ridisegnata e in italiano.
+- Sui tablet grandi le schede stanno in una barra laterale.
 
 ## [4.4.2] - 2026-12-22
 

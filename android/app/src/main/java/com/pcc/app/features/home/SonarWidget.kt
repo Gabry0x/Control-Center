@@ -139,7 +139,7 @@ internal fun SonarWidget(large: Boolean) {
         }
     }
 
-    GlassCard(tint = Tokens.violetLight) {
+    GlassCard(tint = Tokens.violetLight, classic = true) {
         CardHeader("SteelSeries Sonar", Icons.Rounded.GraphicEq, Tokens.violetLight) {
             status?.mode?.let { Text(if (it == "stream") "Streamer" else "Classica", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)).padding(horizontal = 8.dp, vertical = 3.dp)) }

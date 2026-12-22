@@ -147,6 +147,8 @@ class AppContainer(context: Context) {
     /** Projects and tasks on the PC (Aurora OS tab → Progetti). */
     val projects = com.pcc.core.commands.ProjectsController({ agent()?.projects })
     val fridge = com.pcc.core.commands.FridgeController({ agent()?.fridge })
+    /** Posta, calendario, note e promemoria for the Home and the Note tab. */
+    val home = com.pcc.core.home.HomeFeed({ agent() })
 
     private val _profileImported = MutableStateFlow<String?>(null)
     /** Name of the device whose settings were just copied here (shown once by the root composable), else null. */

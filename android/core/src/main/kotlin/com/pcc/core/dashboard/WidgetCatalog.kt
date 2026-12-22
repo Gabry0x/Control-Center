@@ -36,6 +36,18 @@ object WidgetCatalog {
     private val metricOptions = listOf(WidgetOption.SPARKLINE, WidgetOption.TEMPERATURE)
 
     val all: List<WidgetInfo> = listOf(
+        WidgetInfo("pc", "PC", "CPU, RAM e scheda video in una sola scheda, con le temperature di processore e GPU.",
+            rules(Span(2, 3), Span(4, 3), Span(8, 4), Span(3, 3), Span(6, 3))),
+        WidgetInfo("mail", "Posta", "Le email non lette, con quelle che sembrano aspettare una risposta (account Google collegato ad Aurora).",
+            rules(Span(2, 3), Span(4, 3), Span(8, 6), Span(3, 4), Span(4, 4))),
+        WidgetInfo("calendar", "Calendario", "I prossimi appuntamenti del calendario Google collegato ad Aurora.",
+            rules(Span(2, 3), Span(4, 3), Span(8, 6), Span(3, 4), Span(4, 4))),
+        WidgetInfo("brief", "Brief del giorno", "Meteo, impegni, posta e frigo in breve, con il briefing a voce di Aurora.",
+            rules(Span(2, 3), Span(4, 3), Span(8, 4), Span(3, 4), Span(4, 4))),
+        WidgetInfo("notes", "Note", "Il grafo delle note di Aurora: toccalo per aprirlo.",
+            rules(Span(2, 3), Span(4, 3), Span(8, 6), Span(3, 4), Span(4, 4))),
+        WidgetInfo("automations", "Automazioni", "Le tue frasi per Aurora e i promemoria in programma.",
+            rules(Span(2, 3), Span(4, 3), Span(8, 4), Span(6, 3))),
         WidgetInfo("map", "Mappa olografica", "Il paese in cui ti trovi, con regione, coordinate e ora locale. Posizione dal telefono o scelta a mano.",
             rules(Span(4, 3), Span(6, 4), Span(12, 8), Span(4, 4), Span(6, 5), Span(8, 6))),
         WidgetInfo("clock", "Orologio", "Ora e data grandi, con il luogo in cui ti trovi.",

@@ -174,6 +174,29 @@ public static class Briefing
         return text + "Come rispondere: " + how + " Da 3 a 6 frasi parlate, naturali, senza elenchi puntati né markdown; non leggere tutte le email, solo il numero e quelle che contano (mittente e argomento). Se un dato manca, saltalo senza scusarti.] ";
     }
 
+    /// <summary>
+    /// The same data the briefing speaks about, as fields: the phone shows them on the briefing screen while Aurora
+    /// says them. Sent on the live connection only (never written to logs).
+    /// </summary>
+    public static JsonObject Cards(BriefingMode mode, DateTimeOffset now, WeatherReport? weather, Day? day, IReadOnlyList<string>? tasks = null)
+    {
+        var o = new JsonObject { ["mode"] = mode.ToString().ToLowerInvariant() };
+        if (weather is not null)
+            o["weather"] = new JsonObject
+            {
+                ["place"] = weather.Place, ["now"] = (int)Math.Round(weather.Now), ["condition"] = WeatherCodes.Label(weather.NowCode), ["code"] = weather.NowCode,
+                ["min"] = weather.Min is { } lo ? (int)Math.Round(lo) : null, ["max"] = weather.Max is { } hi ? (int)Math.Round(hi) : null, ["rain"] = weather.RainChance,
+            };
+        if (day is not null)
+        {
+            var events = mode == BriefingMode.Home ? day.Events.Where(e => e.Start is null || e.Start >= now.DateTime.AddMinutes(-30)) : day.Events;
+            o["events"] = new JsonArray(events.Take(8).Select(e => (JsonNode)new JsonObject { ["when"] = e.When, ["title"] = Cut(e.Title, 90), ["place"] = e.Place is { } p ? Cut(p, 60) : null }).ToArray());
+            o["mails"] = new JsonArray(day.Mails.Take(8).Select(m => (JsonNode)new JsonObject { ["from"] = Cut(m.From, 60), ["subject"] = m.Subject, ["needsReply"] = m.NeedsReply }).ToArray());
+        }
+        if (tasks is { Count: > 0 }) o["tasks"] = new JsonArray(tasks.Select(t => (JsonNode)t).ToArray());
+        return o;
+    }
+
     /// <summary>The same briefing without the AI (when it does not answer): plain sentences from the data.</summary>
     public static string Fallback(BriefingMode mode, DateTimeOffset now, WeatherReport? weather, Day? day, IReadOnlyList<string>? tasks = null)
     {

@@ -17,6 +17,8 @@ public static class GoogleEndpoints
     {
         var g = secured.MapGroup("/google");
         g.MapGet("/status", (GoogleAccount a) => Results.Ok(a.Status()));
+        // The Posta and Calendario widgets of the Home: read-only, never logged.
+        g.MapGet("/overview", async (GoogleOverview overview, CancellationToken ct) => Results.Ok(await overview.ReadAsync(ct)));
         g.MapPut("/settings", (GoogleSettingsInput input, GoogleAccount a) => Guard(() => { a.SetClient(input.ClientId, input.ClientSecret, input.Access); return a.Status(); }));
         g.MapPost("/connect", (GoogleAccount a) => Guard(() => { a.StartLogin(); return a.Status(); }));
         g.MapPost("/disconnect", (GoogleAccount a, GoogleContext c) => { a.Disconnect(); c.Clear(); return Results.Ok(a.Status()); });

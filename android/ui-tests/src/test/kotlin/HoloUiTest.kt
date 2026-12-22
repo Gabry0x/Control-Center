@@ -148,17 +148,15 @@ class HoloUiTest {
         shot("23-topbar-clock")
     }
 
-    @Test fun `default tablet dashboard puts the map in the middle, larger than the rest`() = runDesktopComposeUiTest(width = 1300, height = 1500) {
+    @Test fun `default tablet dashboard starts with Spotify and Sonar, without the map`() = runDesktopComposeUiTest(width = 1300, height = 1500) {
         val state = mutableStateOf(DashboardState.defaults())
         setContent { Fixture(state, mutableStateOf(false), mutableListOf()) }
         waitForIdle(); mainClock.advanceTimeBy(1000)
         fun b(id: String) = onNodeWithTag("w-$id", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val root = onRoot().fetchSemanticsNode().boundsInRoot
-        val map = b("map")
-        assertTrue(abs(map.center.x - root.center.x) < 40f, "map not centered: $map in $root")
-        DashboardState.PHONE_ORDER.filter { it != "map" }.forEach { id -> assertTrue(b(id).width * b(id).height < map.width * map.height, "$id larger than the map") }
-        // Symmetric columns: clock/Spotify on the left, hardware on the right, both 3 cells wide.
-        assertTrue(abs(b("clock").width - b("cpu").width) < 1f)
+        assertTrue(abs(b("spotify").top - b("sonar").top) < 1f && b("spotify").right < b("sonar").left)
+        assertTrue(abs(b("spotify").width - b("sonar").width) < 1f)
+        assertTrue(b("mail").top > b("spotify").bottom)
+        onAllNodesWithTag("w-map", useUnmergedTree = true).assertCountEquals(0)
         shot("24-default-tablet-dashboard")
     }
 

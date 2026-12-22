@@ -1,0 +1,88 @@
+package com.pcc.core.home
+
+import kotlinx.serialization.Serializable
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+@Serializable
+data class GraphNode(val id: String, val title: String, val area: String = "generale", val profile: Boolean = false)
+
+/** Aurora's notes and the links between them (GET /memory/graph): no note text. */
+@Serializable
+data class NoteGraph(val nodes: List<GraphNode> = emptyList(), val edges: List<List<String>> = emptyList()) {
+    /** Edges as pairs of node positions, without the ones pointing nowhere. */
+    fun links(): List<Pair<Int, Int>> {
+        val at = nodes.withIndex().associate { it.value.id to it.index }
+        return edges.mapNotNull { e ->
+            val a = e.getOrNull(0)?.let(at::get)
+            val b = e.getOrNull(1)?.let(at::get)
+            if (a == null || b == null || a == b) null else a to b
+        }
+    }
+
+    fun neighbours(id: String): Set<String> =
+        edges.mapNotNull { e -> if (e.size < 2) null else if (e[0] == id) e[1] else if (e[1] == id) e[0] else null }.toSet()
+
+    /** Only the notes of [area] and the links among them. */
+    fun only(area: String?): NoteGraph {
+        if (area == null) return this
+        val kept = nodes.filter { it.area == area }
+        val ids = kept.map { it.id }.toSet()
+        return NoteGraph(kept, edges.filter { it.size >= 2 && it[0] in ids && it[1] in ids })
+    }
+}
+
+data class GraphPoint(val x: Float, val y: Float)
+
+/**
+ * A still force layout, as in Obsidian: linked notes pull together, all notes push apart, a light pull keeps them around
+ * the middle. Always the same picture for the same notes (no random start). Coordinates are in -1..1.
+ */
+object GraphLayout {
+    fun of(graph: NoteGraph, steps: Int = 300): List<GraphPoint> {
+        val n = graph.nodes.size
+        if (n == 0) return emptyList()
+        if (n == 1) return listOf(GraphPoint(0f, 0f))
+        // Start on a spiral (golden angle): no two notes in the same place.
+        val x = DoubleArray(n) { sqrt((it + 0.5) / n) * cos(it * 2.399963) }
+        val y = DoubleArray(n) { sqrt((it + 0.5) / n) * sin(it * 2.399963) }
+        val links = graph.links()
+        val ideal = sqrt(3.0 / n)
+        val rounds = if (n > 250) steps / 3 else steps
+        for (step in 0 until rounds) {
+            val dx = DoubleArray(n)
+            val dy = DoubleArray(n)
+            for (i in 0 until n) for (j in i + 1 until n) {
+                val ex = x[i] - x[j]
+                val ey = y[i] - y[j]
+                val d2 = (ex * ex + ey * ey).coerceAtLeast(1e-6)
+                val push = ideal * ideal / d2
+                dx[i] += ex * push; dy[i] += ey * push
+                dx[j] -= ex * push; dy[j] -= ey * push
+            }
+            for ((a, b) in links) {
+                val ex = x[a] - x[b]
+                val ey = y[a] - y[b]
+                val pull = sqrt(ex * ex + ey * ey) / ideal * 0.6
+                dx[a] -= ex * pull; dy[a] -= ey * pull
+                dx[b] += ex * pull; dy[b] += ey * pull
+            }
+            val heat = 0.1 * (1.0 - step.toDouble() / rounds) + 0.002
+            for (i in 0 until n) {
+                dx[i] -= x[i] * 0.35; dy[i] -= y[i] * 0.35
+                val len = sqrt(dx[i] * dx[i] + dy[i] * dy[i])
+                if (len > 0) {
+                    val move = minOf(len, heat)
+                    x[i] += dx[i] / len * move
+                    y[i] += dy[i] / len * move
+                }
+            }
+        }
+        // Centred and scaled to fill -1..1.
+        val cx = (x.max() + x.min()) / 2
+        val cy = (y.max() + y.min()) / 2
+        val half = maxOf(x.max() - x.min(), y.max() - y.min(), 1e-6) / 2
+        return List(n) { GraphPoint(((x[it] - cx) / half).toFloat(), ((y[it] - cy) / half).toFloat()) }
+    }
+}
