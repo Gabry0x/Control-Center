@@ -75,6 +75,11 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## Non ancora rilasciata
+
+### Aggiunto
+- Circuiti (sperimentale): Aurora progetta circuiti con il modello sul PC e li apre nel simulatore Velxio. Guida: [CIRCUITI.md](documentation/CIRCUITI.md).
+
 ## [4.5.2] - 2026-12-22
 
 Basta aggiornare l'app.

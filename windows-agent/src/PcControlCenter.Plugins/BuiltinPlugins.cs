@@ -49,6 +49,11 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public PcControlCenter.Core.Fridge.FridgeStore? Fridge { get; init; }
     /// <summary>Keyboard input (WhatsApp send after confirmation).</summary>
     public IInputService Input { get; init; } = new UnsupportedInput();
+    /// <summary>Docker command line and Velxio's local server, for circuits (tests: fakes).</summary>
+    public PcControlCenter.Core.Circuits.IDocker? Docker { get; init; }
+    public HttpMessageHandler? VelxioHandler { get; init; }
+    /// <summary>Where circuits are saved; null = Documents\Aurora\Circuiti.</summary>
+    public Func<string>? Circuits { get; init; }
     /// <summary>Reads web pages as text for get_page_content; null = not available.</summary>
     public IPageReader? PageReader { get; init; } = new HttpPageReader();
     /// <summary>Web result lists for search_web; null = only open the results page.</summary>
@@ -89,6 +94,11 @@ public static class BuiltinPlugins
         // (the multimodal 740M when search in pictures is on and installed).
         fileSearch.Embedder ??= new PcControlCenter.Core.FileSearch.OllamaEmbedder(ollama, p.Time, () => fileSearch.Folders.Options.ImagesByMeaning);
         var documents = new PcControlCenter.Core.Documents.DocumentService(fileSearch);
+        // Circuits: the simulator and the big local model never run together.
+        var velxio = new PcControlCenter.Core.Circuits.VelxioSimulator(p.Docker, p.VelxioHandler);
+        ollama.BeforeChat = velxio.StopAsync;
+        var circuits = new PcControlCenter.Core.Circuits.CircuitService(ollama, ollama.FreeAsync, velxio,
+            p.Circuits ?? (() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Aurora", "Circuiti")), p.Time);
         var googleContext = p.GoogleContext ?? new Google.GoogleContext(p.Time);
         return new IPlugin[]
     {
@@ -105,6 +115,7 @@ public static class BuiltinPlugins
         new Fridge.FridgePlugin(p.Fridge ?? new PcControlCenter.Core.Fridge.FridgeStore(() => Path.Combine(dataDirectory, "memoria"), p.Time)),
         new Workspaces.WorkspacesPlugin(p.Ambienti ?? new PcControlCenter.Core.Workspaces.AmbienteStore(Path.Combine(dataDirectory, "workspaces", "ambienti.json"), p.Time),
             p.Displays, p.Windows, p.Apps),
+        new Circuits.CircuitsPlugin(circuits, velxio, p.Shell),
         new Screen.ScreenPlugin(p.Screen, ollama, p.ScreenCloud ?? (() => null)),
         new AudioPlugin(p.Audio, p.Mixer),
         new SonarPlugin(p.Mixer, p.Sonar),

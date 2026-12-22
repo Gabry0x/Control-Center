@@ -28,6 +28,14 @@ public sealed partial class OllamaTextModel
     /// <summary>How long a call waits for Ollama to free the memory of the other model.</summary>
     public TimeSpan UnloadWait { get; init; } = TimeSpan.FromSeconds(20);
     public TimeSpan UnloadPoll { get; init; } = TimeSpan.FromMilliseconds(250);
+    /// <summary>Run before a model that answers is loaded (the circuit simulator leaves memory first).</summary>
+    public Func<CancellationToken, Task>? BeforeChat { get; set; }
+
+    /// <summary>Takes every model of this client out of memory now, before another heavy program starts.</summary>
+    public async Task FreeAsync(CancellationToken ct)
+    {
+        using var turn = await OnlyAsync("", chat: false, background: false, ct);
+    }
 
     /// <summary>The documents model is reading a document, or did a moment ago and is still loaded.</summary>
     public bool DocumentsBusy => Volatile.Read(ref _chatsActive) > 0 ||
@@ -51,6 +59,7 @@ public sealed partial class OllamaTextModel
             try
             {
                 if (background && DocumentsBusy) throw new ModelBusyException();
+                if (chat && BeforeChat is not null) await BeforeChat(ct);
                 if (Strata is not null && !StrataEngine.Is(model)) await Strata.UnloadAsync(UnloadWait, ct);
                 await UnloadOthersAsync(model, ct);
                 if (chat && !StrataEngine.Is(model)) _lastChatModel = model;

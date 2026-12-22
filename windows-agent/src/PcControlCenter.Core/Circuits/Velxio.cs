@@ -1,0 +1,129 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace PcControlCenter.Core.Circuits;
+
+/// <summary>The <c>docker</c> command line (tests: fake).</summary>
+public interface IDocker
+{
+    Task<bool> RunAsync(IReadOnlyList<string> args, CancellationToken ct);
+}
+
+public sealed class DockerCli : IDocker
+{
+    public async Task<bool> RunAsync(IReadOnlyList<string> args, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo("docker") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        try
+        {
+            using var p = Process.Start(psi)!;
+            var output = p.StandardOutput.ReadToEndAsync(ct);
+            var error = p.StandardError.ReadToEndAsync(ct);
+            await p.WaitForExitAsync(ct);
+            await Task.WhenAll(output, error);
+            return p.ExitCode == 0;
+        }
+        catch (Win32Exception) { return false; }
+    }
+}
+
+/// <summary>
+/// The Velxio simulator in Docker on this PC. It runs only when a circuit needs it: together with the big local model
+/// it does not fit, so it is stopped (with Docker Desktop, when Aurora started it) before the model is loaded again.
+/// </summary>
+public sealed class VelxioSimulator(IDocker? docker = null, HttpMessageHandler? handler = null)
+{
+    public const string Container = "velxio";
+    public const string Url = "http://127.0.0.1:3080";
+
+    private readonly IDocker _docker = docker ?? new DockerCli();
+    private readonly HttpClient _http = handler is null ? new HttpClient { Timeout = Timeout.InfiniteTimeSpan } : new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+    private readonly SemaphoreSlim _one = new(1, 1);
+    private bool _startedDesktop;
+    private bool _running;
+
+    public TimeSpan StartWait { get; init; } = TimeSpan.FromMinutes(2);
+    public TimeSpan Poll { get; init; } = TimeSpan.FromSeconds(1);
+    /// <summary>A first build of an ESP32 program takes some minutes.</summary>
+    public TimeSpan CompileWait { get; init; } = TimeSpan.FromMinutes(10);
+
+    public async Task StartAsync(CancellationToken ct)
+    {
+        await _one.WaitAsync(ct);
+        try
+        {
+            if (!await _docker.RunAsync(new[] { "info" }, ct))
+            {
+                if (!await _docker.RunAsync(new[] { "desktop", "start" }, ct))
+                    throw new InvalidOperationException("Docker non si avvia: è installato Docker Desktop?");
+                _startedDesktop = true;
+            }
+            if (!await _docker.RunAsync(new[] { "start", Container }, ct))
+                throw new InvalidOperationException("Il simulatore non è installato: segui la guida in documentation/CIRCUITI.md");
+            _running = true;
+            var until = DateTime.UtcNow + StartWait;
+            while (true)
+            {
+                try
+                {
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    limit.CancelAfter(TimeSpan.FromSeconds(5));
+                    using var r = await _http.GetAsync(Url + "/", limit.Token);
+                    if (r.IsSuccessStatusCode) return;
+                }
+                catch (HttpRequestException) { }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+                if (DateTime.UtcNow > until) throw new InvalidOperationException("Il simulatore non risponde");
+                await Task.Delay(Poll, ct);
+            }
+        }
+        finally { _one.Release(); }
+    }
+
+    /// <summary>Frees the memory. Does nothing when Aurora did not start the simulator.</summary>
+    public async Task StopAsync(CancellationToken ct)
+    {
+        await _one.WaitAsync(ct);
+        try
+        {
+            if (_running && !await _docker.RunAsync(new[] { "stop", Container }, ct))
+                throw new InvalidOperationException("Il simulatore non si ferma: chiudilo da Docker Desktop");
+            _running = false;
+            if (_startedDesktop) await _docker.RunAsync(new[] { "desktop", "stop" }, ct);
+            _startedDesktop = false;
+        }
+        finally { _one.Release(); }
+    }
+
+    /// <summary>Builds the program with the simulator's own tool chain; null when it builds, else the compiler's words.</summary>
+    public async Task<string?> CompileAsync(string sketch, string fqbn, CancellationToken ct)
+    {
+        var body = new JsonObject
+        {
+            ["board_fqbn"] = fqbn,
+            ["files"] = new JsonArray(new JsonObject { ["name"] = "sketch.ino", ["content"] = sketch }),
+        };
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(CompileWait);
+        try
+        {
+            using var r = await _http.PostAsync(Url + "/api/compile/", new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), limit.Token);
+            var o = JsonNode.Parse(await r.Content.ReadAsStringAsync(limit.Token)) as JsonObject;
+            if (o?["success"] is JsonValue v && v.TryGetValue<bool>(out var ok))
+            {
+                if (ok) return null;
+                var words = $"{o["stderr"]}\n{o["error"]}".Trim();
+                return words.Length > 1500 ? words[..1500] : words;
+            }
+            throw new InvalidOperationException($"Il simulatore non ha compilato (errore {(int)r.StatusCode})");
+        }
+        catch (Exception e) when (e is HttpRequestException or JsonException || e is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            throw new InvalidOperationException("Il simulatore non ha risposto alla compilazione");
+        }
+    }
+}
