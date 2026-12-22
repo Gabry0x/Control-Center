@@ -118,6 +118,27 @@ public sealed class CircuitTests : IDisposable
     }
 
     [Fact]
+    public async Task A_simulator_left_on_by_a_restart_is_stopped_before_the_model_loads()
+    {
+        var docker = new RecordingDocker();
+        var velxio = new VelxioSimulator(docker);
+        await velxio.StopAsync(default);
+        await velxio.StopAsync(default);
+        Assert.Equal(new[] { "stop velxio" }, docker.Calls);
+    }
+
+    private sealed class RecordingDocker : IDocker
+    {
+        public List<string> Calls { get; } = new();
+
+        public Task<bool> RunAsync(IReadOnlyList<string> args, CancellationToken ct)
+        {
+            Calls.Add(string.Join(' ', args));
+            return Task.FromResult(true);
+        }
+    }
+
+    [Fact]
     public async Task Mistakes_and_compiler_errors_go_back_to_the_model_with_the_simulator_stopped()
     {
         var log = new List<string>();

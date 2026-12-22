@@ -45,6 +45,7 @@ public sealed class VelxioSimulator(IDocker? docker = null, HttpMessageHandler? 
     private readonly SemaphoreSlim _one = new(1, 1);
     private bool _startedDesktop;
     private bool _running;
+    private bool _looked;
 
     public TimeSpan StartWait { get; init; } = TimeSpan.FromMinutes(2);
     public TimeSpan Poll { get; init; } = TimeSpan.FromSeconds(1);
@@ -84,7 +85,10 @@ public sealed class VelxioSimulator(IDocker? docker = null, HttpMessageHandler? 
         finally { _one.Release(); }
     }
 
-    /// <summary>Frees the memory. Does nothing when Aurora did not start the simulator.</summary>
+    /// <summary>
+    /// Frees the memory. The first time it also stops a simulator left running from before Aurora restarted; after that
+    /// it does nothing when Aurora did not start it.
+    /// </summary>
     public async Task StopAsync(CancellationToken ct)
     {
         await _one.WaitAsync(ct);
@@ -92,6 +96,9 @@ public sealed class VelxioSimulator(IDocker? docker = null, HttpMessageHandler? 
         {
             if (_running && !await _docker.RunAsync(new[] { "stop", Container }, ct))
                 throw new InvalidOperationException("Il simulatore non si ferma: chiudilo da Docker Desktop");
+            // Fails harmlessly when Docker is off or the simulator is not installed.
+            else if (!_running && !_looked) await _docker.RunAsync(new[] { "stop", Container }, ct);
+            _looked = true;
             _running = false;
             if (_startedDesktop) await _docker.RunAsync(new[] { "desktop", "stop" }, ct);
             _startedDesktop = false;
