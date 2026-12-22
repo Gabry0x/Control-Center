@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.4.2](#442---2026-12-22) | 2026-12-22 | Il grafo di Obsidian con l'aspetto di Aurora |
 | [4.4.1](#441---2026-12-22) | 2026-12-22 | Le note di Aurora collegate tra loro |
 | [4.4.0](#440---2026-12-22) | 2026-12-22 | «Annulla» e Aurora che guarda lo schermo |
 | [4.3.2](#432---2026-12-22) | 2026-12-22 | La memoria di Aurora si apre in Obsidian |
@@ -71,7 +72,9 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Non rilasciato]
+## [4.4.2] - 2026-12-22
+
+### Aggiunto
 
 - Il grafo di [Obsidian](documentation/OBSIDIAN.md) prende l'aspetto di Aurora: cielo scuro, nodi luminosi, un colore
   per area. L'agent lo prepara da solo nella cartella `.obsidian` quando Obsidian è chiuso, senza toccare le note né le
