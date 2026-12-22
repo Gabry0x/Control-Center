@@ -71,6 +71,12 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+- Il grafo di [Obsidian](documentation/OBSIDIAN.md) prende l'aspetto di Aurora: cielo scuro, nodi luminosi, un colore
+  per area. L'agent lo prepara da solo nella cartella `.obsidian` quando Obsidian è chiuso, senza toccare le note né le
+  impostazioni che avevi già scelto (con copia di sicurezza). Senza AI né token.
+
 ## [4.4.1] - 2026-12-22
 
 ### Aggiunto

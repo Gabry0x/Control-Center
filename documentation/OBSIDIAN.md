@@ -12,6 +12,22 @@ direttamente per leggere, scrivere e collegare le note. Non servono plugin e l'a
 
 Obsidian Sync non serve: se la cartella è su Google Drive o OneDrive, è già sincronizzata.
 
+## Il grafo con i colori di Aurora
+
+Dopo che hai aperto la cartella in Obsidian, l'agent le dà da solo l'aspetto di Aurora: cielo scuro, nodi luminosi e
+un colore per area (profilo bianco, generale viola, personale rosa, università azzurro, progetti verde, preferenze
+ambra, routine blu, conversazioni grigio).
+
+- Lo fa **quando Obsidian è chiuso** (da aperto riscriverebbe le sue impostazioni): chiudilo e riavvia l'agent, oppure
+  chiudilo e chiedi ad Aurora «sincronizza la memoria». Alla riapertura premi `Ctrl+G` per il grafo.
+- Scrive solo nella cartella `.obsidian` (`graph.json`, `appearance.json`, `snippets/aurora.css`), mai nelle note.
+  Le scelte che avevi già fatto restano; i file che c'erano sono copiati come `*.prima-di-aurora.json`.
+- Lo fa una volta sola: quello che cambi dopo resta. Per rimetterlo, cancella `.obsidian/aurora-stile.json` (e
+  `snippets/aurora.css` se l'hai modificato).
+- Per spegnere solo l'aspetto: *Impostazioni → Aspetto → Frammenti CSS → aurora*. Se il grafo va a scatti, togli la
+  riga `filter` dal file CSS (è l'alone luminoso).
+- Non usa l'AI e non consuma token.
+
 ## Cosa sapere
 
 - Ogni file si chiama come il titolo della nota, quindi i collegamenti `[[Titolo]]` e il grafo funzionano. Le note

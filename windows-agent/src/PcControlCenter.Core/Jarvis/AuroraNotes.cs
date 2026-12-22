@@ -456,6 +456,7 @@ public sealed partial class AuroraNotes
         _loadedFrom = dir;
         _scanned = DateTime.UtcNow;
         Relink();
+        ObsidianStyle.Apply(dir);
     }
 
     private string Rel(string file) => Path.GetRelativePath(Folder, file);
