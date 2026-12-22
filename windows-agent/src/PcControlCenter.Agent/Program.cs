@@ -48,6 +48,8 @@ var googleContext = new PcControlCenter.Plugins.Google.GoogleContext();
 var pendingActions = new PcControlCenter.Core.Jarvis.PendingActions();
 // Documents: Aurora's online model is used for a document only after the user's yes for that request (set once it exists below).
 Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? documentsCloud = null;
+// Gemini for a picture of the screen, only after the user's yes (set once the AI settings are read).
+PcControlCenter.Core.Documents.GeminiVision? screenCloud = null;
 // Aurora's memory notes, shared by Aurora, the Memoria screen and "save the summary in Memoria" (set once settings are read).
 PcControlCenter.Core.Jarvis.AuroraNotes? auroraNotes = null;
 // Projects live in the same memory folder (progetti/progetti.json); the folder is known once the settings are read.
@@ -57,7 +59,7 @@ var projectStore = new PcControlCenter.Core.Projects.ProjectStore(() => memoryFo
 var fridgeStore = new PcControlCenter.Core.Fridge.FridgeStore(() => memoryFolder?.Invoke() ?? Path.Combine(options.DataDirectory, "jarvis", "notes"));
 var productLookup = new PcControlCenter.Plugins.Fridge.OpenFoodFactsLookup(cachePath: Path.Combine(options.DataDirectory, "fridge", "products.json"));
 platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions,
-    CloudModel = () => documentsCloud?.Invoke(), Memory = () => auroraNotes, Projects = projectStore, Fridge = fridgeStore };
+    CloudModel = () => documentsCloud?.Invoke(), ScreenCloud = () => screenCloud, Memory = () => auroraNotes, Projects = projectStore, Fridge = fridgeStore };
 // Notifications on the phone (Firebase Cloud Messaging of the user's own project, content encrypted per phone) and
 // the reminders and timers Aurora sets, which arrive as notifications.
 var push = new PcControlCenter.Plugins.Notifications.PushService(new ProtectedSecretVault(Path.Combine(options.DataDirectory, "push", "secrets.bin")),
@@ -159,6 +161,7 @@ var llmClient = new PcControlCenter.Core.Jarvis.OpenAiCompatibleClient(jarvisSet
     SensitiveOptions = () => (jarvisSettings.Options.SensitiveGuard ? jarvisSettings.Options.SensitiveLevel : PcControlCenter.Core.Jarvis.SensitiveData.Off, jarvisSettings.Options.SensitiveRemember),
 };
 builder.Services.AddSingleton(llmClient);
+screenCloud = new PcControlCenter.Core.Documents.GeminiVision(jarvisSettings.Llm);
 documentsCloud = () => (llmClient, chatGptAccount.SignedIn ? "ChatGPT" : jarvisSettings.Llm().IsGemini ? "Google Gemini"
     : Uri.TryCreate(jarvisSettings.Llm().BaseUrl, UriKind.Absolute, out var aiUri) ? aiUri.Host : "il servizio AI online");
 var documentsPlugin = builtins.OfType<PcControlCenter.Plugins.Documents.DocumentsPlugin>().Single();

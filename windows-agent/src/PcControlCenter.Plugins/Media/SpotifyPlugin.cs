@@ -36,8 +36,12 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
         }, ctx =>
         {
             if (!mixer.IsSupported) return ActionResult.Fail("Audio control is not available on this system");
+            var before = SessionVolume(mixer);
+            var done = ActionResult.Ok($"Spotify volume {ctx.GetInt("level")}%");
+            if (before is { } level) done = done.WithUndo(() => mixer.SetSessionVolume("Spotify", level) > 0
+                ? ActionResult.Ok($"Spotify di nuovo al {level}%") : ActionResult.Fail("Spotify non sta più suonando"));
             return mixer.SetSessionVolume("Spotify", ctx.GetInt("level")!.Value) > 0
-                ? ActionResult.Ok($"Spotify volume {ctx.GetInt("level")}%")
+                ? done
                 : ActionResult.Fail("Spotify has no active audio session (start playback first)");
         });
     }
@@ -73,7 +77,14 @@ public sealed class SpotifyPlugin(IMediaKeyService keys, IAudioMixer mixer, INow
     }, async (_, ct) =>
     {
         if (media is not { IsSupported: true }) return ActionResult.Fail("The Spotify media session is not available on this agent");
-        return await media.CommandAsync("Spotify", command, null, ct) ? ActionResult.Ok(title) : ActionResult.Fail("Spotify is not open or did not accept the command");
+        var was = (await media.GetAsync("Spotify", ct, includeThumbnail: false))?.PlaybackStatus;
+        if (!await media.CommandAsync("Spotify", command, null, ct)) return ActionResult.Fail("Spotify is not open or did not accept the command");
+        var done = ActionResult.Ok(title);
+        // Undo only what really changed: pausing what was already paused must not start the music.
+        var changed = command == "play" ? !string.Equals(was, "Playing", StringComparison.OrdinalIgnoreCase) : string.Equals(was, "Playing", StringComparison.OrdinalIgnoreCase);
+        var back = command == "play" ? "pause" : "play";
+        return !changed ? done : done.WithUndo(async token => await media.CommandAsync("Spotify", back, null, token)
+            ? ActionResult.Ok(back == "play" ? "Spotify riparte" : "Spotify di nuovo in pausa") : ActionResult.Fail("Spotify non ha risposto"));
     });
 
     /// <summary>

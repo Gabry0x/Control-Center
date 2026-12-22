@@ -28,7 +28,13 @@ public sealed class AudioPlugin(IAudioService audio, IAudioMixer mixer) : Builti
             Type = "audio.set_volume", Title = "Set volume", Category = "audio", Description = "Sets the master volume (0-100%).",
             RequiredPermissions = new[] { P.AudioControl }, AiToolName = "set_system_volume",
             Parameters = new[] { new ParameterSpec { Name = "level", Kind = ParameterKind.Integer, Required = true, Min = 0, Max = 100 } },
-        }, ctx => { Ensure(); audio.SetMasterVolume(ctx.GetInt("level")!.Value); return State($"Volume set to {ctx.GetInt("level")}%"); });
+        }, ctx =>
+        {
+            Ensure();
+            var before = audio.GetMasterVolume();
+            audio.SetMasterVolume(ctx.GetInt("level")!.Value);
+            return State($"Volume set to {ctx.GetInt("level")}%").WithUndo(() => RestoreVolume(before));
+        });
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
         {
@@ -38,9 +44,10 @@ public sealed class AudioPlugin(IAudioService audio, IAudioMixer mixer) : Builti
         }, ctx =>
         {
             Ensure();
-            var level = Math.Clamp(audio.GetMasterVolume() + ctx.GetInt("delta")!.Value, 0, 100);
+            var before = audio.GetMasterVolume();
+            var level = Math.Clamp(before + ctx.GetInt("delta")!.Value, 0, 100);
             audio.SetMasterVolume(level);
-            return State($"Volume {level}%");
+            return State($"Volume {level}%").WithUndo(() => RestoreVolume(before));
         });
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
@@ -51,9 +58,14 @@ public sealed class AudioPlugin(IAudioService audio, IAudioMixer mixer) : Builti
         }, ctx =>
         {
             Ensure();
-            var mute = ctx.GetString("mode") switch { "mute" => true, "unmute" => false, _ => !audio.GetMute() };
+            var before = audio.GetMute();
+            var mute = ctx.GetString("mode") switch { "mute" => true, "unmute" => false, _ => !before };
             audio.SetMute(mute);
-            return State(mute ? "Muted" : "Unmuted");
+            return State(mute ? "Muted" : "Unmuted").WithUndo(() =>
+            {
+                audio.SetMute(before);
+                return ActionResult.Ok(before ? "Audio di nuovo muto" : "Audio di nuovo attivo");
+            });
         });
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
@@ -69,7 +81,14 @@ public sealed class AudioPlugin(IAudioService audio, IAudioMixer mixer) : Builti
             Description = "Makes a playback device the default (by id or name).",
             RequiredPermissions = new[] { P.AudioControl }, AiToolName = "set_audio_output_device",
             Parameters = new[] { Builtin.Str("device", "Device id or part of its name") },
-        }, ctx => { Ensure(); return SwitchDevice(ctx.RequireString("device")) ?? State("Output device changed"); });
+        }, ctx =>
+        {
+            Ensure();
+            var before = audio.GetOutputDevices().FirstOrDefault(d => d.IsDefault);
+            if (SwitchDevice(ctx.RequireString("device")) is { } failed) return failed;
+            var done = State("Output device changed");
+            return before is null ? done : done.WithUndo(() => SwitchDevice(before.Id) ?? ActionResult.Ok($"Audio di nuovo su {before.Name}"));
+        });
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
         {
@@ -84,10 +103,17 @@ public sealed class AudioPlugin(IAudioService audio, IAudioMixer mixer) : Builti
             var name = ctx.RequireString("profile");
             var profile = profiles.FirstOrDefault(kv => string.Equals(kv.Key, name, StringComparison.OrdinalIgnoreCase)).Value as JsonObject;
             if (profile is null) return ActionResult.Fail($"Unknown audio profile '{name}'. Available: {string.Join(", ", profiles.Select(p => p.Key))}");
+            var (volume, muted, output) = (audio.GetMasterVolume(), audio.GetMute(), audio.GetOutputDevices().FirstOrDefault(d => d.IsDefault));
             if (profile["outputDevice"]?.ToString() is { Length: > 0 } device && SwitchDevice(device) is { } failure) return failure;
             if (profile["volume"] is JsonValue v && v.TryGetValue<int>(out var vol)) audio.SetMasterVolume(Math.Clamp(vol, 0, 100));
             if (profile["mute"] is JsonValue m && m.TryGetValue<bool>(out var mute)) audio.SetMute(mute);
-            return State($"Audio profile '{name}' applied");
+            return State($"Audio profile '{name}' applied").WithUndo(() =>
+            {
+                if (output is not null) SwitchDevice(output.Id);
+                audio.SetMasterVolume(volume);
+                audio.SetMute(muted);
+                return ActionResult.Ok($"Audio com'era prima (volume {volume}%)");
+            });
         });
         foreach (var h in MixerHandlers()) yield return h;
     }
@@ -122,7 +148,11 @@ public sealed class AudioPlugin(IAudioService audio, IAudioMixer mixer) : Builti
         {
             var ep = FindEndpoint(ctx.RequireString("device"), ctx.GetString("flow"));
             mixer.SetEndpointVolume(ep.Id, ctx.GetInt("level")!.Value);
-            return ActionResult.Ok($"{ep.Name}: {ctx.GetInt("level")}%");
+            return ActionResult.Ok($"{ep.Name}: {ctx.GetInt("level")}%").WithUndo(() =>
+            {
+                mixer.SetEndpointVolume(ep.Id, ep.Volume);
+                return ActionResult.Ok($"{ep.Name} di nuovo al {ep.Volume}%");
+            });
         });
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
@@ -140,7 +170,11 @@ public sealed class AudioPlugin(IAudioService audio, IAudioMixer mixer) : Builti
             var ep = FindEndpoint(ctx.GetString("device"), ctx.GetString("flow"));
             var mute = ctx.GetString("mode") switch { "mute" => true, "unmute" => false, _ => !ep.Muted };
             mixer.SetEndpointMute(ep.Id, mute);
-            return ActionResult.Ok($"{ep.Name} {(mute ? "muted" : "unmuted")}");
+            return ActionResult.Ok($"{ep.Name} {(mute ? "muted" : "unmuted")}").WithUndo(() =>
+            {
+                mixer.SetEndpointMute(ep.Id, ep.Muted);
+                return ActionResult.Ok($"{ep.Name} di nuovo {(ep.Muted ? "muto" : "attivo")}");
+            });
         });
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
@@ -152,7 +186,10 @@ public sealed class AudioPlugin(IAudioService audio, IAudioMixer mixer) : Builti
         }, ctx =>
         {
             var ep = FindEndpoint(ctx.RequireString("device"), ctx.GetString("flow"));
-            return mixer.TrySetDefaultEndpoint(ep.Id) ? ActionResult.Ok($"{ep.Name} is now the default device") : ActionResult.Fail("Changing the default device is not supported on this system");
+            var before = FindEndpoint(null, ctx.GetString("flow"));
+            if (!mixer.TrySetDefaultEndpoint(ep.Id)) return ActionResult.Fail("Changing the default device is not supported on this system");
+            return ActionResult.Ok($"{ep.Name} is now the default device").WithUndo(() => mixer.TrySetDefaultEndpoint(before.Id)
+                ? ActionResult.Ok($"{before.Name} di nuovo predefinito") : ActionResult.Fail("Non riesco a rimettere il dispositivo di prima"));
         });
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
@@ -179,8 +216,13 @@ public sealed class AudioPlugin(IAudioService audio, IAudioMixer mixer) : Builti
         }, ctx =>
         {
             EnsureMixer();
-            var n = mixer.SetSessionVolume(ctx.RequireString("application"), ctx.GetInt("level")!.Value);
-            return n > 0 ? ActionResult.Ok($"{ctx.GetString("application")}: {ctx.GetInt("level")}%") : ActionResult.Fail($"'{ctx.GetString("application")}' has no active audio session");
+            var app = ctx.RequireString("application");
+            var before = Session(app)?.Volume;
+            var n = mixer.SetSessionVolume(app, ctx.GetInt("level")!.Value);
+            var done = ActionResult.Ok($"{app}: {ctx.GetInt("level")}%");
+            if (before is { } level) done = done.WithUndo(() => mixer.SetSessionVolume(app, level) > 0
+                ? ActionResult.Ok($"{app} di nuovo al {level}%") : ActionResult.Fail($"{app} non sta più suonando"));
+            return n > 0 ? done : ActionResult.Fail($"'{ctx.GetString("application")}' has no active audio session");
         });
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
@@ -192,9 +234,23 @@ public sealed class AudioPlugin(IAudioService audio, IAudioMixer mixer) : Builti
         }, ctx =>
         {
             EnsureMixer();
-            var n = mixer.SetSessionMute(ctx.RequireString("application"), ctx.GetBool("mute", true));
-            return n > 0 ? ActionResult.Ok("Done") : ActionResult.Fail($"'{ctx.GetString("application")}' has no active audio session");
+            var app = ctx.RequireString("application");
+            var before = Session(app)?.Muted;
+            var n = mixer.SetSessionMute(app, ctx.GetBool("mute", true));
+            var done = ActionResult.Ok("Done");
+            if (before is { } muted) done = done.WithUndo(() => mixer.SetSessionMute(app, muted) > 0
+                ? ActionResult.Ok($"{app} di nuovo {(muted ? "muto" : "attivo")}") : ActionResult.Fail($"{app} non sta più suonando"));
+            return n > 0 ? done : ActionResult.Fail($"'{ctx.GetString("application")}' has no active audio session");
         });
+    }
+
+    private AudioSession? Session(string app) =>
+        mixer.GetSessions().FirstOrDefault(s => s.ProcessName.Equals(app.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? app[..^4] : app, StringComparison.OrdinalIgnoreCase));
+
+    private ActionResult RestoreVolume(int percent)
+    {
+        audio.SetMasterVolume(percent);
+        return ActionResult.Ok($"Volume di nuovo al {percent}%");
     }
 
     private AudioEndpoint FindEndpoint(string? query, string? flow)

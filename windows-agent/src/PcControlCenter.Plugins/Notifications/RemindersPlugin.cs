@@ -163,7 +163,12 @@ public sealed class RemindersPlugin(ReminderStore store, Func<bool> notification
             catch (InvalidOperationException e) { return ActionResult.Fail(e.Message); }
             var when = ReminderStore.When(due, now);
             var warn = notificationsReady() ? "" : " (attenzione: le notifiche sul telefono non sono ancora configurate, vedi Impostazioni → Notifiche)";
-            return ActionResult.Ok($"Ok, te lo ricordo {when}{warn}", new JsonObject { ["id"] = r.Id, ["when"] = when, ["notificationsReady"] = notificationsReady() });
+            return ActionResult.Ok($"Ok, te lo ricordo {when}{warn}", new JsonObject { ["id"] = r.Id, ["when"] = when, ["notificationsReady"] = notificationsReady() })
+                .WithUndo(() =>
+                {
+                    store.Remove(r.Id);
+                    return ActionResult.Ok(r.Timer ? "Timer tolto" : "Promemoria tolto");
+                });
         });
 
         if (sendToPhone is not null) yield return new DelegateActionHandler(new ActionTypeDescriptor
@@ -212,7 +217,12 @@ public sealed class RemindersPlugin(ReminderStore store, Func<bool> notification
         {
             if (store.Find(ctx.RequireString("reminder")) is not { } r) return ActionResult.Fail("Non trovo quel promemoria");
             store.Remove(r.Id);
-            return ActionResult.Ok($"Cancellato il promemoria «{r.Text}»");
+            return ActionResult.Ok($"Cancellato il promemoria «{r.Text}»").WithUndo(() =>
+            {
+                if (r.Due <= store.Time.GetUtcNow()) return ActionResult.Fail("L'orario di quel promemoria è già passato");
+                store.Add(r.Text, r.Due, r.Timer);
+                return ActionResult.Ok("Promemoria rimesso");
+            });
         });
     }
 }

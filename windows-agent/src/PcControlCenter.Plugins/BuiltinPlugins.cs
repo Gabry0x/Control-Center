@@ -23,6 +23,10 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public IWindowService Windows { get; init; } = new UnsupportedWindows();
     /// <summary>Monitors and window positions (workspaces).</summary>
     public IDisplayService Displays { get; init; } = new UnsupportedDisplays();
+    /// <summary>A picture of the screen, when the user asks about it.</summary>
+    public IScreenCapture Screen { get; init; } = new UnsupportedScreen();
+    /// <summary>Gemini for pictures, only with the user's yes; null = not available.</summary>
+    public Func<PcControlCenter.Core.Documents.GeminiVision?>? ScreenCloud { get; init; }
     /// <summary>Saved ambienti; null = created in the data directory.</summary>
     public PcControlCenter.Core.Workspaces.AmbienteStore? Ambienti { get; init; }
     /// <summary>Windows Recycle Bin for "cestina il file".</summary>
@@ -102,6 +106,7 @@ public static class BuiltinPlugins
         new Fridge.FridgePlugin(p.Fridge ?? new PcControlCenter.Core.Fridge.FridgeStore(() => Path.Combine(dataDirectory, "memoria"), p.Time)),
         new Workspaces.WorkspacesPlugin(p.Ambienti ?? new PcControlCenter.Core.Workspaces.AmbienteStore(Path.Combine(dataDirectory, "workspaces", "ambienti.json"), p.Time),
             p.Displays, p.Windows, p.Apps),
+        new Screen.ScreenPlugin(p.Screen, ollama, p.ScreenCloud ?? (() => null)),
         new AudioPlugin(p.Audio, p.Mixer),
         new SonarPlugin(p.Mixer, p.Sonar),
         new EqualizerPlugin(p.Equalizer, new EqualizerPresetStore(Path.Combine(dataDirectory, "equalizer-presets.json"))),

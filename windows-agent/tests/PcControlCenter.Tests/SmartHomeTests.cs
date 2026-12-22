@@ -474,6 +474,22 @@ public class SmartHomePluginTests
     }
 
     [Fact]
+    public async Task Undo_puts_each_light_back_the_way_it_was()
+    {
+        var (h, _, lights, _, _) = Setup();
+        lights.Power["striscia-led"] = true;
+        lights.Power["lampada"] = false;
+
+        var off = await h.Run("smarthome.power", O(("device", "tutte le luci"), ("on", false)));
+        Assert.False(lights.Power["striscia-led"]);
+        var back = await off.Undo!(default);
+
+        Assert.True(back.IsSuccess, back.Message);
+        Assert.True(lights.Power["striscia-led"]);
+        Assert.False(lights.Power["lampada"]); // it was already off: it stays off
+    }
+
+    [Fact]
     public async Task Power_resolves_names_rooms_and_all_lights_and_toggles()
     {
         var (h, svc, lights, _, _) = Setup();

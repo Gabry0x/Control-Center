@@ -108,6 +108,10 @@ public sealed class JarvisAssistant
     public NoteMeaning? NotesByMeaning { get; init; }
     /// <summary>Context of recent operations kept by modules (Gmail/Calendar: listed emails, selected event…), shown in the prompt.</summary>
     public IReadOnlyList<IAssistantContext> Contexts { get; init; } = Array.Empty<IAssistantContext>();
+    private UndoJournal? _journal;
+    /// <summary>What Aurora did lately, for "annulla".</summary>
+    private UndoJournal Journal => _journal ??= new UndoJournal(_time);
+
     /// <summary>Sensitive operations prepared by tools and waiting for the user's "sì" (see <see cref="PendingActions"/>).</summary>
     public PendingActions? Pending { get; init; }
     /// <summary>The user's own phrases ("buonanotte Aurora" → spegni il PC), run at once with no AI; null = none.</summary>
@@ -230,6 +234,7 @@ public sealed class JarvisAssistant
     {
         _ = LearnNowAsync();
         lock (_lock) { _history.Clear(); _lines.Clear(); _pending = null; _recentTools.Clear(); }
+        Journal.Clear();
         Emit("cleared", new JsonObject());
     }
 
@@ -279,6 +284,7 @@ public sealed class JarvisAssistant
             AddLine("user", text);
             Composer.NoteInteraction();
             SetState(JarvisState.Thinking);
+            _shownPrivate = false;
             var tone = IntentRouter.DetectTone(text);
             var turn = Interlocked.Increment(ref _turnNumber);
             if (Pending is not null) Pending.Turn = turn;
@@ -306,9 +312,11 @@ public sealed class JarvisAssistant
                 success = quick.Ok;
                 Write(quick.Reply);
                 Remember(new JsonObject { ["role"] = "user", ["content"] = text });
-                Remember(new JsonObject { ["role"] = "assistant", ["content"] = quick.Reply });
+                // What was read on the screen stays on the PC and the phone: the online model only learns that it was answered.
+                Remember(new JsonObject { ["role"] = "assistant", ["content"] = quick.Private ? ScreenPlaceholder : quick.Reply });
                 AddLine("assistant", quick.Reply);
-                Composer.NoteSpoken(quick.Reply);
+                // Recently spoken lines go into the online model's prompt: a private answer must not be among them.
+                if (!quick.Private) Composer.NoteSpoken(quick.Reply);
                 SetState(JarvisState.Standby);
                 return;
             }
@@ -378,7 +386,7 @@ public sealed class JarvisAssistant
                 final += ask;
             }
             AddLine("assistant", final);
-            Composer.NoteSpoken(final);
+            if (!_shownPrivate) Composer.NoteSpoken(final);
             SetState(JarvisState.Standby);
         }
         catch (OperationCanceledException)
@@ -430,15 +438,30 @@ public sealed class JarvisAssistant
     /// Requests answered at once without the AI: one of the user's own phrases, "annulla" just after such a phrase
     /// started a shutdown or restart, and "mandamelo sul telefono". Null = not one of these.
     /// </summary>
-    private async Task<(string Reply, bool Ok)?> QuickLocalAsync(string text, CancellationToken ct)
+    private async Task<(string Reply, bool Ok, bool Private)?> QuickLocalAsync(string text, CancellationToken ct)
+    {
+        if (ScreenQuestion(text) is { } look && ToolCatalog.Build(_engine.GetDescriptors()).Any(t => t.Name == ScreenTool))
+        {
+            var o = await ExecuteNamedAsync(ScreenTool, new JsonObject { ["question"] = text.Trim(), ["cloud"] = look.Cloud }, "local", ct);
+            if (o.Ok && (o.Data as JsonObject)?["userOnly"]?.ToString() is { Length: > 0 } seen) return (seen.Trim(), true, true);
+            return (o.Status == "denied" ? "Va bene, non mando niente." : o.Message.TrimEnd('.') + ".", false, false);
+        }
+        if (await QuickAnswerAsync(text, ct) is not { } a) return null;
+        return (a.Reply, a.Ok, false);
+    }
+
+    private async Task<(string Reply, bool Ok)?> QuickAnswerAsync(string text, CancellationToken ct)
     {
         if (_powerCancelUntil > _time.GetUtcNow() && AuroraPhrases.IsCancel(text))
         {
             _powerCancelUntil = default;
+            Journal.Forget("system.shutdown");
+            Journal.Forget("system.restart");
             var o = await RunPreApprovedAsync("system.cancel_shutdown", new JsonObject(), ct);
             return o.Ok ? ("Ok, non spengo più il PC.", true) : (Composer.Say(Situation.Failure, Slots.Of(("reason", Explain(o.Message)))), false);
         }
         if (Phrases?.Match(text) is { } phrase) return await RunPhraseAsync(phrase, ct);
+        if (IsUndo(text) && !ComposingMessage() && !(IsBareUndo(text) && LastAnswerAsked())) return await UndoAsync(ct);
         if (IsSendLastAnswer(text))
         {
             var lines = Lines;
@@ -476,6 +499,89 @@ public sealed class JarvisAssistant
         return (reply, true);
     }
 
+    // ---------------------------------------------------------------- annulla
+
+    private static readonly Regex UndoWords = new(
+        @"^(?:no\s+)?(?:annulla(?:lo|la)?|torna(?:re)? indietro|(?:rimetti(?:lo|la|li|le|tutto)?)(?: tutto)? com(?:e)? (?:era|erano|prima|stava)(?: prima)?)" +
+        @"(?:\s+(?:l\s+)?ultim[ao]\s+(?:azione|cosa|modifica|comando|operazione)(?:\s+che hai fatto)?|\s+quello che (?:hai|avevi)(?: appena)? fatto|\s+tutto)?" +
+        @"(?:\s+(?:per favore|grazie|subito))?$", RegexOptions.CultureInvariant);
+
+    /// <summary>"annulla", "annulla l'ultima azione", "rimetti com'era": not "annulla il promemoria delle 5".</summary>
+    public static bool IsUndo(string text) => UndoWords.IsMatch(AuroraPhrases.Key(text));
+
+    private static bool IsBareUndo(string text) => AuroraPhrases.Key(text) is "annulla" or "no annulla";
+
+    private bool ComposingMessage() { lock (_lock) return _pending is { } p && p.Expires > _time.GetUtcNow(); }
+
+    /// <summary>Read-only actions and the undo tools themselves are not "something Aurora did".</summary>
+    private void Note(string actionType, ActionResult result)
+    {
+        if (!result.IsSuccess || actionType is "system.cancel_shutdown" or "files.undo") return;
+        if (_engine.FindDescriptor(actionType) is { ReadOnly: true }) return;
+        Journal.Record(_turnNumber, actionType, result.Undo);
+    }
+
+    private async Task<(string Reply, bool Ok)> UndoAsync(CancellationToken ct)
+    {
+        var last = Journal.TakeLast();
+        if (last.Count == 0) return ("Non ho niente da annullare.", true);
+        var done = new List<string>();
+        var problems = new List<string>();
+        var kept = 0;
+        foreach (var a in last)
+        {
+            if (a.Undo is null) { kept++; continue; }
+            var sw = Stopwatch.StartNew();
+            ActionResult r;
+            // A module switched off or a permission taken away since then also stops the undo.
+            if (_engine.FindDescriptor(a.ActionType) is { } d && _engine.Denied(d, ActionSource.Ai) is { } why) r = ActionResult.Denied(why);
+            else
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(ToolTimeout);
+                try { r = await a.Undo(timeout.Token); }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { r = ActionResult.Fail("ci ha messo troppo"); }
+                catch (Exception e) when (e is not OperationCanceledException) { r = ActionResult.Fail(e.Message); }
+            }
+            var status = r.Status.ToString().ToLowerInvariant();
+            Emit("action", new JsonObject { ["tool"] = "undo", ["type"] = a.ActionType, ["status"] = status, ["message"] = r.Message });
+            Trace("undo", a.ActionType, status, r.Message, sw.Elapsed.TotalMilliseconds, "local");
+            if (r.IsSuccess) done.Add(r.Message.TrimEnd('.')); else problems.Add(Explain(r.Message));
+        }
+        if (done.Count == 0 && problems.Count == 0)
+        {
+            var what = last.Any(a => a.ActionType.Contains("whatsapp") || a.ActionType.Contains("send") || a.ActionType.StartsWith("pending."))
+                ? "Quello che è già partito o confermato (messaggi, email, inviti) non si può richiamare."
+                : "L'ultima cosa che ho fatto non si può annullare.";
+            return (what, false);
+        }
+        var reply = done.Count > 0 ? "Ho annullato: " + string.Join(", ", done.Select(LowerFirst)) + "." : "";
+        if (problems.Count > 0) reply += " Non sono riuscita a rimettere tutto: " + string.Join("; ", problems) + ".";
+        if (kept > 0) reply += " Il resto non si può annullare.";
+        return (reply.Trim(), problems.Count == 0);
+    }
+
+    // ---------------------------------------------------------------- schermo
+
+    private const string ScreenTool = "look_at_screen";
+    private const string ScreenPlaceholder = "(Ho guardato lo schermo e ho risposto all'utente; la risposta è privata. Per altre domande sullo schermo usa look_at_screen.)";
+
+    private static readonly Regex ScreenWords = new(
+        @"^(?:(?:guarda|leggi|controlla|analizza|descrivi(?:mi)?)(?: un (?:po|attimo))? (?:lo |il mio |il )?schermo(?: e .{1,80})?" +
+        @"|(?:che )?cosa (?:c e|vedi|si vede|e scritto|c e scritto) (?:sullo|nello|sul mio|sul) (?:schermo|monitor)" +
+        @"|(?:che cos e|cos e|cosa e|che e|cosa vuol dire|che vuol dire|cosa significa|che significa|spiegami|leggi(?:mi)?|cosa dice|come risolvo|come si risolve)" +
+        @" (?:questo |quest )(?:errore|messaggio di errore|avviso)(?: (?:sullo|sul) (?:schermo|pc|computer|monitor))?" +
+        @"|(?:che|quale) errore e (?:questo|quello))" +
+        @"(?<gemini>\s+(?:con|usa|usando|chiedi a|chiedilo a|chiedendo a) gemini)?$", RegexOptions.CultureInvariant);
+
+    /// <summary>A question about what is on the PC screen, answered without sending the request to the online model; null = not one.</summary>
+    public static (bool Cloud, string Key)? ScreenQuestion(string text)
+    {
+        var key = AuroraPhrases.Key(text);
+        var m = ScreenWords.Match(key);
+        return m.Success ? (m.Groups["gemini"].Success, key) : null;
+    }
+
     /// <summary>An action the user set up beforehand: run as theirs, with the confirmation the engine asks given at once.</summary>
     private async Task<ToolOutcome> RunPreApprovedAsync(string type, JsonObject args, CancellationToken ct)
     {
@@ -485,6 +591,7 @@ public sealed class JarvisAssistant
         var result = await _engine.ExecuteAsync(new ActionRequest { Action = action, Source = ActionSource.User }, ct);
         if (result.Status == ActionStatus.ConfirmationRequired)
             result = await _engine.ExecuteAsync(new ActionRequest { Action = action, Source = ActionSource.User, ConfirmationToken = result.ConfirmationToken }, ct);
+        Note(type, result);
         var status = result.Status.ToString().ToLowerInvariant();
         Emit("action", new JsonObject { ["tool"] = type, ["type"] = type, ["status"] = status, ["message"] = result.Message, ["durationMs"] = Math.Round(sw.Elapsed.TotalMilliseconds) });
         Trace(type, Redacted(type, args), status, result.Message, sw.Elapsed.TotalMilliseconds, "phrase");
@@ -507,6 +614,7 @@ public sealed class JarvisAssistant
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { result = ActionResult.Fail("Google non ha risposto in tempo"); }
             catch (Exception e) when (e is not OperationCanceledException) { result = ActionResult.Fail(e.Message); }
         }
+        if (result.IsSuccess) Journal.Record(_turnNumber, "pending." + p.Title, result.Undo);
         var status = result.Status.ToString().ToLowerInvariant();
         Emit("action", new JsonObject { ["tool"] = p.Title, ["status"] = status, ["message"] = result.Message, ["durationMs"] = Math.Round(sw.Elapsed.TotalMilliseconds) });
         Trace(p.Title, p.Summary, status, result.Message, sw.Elapsed.TotalMilliseconds, "confirmed");
@@ -951,7 +1059,7 @@ public sealed class JarvisAssistant
                 messages.Add(toolMessage);
                 Remember(toolMessage);
                 // Private results (a document's summary, an answer from its text) go to the user word for word, never to the model.
-                foreach (var text in TakeUserOnly()) write("\n\n" + text.Trim() + "\n\n");
+                foreach (var text in TakeUserOnly()) { _shownPrivate = true; write("\n\n" + text.Trim() + "\n\n"); }
             }
             if (invalid > MaxInvalidCallsPerTurn)
             {
@@ -1280,6 +1388,8 @@ public sealed class JarvisAssistant
             var rows = new JsonArray(found.Select(h => (JsonNode)Describe(h.Note, h.Excerpt)).ToArray());
             return (ToolResult("succeeded", found.Count == 0 ? "No note matches" : $"{found.Count} note(s) found", rows), "succeeded");
         }
+        // Memory changes cannot be taken back: "annulla" must say so instead of undoing something older.
+        if (def is null && call.Name is SaveNoteTool or DeleteNoteTool or RememberTool or ForgetTool) Journal.Record(_turnNumber, "memory." + call.Name, null);
         if (def is null && call.Name is SaveNoteTool or SearchNotesTool or DeleteNoteTool or ListNotesTool or SyncMemoryTool) return NoteTool(call.Name, args);
         if (def is null) // memory tools
         {
@@ -1307,6 +1417,8 @@ public sealed class JarvisAssistant
     }
 
     private readonly List<string> _userOnly = new();
+    /// <summary>This answer contains text the online model must not receive.</summary>
+    private bool _shownPrivate;
 
     /// <summary>
     /// A result marked private (<c>userOnly</c> text and <c>private</c> data, e.g. what a local model read in a document)
@@ -1363,6 +1475,7 @@ public sealed class JarvisAssistant
                 result = ActionResult.Fail($"{def.Name} timed out after {TimeoutFor(def.ActionType).TotalSeconds:0} s");
             }
         }
+        Note(def.ActionType, result);
         var status = result.Status.ToString().ToLowerInvariant();
         Emit("action", new JsonObject { ["tool"] = def.Name, ["status"] = status, ["message"] = result.Message, ["durationMs"] = Math.Round(sw.Elapsed.TotalMilliseconds) });
         Trace(def.Name, Redacted(def.ActionType, args), status, result.Message, sw.Elapsed.TotalMilliseconds, origin);

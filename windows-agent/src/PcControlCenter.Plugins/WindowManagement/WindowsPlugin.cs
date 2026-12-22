@@ -72,7 +72,17 @@ public sealed class WindowsPlugin(IWindowService windows) : BuiltinPlugin
             if (w is null) return Task.FromResult(ActionResult.Fail($"No open window matches '{target}'"));
             var ok = windows.Apply(w.Handle, command);
             var label = string.IsNullOrWhiteSpace(w.Title) ? w.ProcessName : w.Title;
-            return Task.FromResult(ok ? ActionResult.Ok($"{command}: {label}") : ActionResult.Fail($"Windows refused to {command.ToString().ToLowerInvariant()} '{label}'"));
+            if (!ok) return Task.FromResult(ActionResult.Fail($"Windows refused to {command.ToString().ToLowerInvariant()} '{label}'"));
+            var done = ActionResult.Ok($"{command}: {label}");
+            // Back to how it was: minimized, maximized or normal. A closed window cannot come back.
+            WindowCommand? back = command == WindowCommand.Close ? null
+                : w.Minimized ? (command == WindowCommand.Minimize ? null : WindowCommand.Minimize)
+                : command == WindowCommand.Minimize ? (w.Maximized ? WindowCommand.Maximize : WindowCommand.Restore)
+                : w.Maximized == (command == WindowCommand.Maximize) || command == WindowCommand.Focus ? null
+                : w.Maximized ? WindowCommand.Maximize : WindowCommand.Restore;
+            if (back is { } previous) done = done.WithUndo(() => windows.Apply(w.Handle, previous)
+                ? ActionResult.Ok($"{w.ProcessName}: finestra com'era") : ActionResult.Fail($"La finestra di {w.ProcessName} non c'è più"));
+            return Task.FromResult(done);
         }
     }
 }

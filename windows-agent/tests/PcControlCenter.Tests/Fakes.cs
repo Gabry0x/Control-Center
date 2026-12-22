@@ -97,6 +97,13 @@ public sealed class FakeRecycleBin : IRecycleBin
     }
 }
 
+public sealed class FakeScreen : IScreenCapture
+{
+    public int Taken { get; private set; }
+    public bool IsSupported => true;
+    public byte[]? CaptureActiveMonitor(int maxSide) { Taken++; return new byte[] { 0xFF, 0xD8, 1, 2, 3 }; }
+}
+
 public sealed class FakeShell : IShellOpener { public List<string> Opened { get; } = new(); public void Open(string target) => Opened.Add(target); }
 
 public sealed class FakeAudio : IAudioService
@@ -183,14 +190,15 @@ public sealed class TestHost
         Func<IShellOpener, PcControlCenter.Plugins.Google.GoogleAccount>? google = null, PcControlCenter.Plugins.Google.GoogleContext? googleContext = null, TimeProvider? time = null,
         PcControlCenter.Core.Jarvis.PendingActions? pending = null, IDisplayService? displays = null, HttpMessageHandler? ollama = null, PcControlCenter.Core.Documents.IStrataTerminal? strata = null, HttpMessageHandler? strataHttp = null,
         Func<(PcControlCenter.Core.Jarvis.ILlmClient Client, string Name)?>? cloud = null, PcControlCenter.Core.Jarvis.AuroraNotes? memory = null, PcControlCenter.Core.Projects.ProjectStore? projects = null,
-        IEnumerable<PcControlCenter.Plugins.BuiltinPlugin>? extra = null)
+        IEnumerable<PcControlCenter.Plugins.BuiltinPlugin>? extra = null,
+        IScreenCapture? screen = null, PcControlCenter.Core.Documents.GeminiVision? screenCloud = null)
     {
         EqDir = Directory.CreateDirectory(Path.Combine(DataDir, "eqapo")).FullName;
         Engine = new ActionEngine(new DefaultSourcePolicy(Security), new ConfirmationService(), Audit);
         Plugins = new PluginManager(Engine, Store, platform: "windows");
         if (builtins)
             foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git,
-                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays(), RecycleBin = Recycle, OllamaHandler = ollama ?? new NoOllama(), StrataTerminal = strata ?? new NoStrata(), StrataHandler = strataHttp ?? new NoOllama(), CloudModel = cloud, Memory = memory is null ? null : () => memory, Projects = projects }, DataDir))
+                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays(), RecycleBin = Recycle, OllamaHandler = ollama ?? new NoOllama(), StrataTerminal = strata ?? new NoStrata(), StrataHandler = strataHttp ?? new NoOllama(), Screen = screen ?? new UnsupportedScreen(), ScreenCloud = () => screenCloud, CloudModel = cloud, Memory = memory is null ? null : () => memory, Projects = projects }, DataDir))
             {
                 if (p is PcControlCenter.Plugins.Workspaces.WorkspacesPlugin w) { Workspaces = w; w.PlaceTimeout = TimeSpan.FromMilliseconds(300); w.PollInterval = TimeSpan.FromMilliseconds(20); }
                 if (p is PcControlCenter.Plugins.FileSearch.FileSearchPlugin f) FileSearch = f.Service;

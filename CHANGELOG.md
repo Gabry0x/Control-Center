@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.4.0](#440---2026-12-22) | 2026-12-22 | «Annulla» e Aurora che guarda lo schermo |
 | [4.3.2](#432---2026-12-22) | 2026-12-22 | La memoria di Aurora si apre in Obsidian |
 | [4.3.1](#431---2026-12-22) | 2026-12-22 | Aurora aspetta che il modello sul PC si avvii |
 | [4.3.0](#430---2026-12-21) | 2026-12-21 | Qwen4 35B sul PC per documenti, email e note private, foto |
@@ -69,7 +70,16 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Non rilasciato]
+## [4.4.0] - 2026-12-22
+
+### Aggiunto
+- **«Annulla»**: Aurora rimette com'era l'ultima cosa che ha fatto (volume, muto e uscita audio, canali Sonar, luci e
+  prese, finestre, app appena aperte o chiuse, promemoria, file rinominati, spostati o copiati, spegnimento in attesa).
+  Risponde subito, senza AI. Ripetendolo torna indietro di un'altra richiesta. Messaggi, email e inviti già partiti non
+  si possono richiamare, e lo dice.
+- **Guarda lo schermo**: «cos'è questo errore?», «guarda lo schermo». La foto del monitor in uso viene letta dal modello
+  sul PC (Gemma 3 4B o Qwen4) e non viene salvata. Con «…chiedilo a Gemini» la manda a Gemini, ma solo dopo il tuo sì,
+  ogni volta.
 
 ### Modificato
 - **Aggiornamenti senza token.** Il repository diventa pubblico: l'agent legge le release senza accesso a GitHub. Via la
