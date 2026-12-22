@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.3.2](#432---2026-12-22) | 2026-12-22 | La memoria di Aurora si apre in Obsidian |
 | [4.3.1](#431---2026-12-22) | 2026-12-22 | Aurora aspetta che il modello sul PC si avvii |
 | [4.3.0](#430---2026-12-21) | 2026-12-21 | Qwen4 35B sul PC per documenti, email e note private, foto |
 | [4.2.2](#422---2026-12-21) | 2026-12-21 | La chat di Aurora non si chiude più quando scrivi |
@@ -68,7 +69,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Non rilasciato]
+## [4.3.2] - 2026-12-22
 
 ### Cambiato
 - La memoria di Aurora si apre in [Obsidian](documentation/OBSIDIAN.md): ogni nota è un file con il nome del titolo,
