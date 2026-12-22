@@ -435,6 +435,14 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         override suspend fun product(barcode: String) = call("GET", "/fridge/product/${enc(barcode)}", com.pcc.core.commands.ProductName.serializer(), timeoutMs = 12_000)
     }
 
+    /** The circuits Aurora designed, saved on the PC. */
+    val circuits: com.pcc.core.commands.CircuitsApi get() = object : com.pcc.core.commands.CircuitsApi {
+        override suspend fun list() = call("GET", "/circuits", com.pcc.core.commands.CircuitList.serializer(), timeoutMs = 15_000)
+        // In a path a space is %20, not the "+" of a query.
+        override suspend fun page(id: String) = call("GET", "/circuits/" + java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20"),
+            com.pcc.core.commands.CircuitPage.serializer(), timeoutMs = 20_000)
+    }
+
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
     val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }

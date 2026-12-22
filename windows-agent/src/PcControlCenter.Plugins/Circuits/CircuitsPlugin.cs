@@ -7,6 +7,9 @@ public sealed class CircuitsPlugin(CircuitService service, VelxioSimulator velxi
 {
     public const string PluginId = "com.pcc.circuits";
 
+    /// <summary>The saved circuits, for the app.</summary>
+    public CircuitLibrary? Library { get; init; }
+
     protected override string Id => PluginId;
     protected override string Name => "Circuiti";
     protected override string Description => "Aurora designs electronic circuits (Arduino, ESP32, passive parts, sensors) with the model on the PC and opens them in the Velxio simulator.";

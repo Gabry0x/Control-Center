@@ -121,7 +121,7 @@ public static class BuiltinPlugins
         new Fridge.FridgePlugin(p.Fridge ?? new PcControlCenter.Core.Fridge.FridgeStore(() => Path.Combine(dataDirectory, "memoria"), p.Time)),
         new Workspaces.WorkspacesPlugin(p.Ambienti ?? new PcControlCenter.Core.Workspaces.AmbienteStore(Path.Combine(dataDirectory, "workspaces", "ambienti.json"), p.Time),
             p.Displays, p.Windows, p.Apps),
-        new Circuits.CircuitsPlugin(circuits, velxio, uploader, p.Shell),
+        new Circuits.CircuitsPlugin(circuits, velxio, uploader, p.Shell) { Library = new PcControlCenter.Core.Circuits.CircuitLibrary(circuitsFolder) },
         new Screen.ScreenPlugin(p.Screen, ollama, p.ScreenCloud ?? (() => null)),
         new AudioPlugin(p.Audio, p.Mixer),
         new SonarPlugin(p.Mixer, p.Sonar),

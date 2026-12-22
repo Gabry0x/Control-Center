@@ -51,6 +51,29 @@ public sealed class AssemblyTests
         Assert.DoesNotContain("<script>", Assembly.Html(d, Assembly.Plan(d), Array.Empty<CheckOutcome>(), null));
     }
 
+    [Fact]
+    public void The_phone_reads_drawing_and_outcome_of_the_saved_circuits()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "pcc-lib-" + Guid.NewGuid().ToString("n"));
+        try
+        {
+            var library = new CircuitLibrary(() => dir);
+            Assert.Empty(library.List());
+            Directory.CreateDirectory(dir);
+            var d = Circuit.Parse(Circuit_);
+            var outcomes = new[] { new CheckOutcome("D1 lampeggia", true, "sì"), new CheckOutcome("S1 si muove", false, "fermo") };
+            var id = "Prova 2026-12-22 213000-123";
+            File.WriteAllText(Path.Combine(dir, id + " montaggio.html"), Assembly.Html(d, Assembly.Plan(d), outcomes, null));
+            var entry = Assert.Single(library.List());
+            Assert.Equal((id, "Prova", 1, 2), (entry.Id, entry.Name, entry.Passed, entry.Total));
+            var html = library.Get(id)!.Html;
+            Assert.Contains("<svg", html);
+            Assert.Contains("NO: S1 si muove (fermo)", html);
+            Assert.Null(library.Get("../" + id));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
     private sealed class Cli(string list, bool uploads = true) : IArduinoCli
     {
         public List<string> Ran { get; } = new();

@@ -47,6 +47,12 @@ Con ogni circuito Aurora salva e apre una pagina `… montaggio.html`: cosa comp
 resistenze), dove infilare ogni gamba sulla breadboard e quali ponticelli mettere, con le caselle da spuntare.
 Per le tensioni pericolose c'è solo la lista.
 
+## Sul telefono
+
+Nell'app, **Aurora OS → Circuiti**: l'elenco dei circuiti fatti sul PC. Toccandone uno vedi il risultato della
+simulazione, lo schema (si ingrandisce con due dita), la lista della spesa e i passi da spuntare mentre monti.
+Il PC deve essere collegato.
+
 ## Caricare il programma sulla scheda
 
 «Carica il programma sulla scheda»: Aurora chiede conferma, poi usa lo strumento ufficiale

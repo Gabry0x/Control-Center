@@ -213,6 +213,15 @@ by each phone and given only to the PC; plaintext `{kind, title, body, tag, at}`
 Actions for Aurora (no confirmation, they only notify): `reminders.set` (`set_reminder`: text, in_minutes or at),
 `reminders.list`, `reminders.cancel`. Revoking a device (`DELETE /devices/{id}`) also unregisters it.
 
+## Circuiti (`/circuits`)
+
+The circuits Aurora designed (action `circuits.design`), read only.
+
+| Method | Path | Result |
+|---|---|---|
+| GET | `/circuits` | `{items:[{id, name, created, passed, total}]}`, newest first; `total` 0 = not simulated |
+| GET | `/circuits/{id}` | `{id, name, html}`: drawing, simulation outcome, shopping list and steps (no scripts); 404 |
+
 ## Frigo (`/fridge`, module `com.pcc.fridge`)
 
 Expiry dates of the food in the fridge, in Aurora's memory folder (`frigo/frigo.json`). The date is read on the phone

@@ -149,6 +149,7 @@ class AppContainer(context: Context) {
     /** Projects and tasks on the PC (Aurora OS tab → Progetti). */
     val projects = com.pcc.core.commands.ProjectsController({ agent()?.projects })
     val fridge = com.pcc.core.commands.FridgeController({ agent()?.fridge })
+    val circuits = com.pcc.core.commands.CircuitsController({ agent()?.circuits })
     /** Posta, calendario, note e promemoria for the Home and the Note tab. */
     val home = com.pcc.core.home.HomeFeed({ agent() })
 

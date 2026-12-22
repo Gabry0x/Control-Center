@@ -5,7 +5,7 @@ using System.Text;
 namespace PcControlCenter.Core.Circuits;
 
 /// <summary>
-/// The drawing of a <see cref="Power"/> circuit: parts in a row, one horizontal line for each net below them and the
+/// The drawing of a circuit (<c>Svg</c> for a <see cref="Power"/> one, <c>Wired</c> for one with a board): parts in a row, one horizontal line for each net below them and the
 /// pins going down to it (a dot where they join). Always correct, whatever the circuit.
 /// </summary>
 public static class Schematic
@@ -64,6 +64,46 @@ public static class Schematic
         }
         return s.Append("</svg>\n").ToString();
     }
+
+    /// <summary>A circuit with a board: a box for the board and each part, only the pins that are wired.</summary>
+    public static string Wired(CircuitDesign d)
+    {
+        var nets = Assembly.Nets(d).Where(n => n.Count > 1).ToList();
+        var used = nets.SelectMany(n => n).ToList();
+        var boxes = new List<(string Id, string Label)>();
+        if (d.Board is { } board) boxes.Add((board, "scheda"));
+        boxes.AddRange(d.Parts.Select(p => (p.Id, $"{p.Type} {p.Value}".Trim())));
+        var body = new StringBuilder();
+        var pins = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        var left = 20.0;
+        foreach (var (id, label) in boxes)
+        {
+            var mine = used.Where(e => e.StartsWith(id + ".", StringComparison.OrdinalIgnoreCase)).ToList();
+            var w = Math.Max(Math.Max(90, mine.Count * 46), Math.Min(label.Length, 28) * 7.5 + 20);
+            body.Append($"<rect x=\"{N(left)}\" y=\"50\" width=\"{N(w)}\" height=\"80\" rx=\"4\" fill=\"#f4f4f4\" stroke=\"#222\"/>\n" +
+                        $"<text x=\"{N(left + w / 2)}\" y=\"76\" text-anchor=\"middle\" font-weight=\"bold\">{E(id)}</text>\n" +
+                        $"<text x=\"{N(left + w / 2)}\" y=\"94\" text-anchor=\"middle\" fill=\"#555\">{E(label)}</text>\n");
+            for (var j = 0; j < mine.Count; j++)
+            {
+                var x = left + w * (j + 0.5) / mine.Count;
+                pins[mine[j]] = x;
+                body.Append($"<text x=\"{N(x)}\" y=\"124\" text-anchor=\"middle\" font-size=\"10\" fill=\"#666\">{E(mine[j][(id.Length + 1)..])}</text>\n");
+            }
+            left += w + 30;
+        }
+        for (var k = 0; k < nets.Count; k++)
+        {
+            var y = 165 + k * NetGap;
+            var xs = nets[k].Where(pins.ContainsKey).Select(n => pins[n]).OrderBy(x => x).ToList();
+            var color = nets[k].Any(x => x.Contains(".GND", StringComparison.OrdinalIgnoreCase)) ? "#111" : Colors[k % Colors.Length];
+            foreach (var x in xs) body.Append($"<path d=\"M{N(x)} 130V{y}\" stroke=\"{color}\" fill=\"none\"/>\n<circle cx=\"{N(x)}\" cy=\"{y}\" r=\"3.5\" fill=\"{color}\"/>\n");
+            if (xs.Count > 1) body.Append($"<path d=\"M{N(xs[0])} {y}H{N(xs[^1])}\" stroke=\"{color}\" stroke-width=\"1.6\" fill=\"none\"/>\n");
+        }
+        var (width, height) = (N(left - 10), 165 + nets.Count * NetGap);
+        return $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\" font-family=\"sans-serif\" font-size=\"13\">\n{body}</svg>\n";
+    }
+
+    private static readonly string[] Colors = { "#0a7d3b", "#1565c0", "#b26a00", "#7b1fa2", "#c2185b", "#00798a" };
 
     private static string Label(CircuitPart p)
     {

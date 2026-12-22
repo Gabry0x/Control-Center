@@ -167,6 +167,7 @@ documentsCloud = () => (llmClient, chatGptAccount.SignedIn ? "ChatGPT" : jarvisS
     : Uri.TryCreate(jarvisSettings.Llm().BaseUrl, UriKind.Absolute, out var aiUri) ? aiUri.Host : "il servizio AI online");
 var documentsPlugin = builtins.OfType<PcControlCenter.Plugins.Documents.DocumentsPlugin>().Single();
 builder.Services.AddSingleton(documentsPlugin);
+builder.Services.AddSingleton(builtins.OfType<PcControlCenter.Plugins.Circuits.CircuitsPlugin>().Single());
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.ILlmClient>(llmClient);
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.JarvisDiagnostics>();
 // Universal command center: typed or spoken commands → a plan of real actions, shown, then run by the Action Engine.
