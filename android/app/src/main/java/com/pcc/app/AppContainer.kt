@@ -57,6 +57,8 @@ class AppContainer(context: Context) {
     val diagnostics = DiagnosticsLog(dir)
     /** Section the Sections tab should open next (set by Home shortcuts, consumed by the workspace screen). */
     val sectionRequest = MutableStateFlow<String?>(null)
+    /** A note picked on the Home graph, shown by the Note tab when it opens. */
+    val noteRequest = MutableStateFlow<String?>(null)
     /** Spotify Web API login (volume of the Spotify app itself, seek). */
     val spotify = com.pcc.app.data.SpotifyAccount(secrets, settings, OkHttpTransport(AgentHttp.public))
     /** This phone's own Smart Life login: lights and plugs without the PC (PC off, away from home). */

@@ -1,3 +1,10 @@
+import kotlin.test.assertEquals
+import com.pcc.app.ui.components.auroraSky
+import com.pcc.app.ui.components.NoteGraphView
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -140,6 +147,56 @@ class DayUiTest {
         } } }
         mainClock.advanceTimeBy(1500)
         shot("41-home-tablet")
+    }
+
+    @Test fun `on the Home graph a tap on a note opens it, elsewhere the card`() = runDesktopComposeUiTest(width = 360, height = 300) {
+        var note: String? = null
+        var card = 0
+        val one = NoteGraph(listOf(GraphNode("sola", "Sola", "progetti")))
+        setContent { Dark { Box(Modifier.height(260.dp)) { NotesCard(one, false, 160, onNote = { note = it }) { card++ } } } }
+        waitForIdle()
+        val drawing = onNodeWithContentDescription("Grafo delle note: 1 note", useUnmergedTree = true)
+        drawing.performTouchInput { click(androidx.compose.ui.geometry.Offset(10f, 10f)) }
+        assertEquals(1 to null, card to note)
+        // A single note sits in the middle of the room left for the graph.
+        drawing.performTouchInput { click(androidx.compose.ui.geometry.Offset(center.x, center.y - 6.dp.toPx())) }
+        assertEquals(1 to "sola", card to note)
+    }
+
+    @Test fun `on the Note tab a note is picked and can be dragged`() = runDesktopComposeUiTest(width = 360, height = 640) {
+        val picked = mutableListOf<String?>()
+        val one = NoteGraph(listOf(GraphNode("sola", "Sola", "progetti")))
+        setContent { Dark { NoteGraphView(one, Modifier.fillMaxSize(), onSelect = { picked += it }) } }
+        waitForIdle()
+        val drawing = onNodeWithContentDescription("Grafo delle note: 1 note")
+        drawing.performTouchInput { swipe(androidx.compose.ui.geometry.Offset(center.x, center.y - 6.dp.toPx()), androidx.compose.ui.geometry.Offset(60f, 100f)) }
+        waitForIdle()
+        assertTrue(picked.isEmpty(), "a drag is not a tap")
+    }
+
+    @Test fun `the graph with many notes`() {
+        val areas = listOf("universita", "progetti", "personale", "preferenze", "routine", "conversazioni", "generale")
+        val names = listOf("Analisi 2", "Tesi", "Reti", "Esami", "Robot", "Domotica", "Bot musica", "Dentista", "Ricette", "Piante",
+            "Stile risposte", "Caffè", "Musica", "Weekend", "Sera", "Studio", "Lunedì", "Martedì", "Venerdì", "Auto", "Regali", "Palestra",
+            "Libri", "Sito", "Server", "Appunti Java", "Orario", "Mattina", "Cucina", "Film")
+        val nodes = listOf(GraphNode("p", "profilo", "generale", true)) + names.mapIndexed { i, t -> GraphNode("n$i", t, areas[(i / 4) % 7]) }
+        val edges = names.indices.flatMap { i ->
+            listOfNotNull(if (i % 4 != 3 && i + 1 < names.size) listOf("n$i", "n${i + 1}") else null,
+                if (i % 4 == 0) listOf("p", "n$i") else null, if (i % 5 == 1 && i + 9 < names.size) listOf("n$i", "n${i + 9}") else null)
+        }
+        val many = NoteGraph(nodes, edges)
+        for ((size, name) in listOf((360 to 620) to "47-grafo-telefono", (1100 to 700) to "48-grafo-tablet")) {
+            runDesktopComposeUiTest(width = size.first, height = size.second) {
+                setContent { Dark { NoteGraphView(many, Modifier.fillMaxSize().auroraSky(), onSelect = {}) } }
+                waitForIdle()
+                shot(name)
+            }
+        }
+        runDesktopComposeUiTest(width = 360, height = 320) {
+            setContent { Dark { Box(Modifier.padding(12.dp).height(290.dp)) { NotesCard(many, false, 200) {} } } }
+            waitForIdle()
+            shot("49-grafo-home")
+        }
     }
 
     private fun notes(width: Int, height: Int, name: String) = runDesktopComposeUiTest(width = width, height = height) {

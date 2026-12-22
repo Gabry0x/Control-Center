@@ -81,7 +81,7 @@ fun NotesView(
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).padding(bottom = 12.dp)) {
             val wide = maxWidth >= 700.dp
             val picture: @Composable (Modifier) -> Unit = { m ->
-                Box(m.clip(RoundedCornerShape(CleanRadius)).background(CleanCard).border(1.dp, CleanBorder, RoundedCornerShape(CleanRadius)),
+                Box(m.clip(RoundedCornerShape(CleanRadius)).auroraSky().border(1.dp, CleanBorder, RoundedCornerShape(CleanRadius)),
                     contentAlignment = Alignment.Center) {
                     when {
                         shown == null -> Text(message ?: "In attesa del PC…", style = MaterialTheme.typography.bodyMedium, color = Faint, modifier = Modifier.padding(24.dp))

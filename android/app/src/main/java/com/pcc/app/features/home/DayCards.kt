@@ -1,5 +1,9 @@
 package com.pcc.app.features.home
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.PaddingValues
+import com.pcc.app.ui.components.LocalFillRowHeight
+import com.pcc.app.ui.components.auroraSky
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Size
@@ -286,16 +290,19 @@ fun AutomationsCard(items: List<Automation>, rows: Int, onOpen: () -> Unit) {
     }
 }
 
+/** The graph as in Obsidian, on its own sky: a tap on a note opens it, anywhere else opens the Note tab. */
 @Composable
-fun NotesCard(graph: NoteGraph?, oldAgent: Boolean, height: Int, onOpen: () -> Unit) {
-    GlassCard(onClick = onOpen) {
-        CardHeader("Note", Icons.Rounded.Hub, Tokens.violetLight) { graph?.let { Tag("${it.nodes.size} note", Tokens.violetLight) } }
-        when {
-            graph == null -> Note(if (oldAgent) "Aggiorna l'agent sul PC." else "In attesa del PC…")
-            graph.nodes.isEmpty() -> Note("Nessuna nota: di' ad Aurora «ricordati che…».")
-            else -> {
-                Spacer(Modifier.height(8.dp))
-                NoteGraphView(graph, Modifier.fillMaxWidth().height(height.dp))
+fun NotesCard(graph: NoteGraph?, oldAgent: Boolean, height: Int, onNote: (String) -> Unit = {}, onOpen: () -> Unit) {
+    val fill = LocalFillRowHeight.current
+    GlassCard(onClick = onOpen, contentPadding = PaddingValues(0.dp)) {
+        Column(Modifier.fillMaxWidth().then(if (fill) Modifier.fillMaxHeight() else Modifier).auroraSky()) {
+            Box(Modifier.padding(start = Tokens.pad, end = Tokens.pad, top = Tokens.pad)) {
+                CardHeader("Note", Icons.Rounded.Hub, Tokens.violetLight) { graph?.let { Tag("${it.nodes.size} note", Tokens.violetLight) } }
+            }
+            when {
+                graph == null -> Box(Modifier.padding(Tokens.pad)) { Note(if (oldAgent) "Aggiorna l'agent sul PC." else "In attesa del PC…") }
+                graph.nodes.isEmpty() -> Box(Modifier.padding(Tokens.pad)) { Note("Nessuna nota: di' ad Aurora «ricordati che…».") }
+                else -> NoteGraphView(graph, Modifier.fillMaxWidth().then(if (fill) Modifier.weight(1f) else Modifier.height(height.dp + Tokens.pad)), onOpen = onNote)
             }
         }
     }

@@ -23,6 +23,8 @@ fun NotesScreen() {
     val connection by c.events.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val requested by c.noteRequest.collectAsStateWithLifecycle()
+    LaunchedEffect(requested) { requested?.let { selected = it; c.noteRequest.value = null } }
     BackHandler(enabled = selected != null) { selected = null }
     LaunchedEffect(connection) { if (connection == ConnectionState.CONNECTED) c.home.refresh() }
     val text by produceState<String?>(null, selected) {

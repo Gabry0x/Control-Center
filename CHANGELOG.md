@@ -8,7 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
-| [4.5.1](#451---2026-12-22) | 2026-12-22 | Temperature del PC corrette |
+| [4.5.1](#451---2026-12-22) | 2026-12-22 | Temperature del PC corrette, grafo delle note come in Obsidian |
 | [4.5.0](#450---2026-12-22) | 2026-12-22 | Nuovo design: Home, briefing sullo schermo, grafo delle note, Sezioni |
 | [4.4.2](#442---2026-12-22) | 2026-12-22 | Il grafo di Obsidian con l'aspetto di Aurora |
 | [4.4.1](#441---2026-12-22) | 2026-12-22 | Le note di Aurora collegate tra loro |
@@ -83,6 +83,13 @@ Aggiornare sia l'agent sul PC sia l'app.
 - **Temperature PC**: le soglie di allarme dei dischi (Warning, Critical) non compaiono più come temperature, né
   contano come «disco più caldo». Ogni disco, processore e scheda video ha una riga sola; l'Hot Spot della scheda
   video è scritto accanto alla temperatura della GPU.
+
+### Cambiato
+
+- **Grafo delle note nell'app** come in Obsidian con lo stile Aurora: cielo scuro con le velature, nodi e linee con
+  alone, stessi colori per area (Personale rosa, note generali viola), nomi sotto i nodi senza sovrapposizioni.
+  Il grafo si apre con un'animazione, un nodo si può trascinare e quelli collegati lo seguono, e toccando un nodo
+  dalla Home si apre quella nota.
 
 ## [4.5.0] - 2026-12-22
 

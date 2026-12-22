@@ -107,8 +107,9 @@ internal fun AutomationsWidget(rows: Int, onOpen: () -> Unit) {
 
 @Composable
 internal fun NotesWidget(height: Int, onOpen: () -> Unit) {
-    val data by LocalContainer.current.home.state.collectAsStateWithLifecycle()
-    NotesCard(data.graph, data.oldAgent, height, onOpen)
+    val c = LocalContainer.current
+    val data by c.home.state.collectAsStateWithLifecycle()
+    NotesCard(data.graph, data.oldAgent, height, onNote = { c.noteRequest.value = it; onOpen() }, onOpen = onOpen)
 }
 
 @Composable
