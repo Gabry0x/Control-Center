@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +56,7 @@ import com.pcc.app.ui.theme.Tokens
 import com.pcc.core.home.BriefingCards
 import com.pcc.core.home.BriefingShown
 import com.pcc.core.weather.Weather
+import kotlinx.coroutines.delay
 
 private val Secondary = Color(0xFFB8C0D0)
 private val Faint = Color(0xFF9AA3B8)
@@ -113,9 +116,24 @@ fun BriefingView(
 @Composable
 private fun Sections(cards: BriefingCards?, shown: BriefingShown, parts: List<Part>, modifier: Modifier) {
     val state = rememberLazyListState()
-    val rows = shown.events.size + shown.mails.size + shown.tasks.size
-    // What Aurora is talking about stays in view.
-    LaunchedEffect(parts.size, rows) { if (parts.isNotEmpty()) state.animateScrollToItem(parts.size - 1) }
+    // What Aurora is talking about comes into view: the block that has just gained something.
+    val sizes = parts.associateWith { part ->
+        when (part) { Part.WEATHER -> 0; Part.EVENTS -> shown.events.size; Part.MAILS -> shown.mails.size; Part.TASKS -> shown.tasks.size }
+    }
+    val before = remember { mutableMapOf<Part, Int>() }
+    LaunchedEffect(sizes) {
+        val changed = parts.indexOfLast { before[it] != sizes[it] }
+        before.clear(); before.putAll(sizes)
+        if (changed < 0) return@LaunchedEffect
+        delay(450) // once it has grown to its full height
+        val info = state.layoutInfo
+        val item = info.visibleItemsInfo.firstOrNull { it.index == changed }
+        if (item == null) state.animateScrollToItem(changed)
+        else {
+            val hidden = item.offset + item.size - info.viewportEndOffset
+            if (hidden > 0) state.animateScrollBy(minOf(hidden, item.offset).toFloat())
+        }
+    }
     // Rows scrolled out at the top fade away instead of being cut under Aurora's words.
     val fade = Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
