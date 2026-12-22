@@ -1,5 +1,12 @@
 package com.pcc.core
 
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.Json
+import com.pcc.core.model.ActionStatus
+import com.pcc.core.model.ActionResult
+import com.pcc.core.home.OverviewMail
+import com.pcc.core.home.MailSummary
 import com.pcc.core.home.BriefingCards
 import com.pcc.core.home.BriefingEventCard
 import com.pcc.core.home.BriefingMailCard
@@ -73,5 +80,25 @@ class HomeTest {
         assertEquals(setOf("n0", "n2"), g.neighbours("n1"))
         assertEquals(4, g.only("progetti").nodes.size)
         assertEquals(3, g.only("progetti").edges.size)
+    }
+
+    @Test fun `riassumi asks only the model on the PC, about the unread or else the latest emails`() {
+        val mails = listOf(OverviewMail("Mario Rossi", "Preventivo", id = "m1"), OverviewMail("Segreteria", "Esami", id = "m2", unread = false))
+        val some = MailSummary.action(mails)
+        assertEquals("gmail.summarize_private", some.type)
+        assertEquals("1", some.parameters["max"].toString())
+        assertTrue("is:unread" in some.parameters["query"].toString())
+        val read = MailSummary.action(mails.map { it.copy(unread = false) })
+        assertEquals("8", read.parameters["max"].toString())
+        assertFalse("is:unread" in read.parameters["query"].toString())
+
+        val ok = ActionResult(ActionStatus.SUCCEEDED, "2 email lette sul PC", buildJsonObject { put("userOnly", "• Riassunto") })
+        assertEquals("• Riassunto\n\n2 email lette sul PC" to true, MailSummary.read(ok))
+        assertEquals("Modello non pronto" to false, MailSummary.read(ActionResult(ActionStatus.FAILED, "Modello non pronto")))
+    }
+
+    @Test fun `an overview from an older agent has unread emails without id`() {
+        val old = Json.decodeFromString(OverviewMail.serializer(), """{"from":"A","subject":"B","needsReply":true}""")
+        assertTrue(old.unread && old.id.isEmpty())
     }
 }

@@ -217,8 +217,8 @@ private fun HomeWidget(item: GridItem, settings: AppSettings, onOpenSection: (St
     val large = item.w >= WIDE
     when (id) {
         "pc" -> PcWidget(settings.temperatureFor(id))
-        "mail" -> MailWidget(rows = (item.h - 1).coerceIn(1, 8))
-        "calendar" -> CalendarWidget(rows = (item.h - 1).coerceIn(1, 8))
+        "mail" -> MailWidget(listHeight = (item.h * 92 - 82).coerceIn(90, 640).dp)
+        "calendar" -> CalendarWidget(listHeight = (item.h * 92 - 82).coerceIn(90, 640).dp)
         "brief" -> BriefWidget(onBrief)
         "notes" -> NotesWidget(height = (item.h * 80 - 100).coerceIn(90, 480), onNotes)
         "automations" -> AutomationsWidget(rows = (item.h - 1).coerceIn(1, 8), onPhrases)

@@ -37,6 +37,9 @@ import com.pcc.app.features.home.BriefCard
 import com.pcc.app.features.home.CalendarCard
 import com.pcc.app.features.home.HomeTop
 import com.pcc.app.features.home.MailCard
+import com.pcc.app.features.home.MailDetailDialog
+import com.pcc.app.features.home.MailSummaryDialog
+import com.pcc.core.home.MailDetail
 import com.pcc.app.features.home.NotesCard
 import com.pcc.app.features.home.PcCard
 import com.pcc.app.features.home.PcPart
@@ -61,6 +64,7 @@ import com.pcc.core.home.NoteGraph
 import com.pcc.core.home.OverviewEvent
 import com.pcc.core.home.OverviewMail
 import com.pcc.core.weather.WeatherNow
+import androidx.compose.ui.test.performScrollTo
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -100,8 +104,8 @@ class DayUiTest {
         Column(Modifier.padding(horizontal = Tokens.pad), verticalArrangement = Arrangement.spacedBy(Tokens.gap)) {
             HomeTop("Buonasera", "Aurora è pronta · DESKTOP-PC01", Tokens.ok, LocalDateTime.of(2026, 12, 22, 20, 5),
                 WeatherNow(9.0, 2, false, "Firenze"), {}, {}, { orbTaps++ }) { AuroraHologram(AuroraMode.STANDBY, { 0f }, it) }
-            Box(Modifier.height(300.dp)) { MailCard(google, false, 3) }
-            Box(Modifier.height(220.dp)) { CalendarCard(google, false, LocalDate.of(2026, 12, 22), 2) }
+            Box(Modifier.height(300.dp)) { MailCard(google, false, 200.dp) }
+            Box(Modifier.height(220.dp)) { CalendarCard(google, false, LocalDate.of(2026, 12, 22), 140.dp) }
             Box(Modifier.height(260.dp)) {
                 PcCard("DESKTOP-PC01", listOf(PcPart("CPU", 23.0, 52.0), PcPart("RAM", 48.0), PcPart("GPU", 41.0, 61.0)), true)
             }
@@ -133,16 +137,53 @@ class DayUiTest {
         shot("40-home-phone")
     }
 
+    @Test fun `the mail widget scrolls through all the emails, opens one and asks for a summary`() = runDesktopComposeUiTest(width = 360, height = 420) {
+        val many = GoogleOverview(true, mails = (1..12).map { OverviewMail("Mittente $it", "Oggetto di prova $it", id = "m$it", date = "10:0${it % 10}", unread = it <= 3) })
+        var opened = ""
+        var summaries = 0
+        setContent { Dark { Box(Modifier.padding(12.dp)) { MailCard(many, false, 260.dp, { opened = it.id }, { summaries++ }) } } }
+        onNodeWithText("3 nuove").assertExists()
+        onNodeWithText("Mittente 1").performClick()
+        onNodeWithText("Riassumi").performClick()
+        shot("46-posta")
+        onNodeWithText("Mittente 12").performScrollTo().performClick()
+        assertTrue(opened == "m12" && summaries == 1)
+    }
+
+    @Test fun `an email opened from the widget and the summary made on the PC`() = runDesktopComposeUiTest(width = 360, height = 640) {
+        val mail = mutableStateOf<MailDetail?>(MailDetail("Mario Rossi <mario@example.com>", subject = "Preventivo", date = "oggi 10:00", body = "Testo di prova dell'email."))
+        val summary = mutableStateOf(false)
+        setContent { Dark {
+            if (summary.value) MailSummaryDialog("• Mario Rossi chiede un preventivo." to true) {}
+            else MailDetailDialog(OverviewMail("Mario Rossi", "Preventivo", id = "m1"), mail.value, {}, {})
+        } }
+        onNodeWithText("Testo di prova dell'email.").assertExists()
+        summary.value = true
+        onNodeWithText("• Mario Rossi chiede un preventivo.").assertExists()
+    }
+
+    @Test fun `a free day shows the next ones by day and an appointment opens`() = runDesktopComposeUiTest(width = 360, height = 440) {
+        val later = GoogleOverview(true, events = listOf(OverviewEvent("Lezione di prova", "2026-12-23", "10:00", "Aula B3"),
+            OverviewEvent("Vacanza", "2026-12-24"), OverviewEvent("Esame di prova", "2027-01-08", "09:00")))
+        var opened = ""
+        setContent { Dark { Box(Modifier.padding(12.dp)) { CalendarCard(later, false, LocalDate.of(2026, 12, 22), 340.dp) { opened = it.title } } } }
+        onNodeWithText("Oggi libero").assertExists()
+        onNodeWithText("Domani").assertExists()
+        shot("47-calendario")
+        onNodeWithText("Esame di prova").performScrollTo().performClick()
+        assertTrue(opened == "Esame di prova")
+    }
+
     @Test fun `home header on a tablet`() = runDesktopComposeUiTest(width = 1280, height = 420) {
         mainClock.autoAdvance = false
         setContent { Dark { Column(Modifier.padding(horizontal = 16.dp)) {
             HomeTop("Buongiorno", "Aurora è pronta · DESKTOP-PC01", Tokens.ok, LocalDateTime.of(2026, 12, 22, 8, 5),
                 WeatherNow(4.0, 0, true, "Firenze"), {}, {}, {}) { AuroraHologram(AuroraMode.STANDBY, { 0f }, it) }
             Row(Modifier.fillMaxWidth().height(230.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.weight(1f)) { MailCard(google, false, 2) }
-                Box(Modifier.weight(1f)) { CalendarCard(google, false, LocalDate.of(2026, 12, 22), 2) }
+                Box(Modifier.weight(1f)) { MailCard(google, false, 140.dp) }
+                Box(Modifier.weight(1f)) { CalendarCard(google, false, LocalDate.of(2026, 12, 22), 140.dp) }
                 Box(Modifier.weight(1f)) { NotesCard(graph, false, 130) {} }
-                Box(Modifier.weight(1f)) { MailCard(GoogleOverview(false), false, 2) }
+                Box(Modifier.weight(1f)) { MailCard(GoogleOverview(false), false, 140.dp) }
             }
         } } }
         mainClock.advanceTimeBy(1500)

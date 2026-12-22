@@ -296,7 +296,8 @@ A sensor that cannot be read always has `value: null` and an `unavailable` reaso
 
 | Method | Path | What |
 |---|---|---|
-| GET | `/google/overview` | Read-only, for the Home widgets, kept 3 minutes: `{connected, events?:[{title,date,time?,place?}], mails?:[{from,subject,needsReply}], error?}` (next 7 days; unread of the last 3 days) |
+| GET | `/google/overview` | Read-only, for the Home widgets, kept 3 minutes: `{connected, events?:[{title,date,time?,end?,place?,details?}], mails?:[{id,from,subject,date,unread,needsReply}], error?}` (today and the next 30 days of the main calendar, at most 40; latest 25 of the inbox without promotions and social) |
+| GET | `/google/mail/{id}` | Read-only, one email for the Posta widget: `{from,to,subject,date,body,attachments}` or `{error}`; not marked as read |
 
 Live event `jarvis` / `briefing`, sent just before Aurora says the day's briefing:
 `{mode, weather?:{place,now,condition,code,min?,max?,rain?}, events?:[{when,title,place?}], mails?:[{from,subject,needsReply}], tasks?:[string]}`.

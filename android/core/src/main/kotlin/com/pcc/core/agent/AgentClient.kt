@@ -153,7 +153,9 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     override suspend fun execute(action: ActionDefinition, source: ActionSource, confirmationToken: String?): ActionResult {
         val agentSource = if (source == ActionSource.AI) ActionSource.AI else ActionSource.USER
         val body = json.encodeToString(ExecuteBody.serializer(), ExecuteBody(action, agentSource, confirmationToken))
-        return call("POST", "/actions/execute", ActionResult.serializer(), body, timeoutMs = 90_000)
+        // A model on the PC reading several emails takes minutes.
+        val wait = if (action.type == com.pcc.core.home.MailSummary.ACTION) 900_000L else 90_000L
+        return call("POST", "/actions/execute", ActionResult.serializer(), body, timeoutMs = wait)
     }
 
     suspend fun plugins(): List<PluginInfo> = call("GET", "/plugins", ListSerializer(PluginInfo.serializer()))
@@ -183,7 +185,11 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun setPushOptions(o: com.pcc.core.push.PushOptions): com.pcc.core.push.PushStatus =
         call("PUT", "/push/options", com.pcc.core.push.PushStatus.serializer(), json.encodeToString(com.pcc.core.push.PushOptions.serializer(), o))
     suspend fun testPush(): com.pcc.core.push.PushStatus = call("POST", "/push/test", com.pcc.core.push.PushStatus.serializer(), "{}", timeoutMs = 30_000)
-    /** Appointments and unread emails for the Home (read-only). */
+    /** One email of the Home's Posta widget (read-only). */
+    suspend fun googleMail(id: String): com.pcc.core.home.MailDetail =
+        call("GET", "/google/mail/${java.net.URLEncoder.encode(id, "UTF-8")}", com.pcc.core.home.MailDetail.serializer(), timeoutMs = 30_000)
+
+    /** Appointments and latest emails for the Home (read-only). */
     suspend fun googleOverview(): com.pcc.core.home.GoogleOverview = call("GET", "/google/overview", com.pcc.core.home.GoogleOverview.serializer(), timeoutMs = 30_000)
     /** Aurora's notes and their links, without their text. */
     suspend fun memoryGraph(): com.pcc.core.home.NoteGraph = call("GET", "/memory/graph", com.pcc.core.home.NoteGraph.serializer(), timeoutMs = 20_000)

@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,6 +56,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pcc.app.ui.components.CardHeader
@@ -69,6 +73,7 @@ import com.pcc.app.ui.theme.Tokens
 import com.pcc.core.home.GoogleOverview
 import com.pcc.core.home.NoteGraph
 import com.pcc.core.home.OverviewEvent
+import com.pcc.core.home.OverviewMail
 import com.pcc.core.weather.Weather
 import com.pcc.core.weather.WeatherNow
 import java.time.LocalDate
@@ -195,57 +200,91 @@ private fun googleProblem(data: GoogleOverview?, oldAgent: Boolean, empty: Boole
 
 // ---------------------------------------------------------------- Posta, Calendario
 
+/** All the emails read by the PC, in a list that scrolls inside [listHeight]. */
 @Composable
-fun MailCard(data: GoogleOverview?, oldAgent: Boolean, rows: Int) {
+fun MailCard(data: GoogleOverview?, oldAgent: Boolean, listHeight: Dp, onOpen: (OverviewMail) -> Unit = {}, onSummarize: () -> Unit = {}) {
     GlassCard {
         val mails = data?.mails
         CardHeader("Posta", Icons.Rounded.Mail, Tokens.violetLight) {
-            if (!mails.isNullOrEmpty()) Tag(if (mails.size == 1) "1 nuova" else "${mails.size} nuove", Tokens.violetLight)
+            val unread = mails?.count { it.unread } ?: 0
+            if (unread > 0) Tag(if (unread == 1) "1 nuova" else "$unread nuove", Tokens.violetLight)
+            if (!mails.isNullOrEmpty()) {
+                Spacer(Modifier.width(6.dp))
+                Text("Riassumi", style = MaterialTheme.typography.labelMedium, color = Tokens.cyan, maxLines = 1,
+                    modifier = Modifier.clip(CircleShape).background(Tokens.cyan.copy(alpha = 0.14f))
+                        .clickable(role = Role.Button, onClickLabel = "Riassumi le email sul PC", onClick = onSummarize)
+                        .padding(horizontal = 12.dp, vertical = 6.dp))
+            }
         }
         val problem = googleProblem(data, oldAgent, mails == null)
         if (problem != null) Note(problem)
-        else if (mails!!.isEmpty()) Note("Nessuna email da leggere.")
-        else mails.take(rows).forEach { m ->
-            Spacer(Modifier.height(8.dp))
-            Inner {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(m.from, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (m.needsReply) Tag("da rispondere", Tokens.cyan)
+        else if (mails!!.isEmpty()) Note("Nessuna email in arrivo.")
+        else Column(Modifier.fillMaxWidth().heightIn(max = listHeight).verticalScroll(rememberScrollState())) {
+            mails.forEach { m ->
+                Spacer(Modifier.height(8.dp))
+                Inner(onClick = { onOpen(m) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(m.from, style = MaterialTheme.typography.labelLarge, color = if (m.unread) Color.Unspecified else Faint,
+                            fontWeight = if (m.unread) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (m.needsReply) Tag("da rispondere", Tokens.cyan)
+                        if (m.date.isNotEmpty()) Text(m.date, style = MaterialTheme.typography.labelSmall, color = Faint, maxLines = 1,
+                            modifier = Modifier.padding(start = 6.dp))
+                    }
+                    Line(m.subject, if (m.unread) Secondary else Faint)
                 }
-                Line(m.subject)
             }
         }
     }
 }
 
-/** "Oggi 10:00", "Domani", "gio 24 · 15:00". */
-internal fun eventWhen(e: OverviewEvent, today: LocalDate): String {
-    val date = runCatching { LocalDate.parse(e.date) }.getOrNull()
-    val day = when {
-        date == null -> ""
-        date <= today -> "Oggi"
-        date == today.plusDays(1) -> "Domani"
-        else -> date.format(DateTimeFormatter.ofPattern("EEE d", Locale.ITALIAN))
+private fun dayOf(date: String, today: LocalDate, pattern: String): String {
+    val day = runCatching { LocalDate.parse(date) }.getOrNull()
+    return when {
+        day == null -> ""
+        day <= today -> "Oggi"
+        day == today.plusDays(1) -> "Domani"
+        else -> day.format(DateTimeFormatter.ofPattern(pattern, Locale.ITALIAN)).replaceFirstChar { it.titlecase(Locale.ITALIAN) }
     }
-    return listOfNotNull(day.ifEmpty { null }, e.time).joinToString(" · ")
 }
 
+/** "Oggi · 10:00", "Domani", "Gio 24 · 15:00". */
+internal fun eventWhen(e: OverviewEvent, today: LocalDate): String =
+    listOfNotNull(dayOf(e.date, today, "EEE d").ifEmpty { null }, e.time).joinToString(" · ")
+
+/** The appointments by day, in a list that scrolls inside [listHeight]. */
 @Composable
-fun CalendarCard(data: GoogleOverview?, oldAgent: Boolean, today: LocalDate, rows: Int) {
+fun CalendarCard(data: GoogleOverview?, oldAgent: Boolean, today: LocalDate, listHeight: Dp, onOpen: (OverviewEvent) -> Unit = {}) {
     GlassCard {
         val events = data?.events
+        val todayCount = events?.count { it.date <= today.toString() } ?: 0
         CardHeader("Calendario", Icons.Rounded.CalendarMonth, Tokens.violetLight) {
-            val count = events?.count { it.date <= today.toString() } ?: 0
-            if (count > 0) Tag("$count oggi", Tokens.violetLight)
+            if (todayCount > 0) Tag("$todayCount oggi", Tokens.violetLight)
         }
         val problem = googleProblem(data, oldAgent, events == null)
         if (problem != null) Note(problem)
-        else if (events!!.isEmpty()) Note("Nessun impegno nei prossimi giorni.")
-        else events.take(rows).forEach { e ->
-            Spacer(Modifier.height(8.dp))
-            Inner {
-                Text(e.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Line(listOfNotNull(eventWhen(e, today), e.place).joinToString(" · "))
+        else if (events!!.isEmpty()) Note("Nessun impegno nei prossimi 30 giorni.")
+        else Column(Modifier.fillMaxWidth().heightIn(max = listHeight).verticalScroll(rememberScrollState())) {
+            if (todayCount == 0) {
+                Spacer(Modifier.height(8.dp))
+                Text("Oggi libero", style = MaterialTheme.typography.labelLarge, color = Tokens.cyan, maxLines = 1)
+            }
+            events.groupBy { dayOf(it.date, today, "EEEE d MMMM") }.forEach { (day, ofDay) ->
+                Spacer(Modifier.height(10.dp))
+                Text(day, style = MaterialTheme.typography.labelSmall, color = Faint, maxLines = 1)
+                ofDay.forEach { e ->
+                    Spacer(Modifier.height(6.dp))
+                    Inner(onClick = { onOpen(e) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(width = 3.dp, height = 30.dp).clip(CircleShape).background(if (e.date <= today.toString()) Tokens.cyan else Tokens.violet))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(e.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Line(listOfNotNull(e.time ?: "Tutto il giorno", e.place).joinToString(" · "))
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -8,7 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
-| [4.5.1](#451---2026-12-22) | 2026-12-22 | Temperature del PC corrette, grafo delle note come in Obsidian |
+| [4.5.1](#451---2026-12-22) | 2026-12-22 | Temperature del PC corrette, grafo delle note come in Obsidian, widget Posta e Calendario |
 | [4.5.0](#450---2026-12-22) | 2026-12-22 | Nuovo design: Home, briefing sullo schermo, grafo delle note, Sezioni |
 | [4.4.2](#442---2026-12-22) | 2026-12-22 | Il grafo di Obsidian con l'aspetto di Aurora |
 | [4.4.1](#441---2026-12-22) | 2026-12-22 | Le note di Aurora collegate tra loro |
@@ -83,9 +83,15 @@ Aggiornare sia l'agent sul PC sia l'app.
 - **Temperature PC**: le soglie di allarme dei dischi (Warning, Critical) non compaiono più come temperature, né
   contano come «disco più caldo». Ogni disco, processore e scheda video ha una riga sola; l'Hot Spot della scheda
   video è scritto accanto alla temperatura della GPU.
+- **Posta nella Home**: l'elenco mostra le ultime 25 email della posta in arrivo (anche già lette), scorre, e
+  toccando un'email la si apre. Prima c'erano solo le non lette degli ultimi 3 giorni e il tocco non faceva nulla.
+- **Calendario nella Home**: gli impegni dei prossimi 30 giorni divisi per giorno, «Oggi libero» se oggi non c'è
+  niente, e toccando un impegno si vedono orario, luogo e note.
 
 ### Cambiato
 
+- **«Riassumi» nella Posta**: riassume le email non lette (o le ultime) con il modello sul PC; il loro testo non va a
+  nessun servizio online.
 - **Grafo delle note nell'app** come in Obsidian con lo stile Aurora: cielo scuro con le velature, nodi e linee con
   alone, stessi colori per area (Personale rosa, note generali viola), nomi sotto i nodi senza sovrapposizioni.
   Il grafo si apre con un'animazione, un nodo si può trascinare e quelli collegati lo seguono, e toccando un nodo

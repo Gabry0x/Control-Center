@@ -1,6 +1,13 @@
 package com.pcc.core.home
 
+import com.pcc.core.model.ActionDefinition
+import com.pcc.core.model.ActionResult
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 /** The words over the Home, by the hour: no "Buongiorno" at eight in the evening. */
 object Greeting {
@@ -21,10 +28,64 @@ data class OverviewEvent(
     /** HH:mm, null for a whole day. */
     val time: String? = null,
     val place: String? = null,
+    /** HH:mm of the end, null for a whole day or with an older agent. */
+    val end: String? = null,
+    val details: String? = null,
 )
 
 @Serializable
-data class OverviewMail(val from: String = "", val subject: String = "", val needsReply: Boolean = false)
+data class OverviewMail(
+    val from: String = "",
+    val subject: String = "",
+    val needsReply: Boolean = false,
+    /** Empty with an agent older than the app: the email cannot be opened. */
+    val id: String = "",
+    /** HH:mm today, "14 dic" before. */
+    val date: String = "",
+    val unread: Boolean = true,
+)
+
+/** One email opened from the Posta widget (GET /google/mail/{id}). */
+@Serializable
+data class MailDetail(
+    val from: String = "",
+    val to: String = "",
+    val subject: String = "",
+    val date: String = "",
+    val body: String = "",
+    val attachments: List<String> = emptyList(),
+    val error: String? = null,
+)
+
+/**
+ * "Riassumi" of the Posta widget: always the action that reads the emails with the model on the PC
+ * (gmail.summarize_private), never Aurora's online model.
+ */
+object MailSummary {
+    const val ACTION = "gmail.summarize_private"
+    private const val MAX = 15
+    private const val FILTER = "in:inbox -category:promotions -category:social"
+
+    /** The unread emails, or the latest ones when everything has been read. */
+    fun action(mails: List<OverviewMail>): ActionDefinition {
+        val unread = mails.count { it.unread }
+        return ActionDefinition(type = ACTION, parameters = buildJsonObject {
+            put("query", if (unread > 0) "$FILTER is:unread" else FILTER)
+            put("max", if (unread > 0) minOf(unread, MAX) else 8)
+        })
+    }
+
+    /** (text to show, true) or (why there is none, false). */
+    fun read(result: ActionResult): Pair<String, Boolean> {
+        val data = result.data as? JsonObject
+        val text = (data?.get("userOnly") as? JsonPrimitive)?.contentOrNull
+        return when {
+            !result.isSuccess -> result.message to false
+            text.isNullOrBlank() -> result.message to false
+            else -> "$text\n\n${result.message}" to true
+        }
+    }
+}
 
 @Serializable
 data class GoogleOverview(

@@ -34,6 +34,37 @@ public sealed class HomeDataTests : IDisposable
     }
 
     [Fact]
+    public async Task The_widget_gets_read_emails_too_and_one_email_can_be_opened()
+    {
+        var api = new FakeGoogle();
+        var time = FakeGoogle.Clock();
+        var today = new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.FromHours(1));
+        api.AddMessage("m1", "t1", "Mario Rossi <mario@example.com>", "Preventivo", "Testo di prova. Puoi confermare?", today.AddHours(-1))
+           .AddMessage("m2", "t2", "Segreteria <segreteria@example.com>", "Iscrizione", "Confermi?", today.AddDays(-9), labels: new[] { "INBOX" });
+        var overview = new GoogleOverview(FakeGoogle.Account(api, new FakeShell()), new FakeShell(), time);
+
+        var mails = (JsonArray)(await overview.ReadAsync(default))["mails"]!;
+        var read = mails.Single(m => m!["id"]!.ToString() == "m2")!;
+        Assert.False(read["unread"]!.GetValue<bool>());
+        Assert.False(read["needsReply"]!.GetValue<bool>());
+        Assert.Equal("08:00", mails.Single(m => m!["id"]!.ToString() == "m1")!["date"]!.ToString());
+        var list = api.Calls.First(c => c.Url.Contains("/messages?")).Url;
+        Assert.Contains("maxResults=25", list);
+        Assert.DoesNotContain("unread", list);
+
+        var one = await overview.MailAsync("m1", default);
+        Assert.Equal("Preventivo", one["subject"]!.ToString());
+        Assert.Contains("Testo di prova.", one["body"]!.ToString());
+        Assert.DoesNotContain(api.Calls, c => c.Method != "GET" && c.Url.Contains("gmail.test"));   // not marked as read
+
+        var calls = api.Calls.Count;
+        Assert.NotNull((await overview.MailAsync("../drafts", default))["error"]);
+        Assert.Equal(calls, api.Calls.Count);
+        var off = new GoogleOverview(FakeGoogle.Account(api, new FakeShell(), connected: false), new FakeShell(), time);
+        Assert.NotNull((await off.MailAsync("m1", default))["error"]);
+    }
+
+    [Fact]
     public async Task The_overview_lists_events_and_unread_mail_without_touching_the_conversation()
     {
         var api = new FakeGoogle();
@@ -52,6 +83,9 @@ public sealed class HomeDataTests : IDisposable
         Assert.Null(data["events"]![1]!["time"]);
         Assert.Equal("Prof. Bianchi", data["mails"]![0]!["from"]!.ToString());
         Assert.True(data["mails"]![0]!["needsReply"]!.GetValue<bool>());
+
+        Assert.Equal("12:00", data["events"]![0]!["end"]!.ToString());
+        Assert.Contains(api.Calls, c => c.Url.Contains("maxResults=40") && c.Url.Contains("timeMax=2027-01-15"));   // 30 days ahead
 
         var calls = api.Calls.Count;
         await overview.ReadAsync(default);                       // kept for a few minutes
