@@ -1,6 +1,5 @@
 package com.pcc.app.features.home
 
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.PaddingValues
 import com.pcc.app.ui.components.LocalFillRowHeight
 import com.pcc.app.ui.components.auroraSky
@@ -340,7 +339,9 @@ fun AutomationsCard(items: List<Automation>, rows: Int, onOpen: () -> Unit) {
 fun NotesCard(graph: NoteGraph?, oldAgent: Boolean, height: Int, onNote: (String) -> Unit = {}, onOpen: () -> Unit) {
     val fill = LocalFillRowHeight.current
     GlassCard(onClick = onOpen, contentPadding = PaddingValues(0.dp)) {
-        Column(Modifier.fillMaxWidth().then(if (fill) Modifier.fillMaxHeight() else Modifier).auroraSky()) {
+        // In its cell the card only has a minimum height (FitToCell): a weight here gives this column a real height,
+        // so the graph below can take what is left (with fillMaxHeight the graph ended up with no height at all).
+        Column(Modifier.fillMaxWidth().then(if (fill) Modifier.weight(1f) else Modifier).auroraSky()) {
             Box(Modifier.padding(start = Tokens.pad, end = Tokens.pad, top = Tokens.pad)) {
                 CardHeader("Note", Icons.Rounded.Hub, Tokens.violetLight) { graph?.let { Tag("${it.nodes.size} note", Tokens.violetLight) } }
             }

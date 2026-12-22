@@ -40,7 +40,9 @@ import com.pcc.app.features.home.MailCard
 import com.pcc.app.features.home.MailDetailDialog
 import com.pcc.app.features.home.MailSummaryDialog
 import com.pcc.core.home.MailDetail
+import com.pcc.app.features.home.FitToCell
 import com.pcc.app.features.home.NotesCard
+import com.pcc.app.ui.components.LocalFillRowHeight
 import com.pcc.app.features.home.PcCard
 import com.pcc.app.features.home.PcPart
 import com.pcc.app.ui.components.AppBackdrop
@@ -202,6 +204,15 @@ class DayUiTest {
         // A single note sits in the middle of the room left for the graph.
         drawing.performTouchInput { click(androidx.compose.ui.geometry.Offset(center.x, center.y - 6.dp.toPx())) }
         assertEquals(1 to "sola", card to note)
+    }
+
+    @Test fun `in its dashboard cell the note graph takes the room under the title`() = runDesktopComposeUiTest(width = 360, height = 420) {
+        // As on the Home: the cell has a height, its content is measured with no maximum (FitToCell).
+        setContent { Dark { Box(Modifier.height(344.dp)) { FitToCell { CompositionLocalProvider(LocalFillRowHeight provides true) { NotesCard(graph, false, 220) {} } } } } }
+        // Unmerged: the merged node is the whole card, which is tall even with an empty graph.
+        val drawn = onNodeWithContentDescription("Grafo delle note: ${graph.nodes.size} note", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        shot("47-note-cella")
+        assertTrue(drawn.bottom - drawn.top > 200.dp, "graph ${drawn.bottom - drawn.top} tall")
     }
 
     @Test fun `on the Note tab a note is picked and can be dragged`() = runDesktopComposeUiTest(width = 360, height = 640) {
