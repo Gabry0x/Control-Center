@@ -30,7 +30,7 @@ import com.pcc.core.home.MailSummary
 import com.pcc.core.home.OverviewEvent
 import com.pcc.core.home.OverviewMail
 import com.pcc.core.model.ActionSource
-import com.pcc.core.agent.HttpException
+import com.pcc.core.net.HttpException
 import com.pcc.core.weather.Weather
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
