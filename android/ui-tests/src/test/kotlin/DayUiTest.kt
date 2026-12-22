@@ -144,7 +144,7 @@ class DayUiTest {
         setContent { Dark { Box(Modifier.padding(12.dp)) { MailCard(many, false, 260.dp, { opened = it.id }, { summaries++ }) } } }
         onNodeWithText("3 nuove").assertExists()
         onNodeWithText("Mittente 1").performClick()
-        onNodeWithText("Riassumi").performClick()
+        onNodeWithContentDescription("Riassumi le email").performClick()
         shot("46-posta")
         onNodeWithText("Mittente 12").performScrollTo().performClick()
         assertTrue(opened == "m12" && summaries == 1)

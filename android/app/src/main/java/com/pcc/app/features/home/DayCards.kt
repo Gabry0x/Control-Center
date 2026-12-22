@@ -206,23 +206,20 @@ private fun googleProblem(data: GoogleOverview?, oldAgent: Boolean, empty: Boole
 fun MailCard(data: GoogleOverview?, oldAgent: Boolean, listHeight: Dp, onOpen: (OverviewMail) -> Unit = {}, onSummarize: () -> Unit = {}) {
     GlassCard {
         val mails = data?.mails
-        CardHeader("Posta", Icons.Rounded.Mail, Tokens.violetLight) {
-            val unread = mails?.count { it.unread } ?: 0
-            // The count is only text; the button is solid, with an icon, so the two are not mistaken for each other.
-            if (unread > 0) Text(if (unread == 1) "1 nuova" else "$unread nuove", style = MaterialTheme.typography.labelSmall, color = Faint, maxLines = 1)
-            if (!mails.isNullOrEmpty()) {
-                Spacer(Modifier.width(12.dp))
-                Row(
-                    Modifier.clip(RoundedCornerShape(10.dp)).background(Tokens.cyan)
-                        .clickable(role = Role.Button, onClickLabel = "Riassumi le email sul PC", onClick = onSummarize)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.AutoAwesome, null, tint = OnCyan, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Riassumi", style = MaterialTheme.typography.labelLarge, color = OnCyan, maxLines = 1)
-                }
+        val unread = mails?.count { it.unread } ?: 0
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Mail, null, tint = Tokens.violetLight, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Posta", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                if (unread > 0) Text(if (unread == 1) "1 nuova" else "$unread nuove", style = MaterialTheme.typography.labelSmall, color = Faint, maxLines = 1)
             }
+            // Round, with the star: nothing like the count of the new ones under the title.
+            if (!mails.isNullOrEmpty()) Box(
+                Modifier.size(44.dp).clip(CircleShape).background(Brush.horizontalGradient(listOf(Tokens.violetLight, Tokens.cyan)))
+                    .clickable(role = Role.Button, onClickLabel = "Riassumi le email sul PC", onClick = onSummarize),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.AutoAwesome, "Riassumi le email", tint = OnCyan, modifier = Modifier.size(21.dp)) }
         }
         val problem = googleProblem(data, oldAgent, mails == null)
         if (problem != null) Note(problem)
