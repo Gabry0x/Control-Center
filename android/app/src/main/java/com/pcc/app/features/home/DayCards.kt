@@ -232,11 +232,12 @@ fun MailCard(data: GoogleOverview?, oldAgent: Boolean, listHeight: Dp, onOpen: (
                         Text(m.from, style = MaterialTheme.typography.labelLarge, color = if (m.unread) Color.Unspecified else Faint,
                             fontWeight = if (m.unread) FontWeight.Bold else FontWeight.Normal,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        if (m.needsReply) Tag("da rispondere", Tokens.cyan)
                         if (m.date.isNotEmpty()) Text(m.date, style = MaterialTheme.typography.labelSmall, color = Faint, maxLines = 1,
                             modifier = Modifier.padding(start = 6.dp))
                     }
                     Line(m.subject, if (m.unread) Secondary else Faint)
+                    // On its own line: beside the sender it left no room for the name in a narrow widget.
+                    if (m.needsReply) Text("da rispondere", style = MaterialTheme.typography.labelSmall, color = Tokens.cyan, maxLines = 1)
                 }
             }
         }

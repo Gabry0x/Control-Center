@@ -38,7 +38,7 @@ object WidgetCatalog {
     val all: List<WidgetInfo> = listOf(
         WidgetInfo("pc", "PC", "CPU, RAM e scheda video in una sola scheda, con le temperature di processore e GPU.",
             rules(Span(2, 3), Span(4, 3), Span(8, 4), Span(3, 3), Span(6, 3))),
-        WidgetInfo("mail", "Posta", "Le email non lette, con quelle che sembrano aspettare una risposta (account Google collegato ad Aurora).",
+        WidgetInfo("mail", "Posta", "Le ultime email, con apertura al tocco e riassunto sul PC (account Google collegato ad Aurora).",
             rules(Span(2, 3), Span(4, 3), Span(8, 6), Span(3, 4), Span(4, 4))),
         WidgetInfo("calendar", "Calendario", "I prossimi appuntamenti del calendario Google collegato ad Aurora.",
             rules(Span(2, 3), Span(4, 3), Span(8, 6), Span(3, 4), Span(4, 4))),
