@@ -31,7 +31,7 @@ class SettingsMigrationTest {
         assertEquals("#EC407A", m.accent)
         assertEquals("spotify", m.homeWidgets.first())
         assertTrue(m.homeWidgets.containsAll(AppSettings.DEFAULT_WIDGETS + "system"))
-        assertTrue("cpu" !in m.homeWidgets, "CPU is in the PC card now")
+        assertTrue("CPU is in the PC card now", "cpu" !in m.homeWidgets)
         assertEquals(m.homeWidgets.distinct(), m.homeWidgets)
     }
 
