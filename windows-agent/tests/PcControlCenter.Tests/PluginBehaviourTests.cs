@@ -85,60 +85,6 @@ public class BuiltinPluginTests
         Assert.NotNull(json["cpu"]!["temperature"]!["unavailable"]);
         Assert.Null(json["cpu"]!["temperature"]!["value"]);
     }
-
-    [Fact]
-    public async Task Git_push_is_blocked_until_explicitly_allowed_and_always_confirmed()
-    {
-        var h = new TestHost();
-        h.Plugins.Configure("com.pcc.git", O(("repositoryPath", Path.GetTempPath())));
-        var c = await h.Run("git.push");
-        Assert.Equal(ActionStatus.ConfirmationRequired, c.Status);
-        var denied = await h.Run("git.push", token: c.ConfirmationToken);
-        Assert.Equal(ActionStatus.Denied, denied.Status);
-        Assert.DoesNotContain(h.Git.Calls, x => x.StartsWith("push"));
-
-        h.Plugins.Configure("com.pcc.git", O(("repositoryPath", Path.GetTempPath()), ("allowPush", true)));
-        var c2 = await h.Run("git.push");
-        Assert.True((await h.Run("git.push", token: c2.ConfirmationToken)).IsSuccess);
-        Assert.Contains("push -u origin HEAD", h.Git.Calls);
-    }
-
-    [Theory]
-    [InlineData("feature/ai-dashboard", true)]
-    [InlineData("-rf", false)]
-    [InlineData("a..b", false)]
-    [InlineData("x.lock", false)]
-    [InlineData("with space", false)]
-    public void Branch_names_are_validated(string name, bool valid) =>
-        Assert.Equal(valid, PcControlCenter.Plugins.Integrations.Git.GitPlugin.IsValidRef(name));
-
-    [Fact]
-    public async Task Git_plugin_works_against_a_real_repository()
-    {
-        var repo = Directory.CreateTempSubdirectory("pcc-git-").FullName;
-        var runner = new GitRunner();
-        await runner.RunAsync(repo, new[] { "init", "-q", "-b", "main" }, default);
-        await runner.RunAsync(repo, new[] { "config", "user.email", "test@example.invalid" }, default);
-        await runner.RunAsync(repo, new[] { "config", "user.name", "Test" }, default);
-        File.WriteAllText(Path.Combine(repo, "a.txt"), "hello");
-
-        var engine = new ActionEngine(new DefaultSourcePolicy(new()), new ConfirmationService(), new InMemoryAuditLog());
-        var pm = new PluginManager(engine, new InMemoryPluginStateStore());
-        pm.AddBuiltIn(new PcControlCenter.Plugins.Integrations.Git.GitPlugin(runner));
-        pm.Initialize();
-        pm.Configure("com.pcc.git", O(("repositoryPath", repo)));
-
-        var commit = await engine.ExecuteAsync(new ActionRequest { Action = new() { Type = "git.commit", Parameters = O(("message", "feat: first")) } });
-        Assert.True(commit.IsSuccess, commit.Message);
-        var tag = await engine.ExecuteAsync(new ActionRequest { Action = new() { Type = "git.tag_release", Parameters = O(("version", "1.2.3")) } });
-        Assert.True(tag.IsSuccess, tag.Message);
-        var log = await engine.ExecuteAsync(new ActionRequest { Action = new() { Type = "git.log" } });
-        Assert.Contains("feat: first", log.Message);
-        var branch = await engine.ExecuteAsync(new ActionRequest { Action = new() { Type = "git.create_branch", Parameters = O(("name", "feature/x")) } });
-        Assert.True(branch.IsSuccess, branch.Message);
-        var branches = await engine.ExecuteAsync(new ActionRequest { Action = new() { Type = "git.branches" } });
-        Assert.Contains("feature/x", branches.Message);
-    }
 }
 
 public class VersioningTests

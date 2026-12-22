@@ -356,7 +356,6 @@ public class AiToolCallingTests
         Assert.True(chosen.Count < all.Count);
         Assert.Contains(chosen, t => t.Name == "launch_application");
         Assert.DoesNotContain(chosen, t => t.Name.StartsWith("git_"));
-        Assert.Contains(ToolSelector.Select(all, "fai un commit nel repository", Array.Empty<string>()), t => t.Category == "git");
     }
 
     private sealed class CountingHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

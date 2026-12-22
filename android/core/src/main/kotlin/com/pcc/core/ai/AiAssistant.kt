@@ -68,7 +68,7 @@ class AiAssistant(
         appendLine("You act only through the provided tools. They are the complete list of what you can do; if no tool fits, say so and suggest what the user could configure. Never claim an action happened unless a tool result says it succeeded.")
         appendLine("PC data: report only values returned by tools. Clearly separate (1) measured values, (2) sensors reported as unavailable, (3) your own assumptions or typical thresholds. Never invent temperatures, usage figures or app names.")
         appendLine("Before creating buttons for applications, call list_applications to check that they are installed and use their exact names. Prefer create_dashboard for a whole section; it shows the user a preview and asks for confirmation.")
-        appendLine("Critical operations (shutdown, restart, deletions, Git push) are confirmed by the user through the app: just call the tool, do not ask for confirmation in chat as well.")
+        appendLine("Critical operations (shutdown, restart, deletions) are confirmed by the user through the app: just call the tool, do not ask for confirmation in chat as well.")
         appendLine("If a tool is denied or cancelled, explain it and do not retry it in a different way.")
         if (engine.policy.mode == AiMode.ANALYZE_ONLY) appendLine("You are in ANALYZE-ONLY mode: you can read data and suggest actions, but not change anything.")
         appendLine("Reply in the user's language, concisely.")

@@ -73,9 +73,7 @@ conferma ogni modifica / esecuzione azioni sicure; categorie consentite; doppio 
 Dashboard Builder con anteprima e conferma; contesto PC (`get_pc_context`); cronologia; interruzione.
 Streaming delle risposte ⏳.
 
-## Fase 8 — GitHub ✅/🧪
-`scripts/setup-github.(sh|ps1)` (OAuth con GitHub CLI, crea repo, primo push previa conferma); modulo Git
-(status, history, branch, commit, tag semver, pull, push con `allowPush` + conferma, auto-commit opzionale);
+## Fase 8 — CI e release ✅
 CI (test, lint, dipendenze vulnerabili, APK, agent) e Release su tag (APK + installer + zip).
 
 ## Fase 9–10 — Test su dispositivi reali e release

@@ -130,16 +130,6 @@ public sealed class FakeHardware : IHardwareMonitor
         new(12, "GB"), new(32, "GB"), new(37, "%"), "Test CPU", "Test GPU"));
 }
 
-public sealed class FakeGit : IGitRunner
-{
-    public List<string> Calls { get; } = new();
-    public Task<CommandOutput> RunAsync(string repositoryPath, IReadOnlyList<string> arguments, CancellationToken ct)
-    {
-        Calls.Add(string.Join(' ', arguments));
-        return Task.FromResult(new CommandOutput(0, "ok", ""));
-    }
-}
-
 public sealed class FakeMixer : IAudioMixer
 {
     public List<AudioEndpoint> Endpoints { get; } = new()
@@ -173,7 +163,6 @@ public sealed class TestHost
     public FakeAudio Audio { get; } = new();
     public FakeKeys Keys { get; } = new();
     public FakePower Power { get; } = new();
-    public FakeGit Git { get; } = new();
     public FakeMixer Mixer { get; } = new();
     public string DataDir { get; } = Directory.CreateTempSubdirectory("pcc-host-").FullName;
     public string EqDir { get; }
@@ -197,7 +186,7 @@ public sealed class TestHost
         Engine = new ActionEngine(new DefaultSourcePolicy(Security), new ConfirmationService(), Audit);
         Plugins = new PluginManager(Engine, Store, platform: "windows");
         if (builtins)
-            foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), Git,
+            foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), 
                          new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays(), RecycleBin = Recycle, OllamaHandler = ollama ?? new NoOllama(), StrataTerminal = strata ?? new NoStrata(), StrataHandler = strataHttp ?? new NoOllama(), Screen = screen ?? new UnsupportedScreen(), ScreenCloud = () => screenCloud, CloudModel = cloud, Memory = memory is null ? null : () => memory, Projects = projects }, DataDir))
             {
                 if (p is PcControlCenter.Plugins.Workspaces.WorkspacesPlugin w) { Workspaces = w; w.PlaceTimeout = TimeSpan.FromMilliseconds(300); w.PollInterval = TimeSpan.FromMilliseconds(20); }

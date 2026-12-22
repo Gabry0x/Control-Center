@@ -20,7 +20,6 @@ L'elenco aggiornato è sempre disponibile a runtime da `GET /api/v1/actions/type
 | `com.pcc.spotify` | `spotify.play_pause`, `spotify.next`, `spotify.previous`, `spotify.stop`, `spotify.now_playing`, `spotify.set_shuffle`, `spotify.set_repeat`, `spotify.set_volume` |
 | `com.pcc.system` | `system.shutdown`, `system.restart`, `system.sleep`, `system.logoff` (critiche), `system.lock`, `system.cancel_shutdown` |
 | `com.pcc.hardware` | `hardware.status`, `system.info`, `pc.get_context` |
-| `com.pcc.git` | `git.status`, `git.log`, `git.branches`, `git.diff_stat`, `git.commit`, `git.create_branch`, `git.checkout`, `git.tag_release`, `git.pull`, `git.push` |
 | `com.pcc.smarthome` | `smarthome.devices`, `smarthome.status`, `smarthome.power`, `smarthome.brightness`, `smarthome.color`, `smarthome.color_temp`, `smarthome.remote_send`, `smarthome.remote_learn`, `smarthome.remote_add_code`, `smarthome.remote_delete`, `smarthome.smartlife_status`, `smarthome.smartlife_set`, `smarthome.smartlife_scenes`, `smarthome.smartlife_scene` |
 | core (agent) | `action.sequence`, `module.command`, `macro.run`, `macro.list` |
 | app (client) | `action.sequence`, `action.delay`, `macro.run`, `macro.create`, `dashboard.list`, `dashboard.create_section`, `dashboard.create_button`, `dashboard.create_dashboard`, `dashboard.update_section`, `dashboard.delete_section`, `dashboard.delete_button`, `plugins.list`, `plugins.set_enabled`, `ai.prompt` |
@@ -67,12 +66,6 @@ Se non risponde ripiega sul provider WMI di LibreHardwareMonitor, su `nvidia-smi
 cosa manca (non avviato, server web spento, password, non amministratore); riprova ogni 30 secondi.
 L'evento `hardware` contiene `sensors`: `temperatures`, `fans`, `fanControls`, `voltages`, `power` (senza le righe per
 singolo core) e `summary`. Widget: *Temperature PC* e *Ventole*.
-
-## Git
-Configurare `repositoryPath`. `git` viene eseguito con argomenti separati (nessuna shell), con
-`GIT_TERMINAL_PROMPT=0`. Credenziali: Git Credential Manager / GitHub CLI dell'utente. `git.push` richiede
-`allowPush=true` e conferma. Auto-commit (`autoCommit`, intervallo) solo se abilitato; auto-push solo con
-`allowPush` e `autoPush`.
 
 ## Casa smart (`com.pcc.smarthome`)
 L'agent comanda i dispositivi **in rete locale**, aprendo una connessione solo quando serve (nessun polling, nessun

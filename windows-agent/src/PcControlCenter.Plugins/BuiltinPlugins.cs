@@ -2,7 +2,6 @@ using PcControlCenter.Plugins.Applications;
 using PcControlCenter.Plugins.Audio;
 using PcControlCenter.Plugins.Files;
 using PcControlCenter.Plugins.Hardware;
-using PcControlCenter.Plugins.Integrations.Git;
 using PcControlCenter.Plugins.Media;
 using PcControlCenter.Plugins.Messaging;
 using PcControlCenter.Plugins.Power;
@@ -13,7 +12,7 @@ using PcControlCenter.Plugins.WindowManagement;
 namespace PcControlCenter.Plugins;
 
 public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell, IAudioService Audio, IMediaKeyService MediaKeys,
-    IPowerService Power, IHardwareMonitor Hardware, IGitRunner Git, ISystemInfoProvider SystemInfo, IAudioMixer Mixer, IEqualizerBackend Equalizer)
+    IPowerService Power, IHardwareMonitor Hardware, ISystemInfoProvider SystemInfo, IAudioMixer Mixer, IEqualizerBackend Equalizer)
 {
     public INowPlayingService NowPlaying { get; init; } = new UnsupportedNowPlaying();
     /// <summary>SteelSeries Sonar local API; null = only the Windows-device fallback.</summary>
@@ -113,7 +112,6 @@ public static class BuiltinPlugins
         new SpotifyPlugin(p.MediaKeys, p.Mixer, p.NowPlaying, p.Spotify, p.Shell, p.Apps),
         new SystemPlugin(p.Power),
         new HardwarePlugin(p.Hardware, p.Apps, p.Audio, p.SystemInfo),
-        new GitPlugin(p.Git),
         new SmartHomePlugin(p.SmartHome ?? SmartHomeService.CreateDefault(dataDirectory, new InMemorySecretVault())),
         new Google.GooglePlugin(p.Google ?? new Google.GoogleAccount(new InMemorySecretVault(), p.Shell), googleContext, p.Shell, p.Time, p.Downloads, p.Pending)
         {

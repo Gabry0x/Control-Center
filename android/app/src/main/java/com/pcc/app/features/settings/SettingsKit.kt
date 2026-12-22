@@ -90,7 +90,6 @@ enum class SettingsTool(val title: String, val subtitle: String) {
     SMART_HOME("Casa smart", "Luci, prese, telecomandi"),
     PLUGINS("Moduli e plugin", "Moduli del PC, permessi, importa"),
     DIAGNOSTICS("Diagnostica e log", "Se qualcosa non va"),
-    GIT("Git e GitHub", "Repository del progetto"),
 }
 
 /** One searchable setting: where it lives and the words that find it. */
@@ -165,7 +164,6 @@ object SettingsCatalog {
         SettingsEntry("Casa smart", tool = SettingsTool.SMART_HOME, keywords = "dispositivi luci prese telecomandi stanze aggiungi"),
         SettingsEntry("Moduli e plugin", tool = SettingsTool.PLUGINS, keywords = "plugin moduli permessi importa abilita disattiva"),
         SettingsEntry("Diagnostica e log", tool = SettingsTool.DIAGNOSTICS, keywords = "log errori problemi"),
-        SettingsEntry("Git e GitHub", tool = SettingsTool.GIT, keywords = "repository commit"),
     )
 
     /** Lower case, no accents: "Perché" and "perche" match. */

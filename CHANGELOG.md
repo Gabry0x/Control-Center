@@ -85,6 +85,10 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 - **Aggiornamenti senza token.** Il repository diventa pubblico: l'agent legge le release senza accesso a GitHub. Via la
   voce *GitHub token for updates…* dalla tray; un token salvato in passato viene cancellato.
 
+### Rimosso
+- **Sezione Git e GitHub.** Via la schermata nelle Impostazioni, il modulo Git dell'agent (stato, commit, branch, tag,
+  pull, push, auto-commit) e gli script di prima pubblicazione. Gli aggiornamenti automatici restano come prima.
+
 ## [4.3.2] - 2026-12-22
 
 ### Cambiato

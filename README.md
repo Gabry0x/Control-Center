@@ -116,8 +116,7 @@ Natural Earth inclusi nell'app, funziona offline) e uno spillo sulla tua posizio
 - **Hardware**: utilizzo e temperature di CPU/GPU, RAM, dischi, rete. Per le temperature serve
   [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) avviato; se un dato non c'è,
   l'app dice perché invece di inventare valori.
-- **Web, file e Git**: apri siti e cartelle, stato/commit/branch/push di un repository (push solo se abilitato e con
-  conferma).
+- **Web e file**: apri siti e cartelle.
 - **WhatsApp**: invio di messaggi ai contatti della tua rubrica in *Moduli → WhatsApp* (chiede sempre conferma).
 
 ### Casa smart e sincronizzazione account
@@ -289,7 +288,7 @@ dispositivi Tuya).
 | Impostazioni → App → **Notifiche** | promemoria, briefing, ricerche, email e appuntamenti sul telefono anche ad app chiusa, con Firebase gratis del tuo progetto ([guida](documentation/NOTIFICHE.md)) |
 | Impostazioni → App → **Aggiornamenti** | controllo e installazione della nuova versione |
 | Moduli → **WhatsApp** → contacts | rubrica, es. `{"Marco": "+39 333 1234567"}` |
-| Tray dell'agent | QR di pairing, accesso da fuori casa, token GitHub per gli aggiornamenti, uscita |
+| Tray dell'agent | QR di pairing, accesso da fuori casa, uscita |
 
 ## Sicurezza e privacy
 
@@ -299,7 +298,7 @@ dispositivi Tuya).
 - **TLS** con certificato self-signed generato sul PC e **pinnato** dall'app al pairing.
 - **Pairing** con codice monouso di 6 cifre (10 minuti, blocco dopo 5 errori); token per dispositivo, revocabile.
 - **Nessuna shell**: solo azioni tipizzate e validate; i file eseguibili non si possono aprire.
-- **Conferme**: spegnimento, riavvio, sleep, logoff e push sempre; le azioni sensibili richieste da AI o automazioni
+- **Conferme**: spegnimento, riavvio, sleep e logoff sempre; le azioni sensibili richieste da AI o automazioni
   chiedono conferma.
 - **Notifiche cifrate**: passano da Firebase ma sono cifrate (AES-256-GCM) con una chiave di ogni telefono che
   conosce solo il PC; Google vede solo testo illeggibile.
@@ -317,7 +316,7 @@ flowchart LR
     end
     subgraph PC["Agent Windows"]
         API["API REST + WebSocket"] --> Engine["Action Engine<br/>permessi, conferme, audit"]
-        Engine --> Mods["Moduli<br/>app, audio, Sonar, Spotify,<br/>hardware, Git, casa smart"]
+        Engine --> Mods["Moduli<br/>app, audio, Sonar, Spotify,<br/>hardware, casa smart"]
     end
     Core -- "HTTPS + certificato pinnato<br/>(solo LAN)" --> API
     Mods -- "LAN" --> Devices["Luci, prese,<br/>telecomandi"]
@@ -379,11 +378,6 @@ Claude Design, con dati di esempio. Le schermate dei test UI restano utili per c
 **Actions → README screenshots → Run workflow** le rigenera e le salva in `docs/screenshots/` senza usare lo spazio
 degli artifact.
 
-### Prima pubblicazione su GitHub
-
-`scripts/setup-github.sh` (o `.ps1`): login OAuth con GitHub CLI, creazione del repository e primo push solo dopo
-conferma.
-
 ## Rilasci e firma dell'APK
 
 - Ogni push su `main` fa girare test e build; non pubblica nessuna release.
@@ -415,7 +409,7 @@ android/          App Android: :core (logica JVM, testata) + :app (UI Compose) +
 windows-agent/    Agent .NET 8: Core (Action Engine), Plugins (moduli), Platform.Windows, Agent (API, tray)
 shared/           Contratti JSON Schema, protocollo REST/WebSocket, esempi di workspace e plugin
 documentation/    Architettura, roadmap e stato, moduli, plugin, sicurezza, test
-scripts/          Installazione agent, setup GitHub, test, installer Inno Setup
+scripts/          Installazione agent, test, installer Inno Setup
 docs/             Immagini e screenshot del README
 .github/workflows CI (test + build), Release (APK + installer), README screenshots
 ```

@@ -42,7 +42,6 @@ public static class ToolSelector
         (Rx(@"spegn|riavvi|ibern|sospend|blocca|bloccare|disconnett|shutdown|restart"), new[] { "system" }, Array.Empty<string>()),
         (Rx(@"cartell|file|document|apri .*\\|desktop|download"), new[] { "files" }, Array.Empty<string>()),
         (Rx(@"process|memoria|ram|cpu|gpu|temperatur|ventol|prestazion|lento|carico"), new[] { "hardware" }, new[] { "get_running_processes", "get_pc_context", "get_system_info" }),
-        (Rx(@"git|commit|branch|repository|repo|push|pull"), new[] { "git" }, Array.Empty<string>()),
         (Rx(@"equalizz|bassi|alti|eq\b|preset"), new[] { "equalizer" }, Array.Empty<string>()),
         (Rx(@"sonar|chat ?mix|gaming|microfono|cuffie|casse|altoparlant|dispositiv|uscita audio"), new[] { "audio", "sonar" }, Array.Empty<string>()),
         (Rx(@"spotify|canzon|brano|musica|playlist|shuffle|casuale|ripeti|traccia"), new[] { "media" }, Array.Empty<string>()),

@@ -71,14 +71,6 @@ public interface IHardwareMonitor
     Task<HardwareSnapshot> GetSnapshotAsync(CancellationToken ct);
 }
 
-public sealed record CommandOutput(int ExitCode, string StdOut, string StdErr);
-
-/// <summary>Runs git with an argument vector (never through a shell).</summary>
-public interface IGitRunner
-{
-    Task<CommandOutput> RunAsync(string repositoryPath, IReadOnlyList<string> arguments, CancellationToken ct);
-}
-
 public sealed record DiskInfo(string Name, string Label, string Format, double TotalGb, double FreeGb, bool IsReady);
 public sealed record NetworkInfo(string Name, string Description, string Type, IReadOnlyList<string> Addresses, double DownloadKBps, double UploadKBps, long BytesReceived, long BytesSent);
 

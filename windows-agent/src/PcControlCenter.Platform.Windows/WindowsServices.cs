@@ -196,27 +196,3 @@ public sealed class WindowsPowerService : IPowerService
         p.WaitForExit(5000);
     }
 }
-
-public sealed class GitRunner : IGitRunner
-{
-    public async Task<CommandOutput> RunAsync(string repositoryPath, IReadOnlyList<string> arguments, CancellationToken ct)
-    {
-        var psi = new ProcessStartInfo
-        {
-            FileName = "git", UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-        };
-        psi.ArgumentList.Add("-C");
-        psi.ArgumentList.Add(repositoryPath);
-        foreach (var a in arguments) psi.ArgumentList.Add(a);
-        psi.Environment["GIT_TERMINAL_PROMPT"] = "0"; // never block waiting for credentials
-        using var p = Process.Start(psi) ?? throw new InvalidOperationException("git is not installed");
-        var stdout = p.StandardOutput.ReadToEndAsync(ct);
-        var stderr = p.StandardError.ReadToEndAsync(ct);
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromMinutes(2));
-        try { await p.WaitForExitAsync(timeout.Token); }
-        catch (OperationCanceledException) { try { p.Kill(true); } catch (InvalidOperationException) { } throw; }
-        return new CommandOutput(p.ExitCode, await stdout, await stderr);
-    }
-}

@@ -168,11 +168,11 @@ public class PluginManagerTests
     public void Configuration_is_validated_and_defaults_applied()
     {
         var h = new TestHost();
-        Assert.Throws<ArgumentException>(() => h.Plugins.Configure("com.pcc.git", O(("allowPush", "yes"))));
-        h.Plugins.Configure("com.pcc.git", O(("repositoryPath", "/tmp")));
-        var cfg = h.Plugins.GetConfiguration("com.pcc.git");
-        Assert.Equal("/tmp", cfg["repositoryPath"]!.ToString());
-        Assert.False(cfg["allowPush"]!.GetValue<bool>());
+        Assert.Throws<ArgumentException>(() => h.Plugins.Configure("com.pcc.whatsapp", O(("chatLoadDelayMs", "yes"))));
+        h.Plugins.Configure("com.pcc.whatsapp", O(("defaultCountryCode", "44")));
+        var cfg = h.Plugins.GetConfiguration("com.pcc.whatsapp");
+        Assert.Equal("44", cfg["defaultCountryCode"]!.ToString());
+        Assert.Equal(2500, cfg["chatLoadDelayMs"]!.GetValue<int>());
     }
 
     [Fact]

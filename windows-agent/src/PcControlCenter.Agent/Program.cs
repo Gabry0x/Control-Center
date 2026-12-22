@@ -8,7 +8,6 @@ using PcControlCenter.Core.Plugins;
 using PcControlCenter.Core.Security;
 using PcControlCenter.Platform.Windows;
 using PcControlCenter.Plugins;
-using PcControlCenter.Plugins.Integrations.Git;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -110,7 +109,6 @@ builder.Services.AddSingleton(sp =>
     workspaces.AppsConfig = () => pm.GetConfiguration(PcControlCenter.Plugins.Applications.ApplicationsPlugin.PluginId);
     return pm;
 });
-builder.Services.AddSingleton(new AutoCommitter(builtins.OfType<GitPlugin>().Single()));
 builder.Services.AddSingleton(new DeviceRegistry(options.DataDirectory));
 builder.Services.AddSingleton(new DeviceProfileStore(options.DataDirectory));
 var remoteAccess = new RemoteAccess(options.DataDirectory);
@@ -218,7 +216,6 @@ builder.Services.AddHostedService(sp => new NotificationLoop(push, reminders, fr
     jarvisConfirmations, options.DataDirectory, sp.GetRequiredService<ILogger<NotificationLoop>>()));
 builder.Services.AddSingleton<HardwareHub>();
 builder.Services.AddSingleton<ProcessMetrics>();
-builder.Services.AddHostedService<AutoCommitService>();
 builder.Services.AddSingleton<UpdateService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 builder.Services.AddHostedService<DiscoveryResponder>();

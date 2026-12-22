@@ -14,7 +14,7 @@
 - **Comandi**: solo azioni tipizzate e validate (tipi, range, URL http/https, parametri sconosciuti rifiutati).
   Nessuna shell: i processi sono avviati con vettori di argomenti; gli argomenti di avvio arrivano solo dalla
   configurazione dell'utente. File eseguibili rifiutati da `files.open_file`.
-- **Conferme**: critiche (spegnimento, riavvio, sleep, logoff, push) sempre; sensibili (chiusura app, modifiche
+- **Conferme**: critiche (spegnimento, riavvio, sleep, logoff) sempre; sensibili (chiusura app, modifiche
   repository/dashboard, eliminazioni) quando richieste dall'AI o da automazioni; eliminazioni dall'interfaccia
   sempre con dialogo.
 - **Plugin**: permessi espliciti, nessuna escalation, nessun codice di terzi nel processo agent.
@@ -22,5 +22,4 @@
   (telefono + PC), log di ogni azione con sorgente `ai`, revoca immediata da Impostazioni.
 - **Segreti**: API key e token nell'Android Keystore (AES-256-GCM); mai nell'APK, nel repository, nei log o
   negli export (l'export si blocca se rileva stringhe simili a chiavi). Certificato agent protetto con DPAPI.
-  GitHub: token gestito da GitHub CLI / Git Credential Manager.
 - **Backup Android disabilitato** per i dati dell'app (i segreti sono legati al dispositivo); usare l'export.
