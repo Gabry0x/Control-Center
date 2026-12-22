@@ -11,4 +11,7 @@
     <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Circuits\catalog.json" LogicalName="circuits.json" />
+  </ItemGroup>
 </Project>

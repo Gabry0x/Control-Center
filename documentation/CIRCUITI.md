@@ -7,8 +7,12 @@ Chiedi ad Aurora, per esempio: «progettami un circuito con Arduino Uno: un LED 
 2. Aurora controlla i collegamenti (pin inesistenti, componenti scollegati, cortocircuiti, LED senza resistenza).
 3. Scarica il modello dalla memoria, avvia il simulatore [Velxio](https://github.com/davidmonterocrespo24/velxio)
    (AGPL) in Docker e compila il programma. Se non compila, fa una correzione.
-4. Salva il progetto in `Documenti\Aurora\Circuiti` (`.vlx` e un elenco `.md`) e apre Velxio nel browser:
-   **Importa → scegli il file `.vlx` → Avvia**.
+4. **Avvia la simulazione** in un Edge (o Chrome) nascosto e confronta i risultati con quelli attesi: LED che
+   lampeggiano, testo sul monitor seriale o sul display LCD, angolo dei servo, movimento dei motori passo-passo,
+   tensioni e correnti sui voltmetri e amperometri, anche tenendo premuto un pulsante. Se qualcosa non torna, o il
+   simulatore segnala troppa corrente, il modello corregge (fino a tre tentativi).
+5. Salva il progetto in `Documenti\Aurora\Circuiti` (`.vlx` e un `.md` con componenti, collegamenti ed esito dei
+   controlli) e apre Velxio nel browser: **Importa → scegli il file `.vlx` → Avvia**.
 
 Il simulatore e il modello grande non girano mai insieme: Aurora ferma Velxio prima di ricaricare il modello,
 oppure quando dici «chiudi il simulatore».
@@ -25,9 +29,12 @@ docker stop velxio
 
 ## Limiti
 
-- **Non ancora provato con un Velxio vero**: finora solo con un simulatore finto nei test.
-- Aurora **non verifica da sola che il circuito faccia quello che hai chiesto**: lo guardi tu nel simulatore.
-- Schede: Arduino Uno, Nano, Mega ed ESP32 DevKit (anche nessuna scheda, con alimentatore o generatore).
-- Componenti: resistenze, condensatori, induttanze, diodi, LED, pulsanti, potenziometri, buzzer, servo, sensori
-  (DHT22, HC-SR04, PIR, NTC, fotoresistenza), display OLED e LCD I2C.
+- Provato con l'interfaccia di Velxio avviata dai sorgenti e Arduino Uno; **non ancora con l'immagine Docker**, né con
+  ESP32 e Pico, né con il modello vero sul PC.
+- I risultati attesi li scrive il modello a partire dalla tua richiesta: leggi nel `.md` che cosa ha controllato.
+- Schede: Arduino Uno, Nano, Mega, ESP32, ESP32-S3, ESP32-C3, Raspberry Pi Pico e Pico W, oppure nessuna.
+- Componenti: tutti quelli di Velxio (transistor, mosfet, diodi, regolatori, op-amp, porte logiche, 74HC595, L293D,
+  A4988, relè, motori passo-passo, servo, display LCD/OLED/TFT/e-paper, sensori, tastiere…). Velxio non ha il
+  motore DC semplice. Il contenuto di OLED, TFT ed e-paper non viene controllato in automatico.
+- STM32 e Raspberry Pi Linux in Velxio sono a pagamento e non sono usati.
 - Solo bassa tensione. Una simulazione riuscita non garantisce il circuito reale.

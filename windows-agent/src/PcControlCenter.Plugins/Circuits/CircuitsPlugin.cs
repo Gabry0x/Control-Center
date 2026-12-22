@@ -27,10 +27,13 @@ public sealed class CircuitsPlugin(CircuitService service, VelxioSimulator velxi
             {
                 var r = await service.DesignAsync(ctx.RequireString("request"), ct);
                 shell.Open(VelxioSimulator.Url + "/editor");
-                var state = r.Design.Board is null ? "Collegamenti controllati" : r.Compiled ? "Collegamenti controllati e programma compilato" : "Attenzione: il programma non compila ancora";
-                return ActionResult.Ok($"{state}. In Velxio scegli Importa e apri «{Path.GetFileName(r.File)}» dalla cartella Circuiti, poi premi Avvia: " +
-                    "non ho ancora verificato da sola che faccia quello che chiedi.",
-                    new JsonObject { ["parts"] = r.Design.Parts.Count, ["compiled"] = r.Compiled });
+                var failed = r.Outcomes.Where(o => !o.Passed).ToList();
+                var state = r.NotChecked is { } why ? $"Ho fatto il circuito, ma non ho controllato i risultati: {why}"
+                    : failed.Count > 0 ? $"Attenzione: {failed.Count} risultati su {r.Outcomes.Count} non sono quelli attesi: " +
+                        string.Join("; ", failed.Select(o => $"{o.Description} → {o.Observed}"))
+                    : "La simulazione dà i risultati attesi: " + string.Join("; ", r.Outcomes.Select(o => o.Description));
+                return ActionResult.Ok($"{state}. In Velxio scegli Importa e apri «{Path.GetFileName(r.File)}» dalla cartella Circuiti.",
+                    new JsonObject { ["parts"] = r.Design.Parts.Count, ["compiled"] = r.Compiled, ["checksPassed"] = r.Outcomes.Count - failed.Count, ["checks"] = r.Outcomes.Count });
             }
             catch (InvalidOperationException e) { return ActionResult.Fail(e.Message); }
         });

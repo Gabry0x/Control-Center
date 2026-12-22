@@ -10,7 +10,7 @@ public sealed class CircuitTests : IDisposable
 {
     private const string Blink = """
         {"name":"Lampeggio","board":"uno","parts":[{"id":"R1","type":"resistor","value":"220"},{"id":"D1","type":"led","value":"red"}],
-         "wires":[["uno.13","R1.1"],["R1.2","D1.A"],["D1.C","uno.GND"]],"sketch":"void setup(){pinMode(13,OUTPUT);} void loop(){}"}
+         "wires":[["uno.13","R1.1"],["R1.2","D1.A"],["D1.C","uno.GND"]],"sketch":"void setup(){pinMode(13,OUTPUT);} void loop(){}","checks":[{"type":"blink","part":"D1"}]}
         """;
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "pcc-circ-" + Guid.NewGuid().ToString("n"));
@@ -60,10 +60,26 @@ public sealed class CircuitTests : IDisposable
         }
     }
 
-    private CircuitService Service(Model model, Docker docker, List<string> log, params string[] compile)
+    private sealed class Probe(params double[][] led) : ICircuitProbe
+    {
+        private int _next;
+
+        public Task<IReadOnlyList<Observation>> ObserveAsync(string vlxFile, CircuitDesign design, CancellationToken ct)
+        {
+            var samples = led.Length == 0 ? new double[] { 0, 1, 0, 1 } : led[Math.Min(_next++, led.Length - 1)];
+            return Task.FromResult<IReadOnlyList<Observation>>(new[]
+            {
+                new Observation(null, "", new Dictionary<string, IReadOnlyList<double>> { ["D1"] = samples }, new Dictionary<string, string>()),
+            });
+        }
+    }
+
+    private CircuitService Service(Model model, Docker docker, List<string> log, params string[] compile) => Service(model, docker, log, new Probe(), compile);
+
+    private CircuitService Service(Model model, Docker docker, List<string> log, ICircuitProbe probe, params string[] compile)
     {
         var velxio = new VelxioSimulator(docker, new Server(compile.Length > 0 ? compile : new[] { "{\"success\":true}" }));
-        return new CircuitService(model, _ => { log.Add("free"); return Task.CompletedTask; }, velxio, () => _dir, TimeProvider.System);
+        return new CircuitService(model, _ => { log.Add("free"); return Task.CompletedTask; }, velxio, probe, () => _dir, TimeProvider.System);
     }
 
     [Fact]
@@ -117,6 +133,62 @@ public sealed class CircuitTests : IDisposable
             "model", "free", "info", "desktop start", "start velxio",
         }, log);
     }
+
+    [Fact]
+    public async Task Unexpected_results_go_back_to_the_model()
+    {
+        var log = new List<string>();
+        var model = new Model(log, Blink, Blink);
+        var probe = new Probe(new double[] { 1, 1, 1 }, new double[] { 0, 1, 0 });
+        var r = await Service(model, new Docker(log), log, probe).DesignAsync("led che lampeggia", default);
+        Assert.Contains("D1 lampeggia → invece 0 cambi", model.Asked[1]);
+        Assert.True(Assert.Single(r.Outcomes).Passed);
+    }
+
+    [Fact]
+    public void Transistors_motors_and_displays_are_known_under_the_usual_names()
+    {
+        var d = Circuit.Parse("""
+            {"board":"pico","sketch":"x","parts":[{"id":"Q1","type":"transistor"},{"id":"R1","type":"resistor","value":"1k"},
+             {"id":"D","type":"l293d"},{"id":"M","type":"stepper"},{"id":"G","type":"signal-generator","value":"50","props":{"waveform":"square","nope":"1"}}],
+             "wires":[["pico.15","R1.1"],["R1.2","Q1.B"],["Q1.E","pico.GND"],["Q1.C","D.IN1"],["D.OUT1","M.A+"],["G.SIG","D.IN2"],["G.GND","pico.GND"]]}
+            """);
+        Assert.Empty(Circuit.Check(d));
+        var parts = Circuit.ToVlx(d, DateTimeOffset.UnixEpoch)["components"]!.AsArray();
+        Assert.Equal("bjt-2n2222", parts[0]!["metadataId"]!.ToString());
+        Assert.Equal("square", parts[4]!["properties"]!["waveform"]!.ToString());
+        Assert.Null(parts[4]!["properties"]!["nope"]);
+        Assert.Contains("GP15", Circuit.ToVlx(d, DateTimeOffset.UnixEpoch)["wires"]!.ToJsonString());
+    }
+
+    private sealed class Refusing : ICircuitProbe
+    {
+        private int _next;
+
+        public Task<IReadOnlyList<Observation>> ObserveAsync(string vlxFile, CircuitDesign design, CancellationToken ct) =>
+            _next++ == 0 ? throw new CircuitRejectedException("D1: troppa corrente")
+                : Task.FromResult<IReadOnlyList<Observation>>(new[]
+                {
+                    new Observation(null, "", new Dictionary<string, IReadOnlyList<double>> { ["D1"] = new double[] { 0, 1, 0 } }, new Dictionary<string, string>()),
+                });
+    }
+
+    [Fact]
+    public async Task What_the_simulator_refuses_goes_back_to_the_model()
+    {
+        var log = new List<string>();
+        var model = new Model(log, Blink, Blink);
+        var r = await Service(model, new Docker(log), log, new Refusing()).DesignAsync("led", default);
+        Assert.Contains("troppa corrente", model.Asked[1]);
+        Assert.True(Assert.Single(r.Outcomes).Passed);
+    }
+
+    [Theory]
+    [InlineData("AC+DC VRMS 496.55 mVpp 1.404 VDC -70.31 µV", "rms", 0.49655)]
+    [InlineData("AC+DC VRMS 496.55 mVpp 1.404 VDC -70.31 µV", "pp", 1.404)]
+    [InlineData("AC+DC VRMS 496.55 mVpp 1.404 VDC -70.31 µV", "dc", -0.00007031)]
+    [InlineData("+-DC3.300 V", "dc", 3.3)]
+    public void The_voltmeter_is_read(string face, string quantity, double volts) => Assert.Equal(volts, Checks.Volts(face, quantity)!.Value, 8);
 
     [Fact]
     public async Task A_design_that_stays_wrong_is_refused_and_docker_is_not_touched()

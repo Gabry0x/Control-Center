@@ -3,13 +3,21 @@ using System.Text.Json.Nodes;
 
 namespace PcControlCenter.Core.Circuits;
 
-public sealed record CircuitPart(string Id, string Type, string? Value);
+public sealed record CircuitPart(string Id, string Type, string? Value)
+{
+    /// <summary>Other settings of the part ("waveform", "amplitude"…), only the ones the simulator knows.</summary>
+    public IReadOnlyDictionary<string, string> Props { get; init; } = new Dictionary<string, string>();
+}
 
 /// <summary>A wire between two pins, each written "part.pin" ("R1.1", "uno.13").</summary>
 public sealed record CircuitWire(string From, string To);
 
 /// <summary>What the model writes: parts, wires and (with a board) the program. Never code that runs on the PC.</summary>
-public sealed record CircuitDesign(string Name, string? Board, IReadOnlyList<CircuitPart> Parts, IReadOnlyList<CircuitWire> Wires, string? Sketch);
+public sealed record CircuitDesign(string Name, string? Board, IReadOnlyList<CircuitPart> Parts, IReadOnlyList<CircuitWire> Wires, string? Sketch)
+{
+    /// <summary>What the simulation must show for the circuit to do what was asked.</summary>
+    public IReadOnlyList<CircuitCheck> Checks { get; init; } = Array.Empty<CircuitCheck>();
+}
 
 /// <summary>
 /// The parts Aurora can use, the checks on a design and the Velxio project (.vlx) made from it. Type and pin names are
@@ -17,53 +25,46 @@ public sealed record CircuitDesign(string Name, string? Board, IReadOnlyList<Cir
 /// </summary>
 public static class Circuit
 {
-    private sealed record Kind(string MetadataId, string[] Pins, string? Property = null);
+    private sealed record Kind(string[] Pins, string[]? Props = null, string? Value = null);
 
-    private sealed record Board(string Id, string VelxioKind, string Fqbn, string[] Pins);
-
-    private static readonly Dictionary<string, Kind> Kinds = new(StringComparer.OrdinalIgnoreCase)
+    private sealed record Board(string Kind, string Fqbn, string[] Pins)
     {
-        ["led"] = new("led", new[] { "A", "C" }, "color"),
-        ["rgb-led"] = new("rgb-led", new[] { "R", "COM", "G", "B" }),
-        ["resistor"] = new("resistor", new[] { "1", "2" }, "value"),
-        ["capacitor"] = new("capacitor", new[] { "1", "2" }, "value"),
-        ["capacitor-electrolytic"] = new("capacitor-electrolytic", new[] { "+", "−" }, "value"),
-        ["inductor"] = new("inductor", new[] { "1", "2" }, "value"),
-        ["diode"] = new("diode", new[] { "A", "C" }),
-        ["pushbutton"] = new("pushbutton", new[] { "1.l", "2.l", "1.r", "2.r" }),
-        ["potentiometer"] = new("potentiometer", new[] { "GND", "SIG", "VCC" }),
-        ["buzzer"] = new("buzzer", new[] { "1", "2" }),
-        ["servo"] = new("servo", new[] { "GND", "V+", "PWM" }),
-        ["dht22"] = new("dht22", new[] { "VCC", "SDA", "NC", "GND" }),
-        ["hc-sr04"] = new("hc-sr04", new[] { "VCC", "TRIG", "ECHO", "GND" }),
-        ["pir"] = new("pir-motion-sensor", new[] { "VCC", "OUT", "GND" }),
-        ["ntc"] = new("ntc-temperature-sensor", new[] { "GND", "VCC", "OUT" }),
-        ["photoresistor"] = new("photoresistor-sensor", new[] { "VCC", "GND", "DO", "AO" }),
-        ["oled-i2c"] = new("ssd1306-i2c-4pin", new[] { "GND", "VCC", "SCL", "SDA" }),
-        ["lcd-i2c"] = new("lcd1602-i2c", new[] { "GND", "VCC", "SDA", "SCL" }),
-        ["power-supply"] = new("power-supply", new[] { "SIG", "GND" }, "voltage"),
-        ["signal-generator"] = new("signal-generator", new[] { "SIG", "GND" }, "frequency"),
+        public string Id { get; init; } = "";
+    }
+
+    private sealed record Catalog(Dictionary<string, Board> Boards, Dictionary<string, Kind> Parts);
+
+    private static readonly Catalog All = Load();
+    private static readonly Dictionary<string, Kind> Kinds = new(All.Parts, StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, Board> Boards =
+        All.Boards.ToDictionary(b => b.Key, b => b.Value with { Id = b.Key }, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Names the model is likely to use for a part.</summary>
+    private static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["voltmeter"] = "instr-voltmeter", ["ammeter"] = "instr-ammeter", ["pir"] = "pir-motion-sensor", ["ntc"] = "ntc-temperature-sensor",
+        ["photoresistor"] = "photoresistor-sensor", ["oled-i2c"] = "ssd1306-i2c-4pin", ["lcd-i2c"] = "lcd1602-i2c", ["transistor"] = "bjt-2n2222",
+        ["mosfet"] = "mosfet-irf540", ["l293d"] = "motor-driver-l293d", ["stepper"] = "stepper-motor",
     };
 
-    private static readonly string[] Digital = Enumerable.Range(0, 14).Select(i => i.ToString()).ToArray();
-    private static readonly string[] Analog = Enumerable.Range(0, 6).Select(i => "A" + i).ToArray();
-
-    private static readonly Dictionary<string, Board> Boards = new(StringComparer.OrdinalIgnoreCase)
+    private static Catalog Load()
     {
-        ["uno"] = new("uno", "arduino-uno", "arduino:avr:uno",
-            Digital.Concat(Analog).Concat(new[] { "5V", "3.3V", "VIN", "GND.1", "GND.2", "GND.3", "AREF", "RESET" }).ToArray()),
-        ["nano"] = new("nano", "arduino-nano", "arduino:avr:nano",
-            Digital.Concat(Analog).Concat(new[] { "A6", "A7", "5V", "3.3V", "VIN", "GND.1", "GND.2", "AREF", "RESET" }).ToArray()),
-        ["mega"] = new("mega", "arduino-mega", "arduino:avr:mega",
-            Enumerable.Range(0, 54).Select(i => i.ToString()).Concat(Enumerable.Range(0, 16).Select(i => "A" + i))
-                .Concat(new[] { "SDA", "SCL", "5V", "3.3V", "VIN", "GND.1", "GND.2", "GND.3", "AREF", "RESET" }).ToArray()),
-        ["esp32"] = new("esp32", "esp32", "esp32:esp32:esp32",
-            new[] { "EN", "VP", "VN", "34", "35", "32", "33", "25", "26", "27", "14", "12", "13", "GND", "VIN",
-                "3V3", "GND2", "15", "2", "4", "16", "17", "5", "18", "19", "21", "RX0", "TX0", "22", "23" }),
-    };
+        using var stream = typeof(Circuit).Assembly.GetManifestResourceStream("circuits.json")!;
+        return JsonSerializer.Deserialize<Catalog>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+    }
 
-    public static string PartList => string.Join("; ", Kinds.Select(k => $"{k.Key} [{string.Join(' ', k.Value.Pins)}]{(k.Value.Property is { } p ? " value=" + p : "")}"));
-    public static string BoardList => string.Join("; ", Boards.Select(b => $"{b.Key} [{string.Join(' ', b.Value.Pins)}]"));
+    /// <summary>The list for the model: "name[pins]{settings}".</summary>
+    public static string PartList => string.Join("; ", Kinds.Select(k => $"{k.Key}[{string.Join(' ', k.Value.Pins)}]" +
+        (k.Value.Value is { } v ? $" value={v}" : "") + (k.Value.Props is { } p && k.Value.Value is null ? $" props={string.Join(',', p)}" : "")));
+    /// <summary>Board pins, ground and supply written once.</summary>
+    public static string BoardList => string.Join("; ", Boards.Values.Select(b => $"{b.Id}[{string.Join(' ', b.Pins)}]"));
+
+    /// <summary>The catalog's name for a part type; null when the simulator has no such part.</summary>
+    public static string? TypeOf(string type)
+    {
+        if (Aliases.TryGetValue(type, out var real)) type = real;
+        return Kinds.Keys.FirstOrDefault(k => k.Equals(type, StringComparison.OrdinalIgnoreCase));
+    }
 
     public static string? Fqbn(CircuitDesign d) => d.Board is { } b && Boards.TryGetValue(b, out var board) ? board.Fqbn : null;
 
@@ -81,10 +82,23 @@ public static class Circuit
         return new CircuitDesign(
             Text(o["name"]) is { Length: > 0 } n ? n : "Circuito",
             board is null or "" or "none" ? null : board,
-            parts.OfType<JsonObject>().Select(p => new CircuitPart(Text(p["id"]) ?? "", Text(p["type"]) ?? "", Text(p["value"]))).ToList(),
+            parts.OfType<JsonObject>().Select(ReadPart).ToList(),
             wires.Select(w => w is JsonArray { Count: 2 } a ? new CircuitWire(Text(a[0]) ?? "", Text(a[1]) ?? "")
                 : throw new FormatException("Ogni filo è una coppia [\"parte.pin\",\"parte.pin\"]")).ToList(),
-            Text(o["sketch"]) is { Length: > 0 } s && !string.IsNullOrWhiteSpace(s) ? s : null);
+            Text(o["sketch"]) is { Length: > 0 } s && !string.IsNullOrWhiteSpace(s) ? s : null)
+        {
+            Checks = Circuits.Checks.Parse(o["checks"]),
+        };
+    }
+
+    private static CircuitPart ReadPart(JsonObject p)
+    {
+        var type = Text(p["type"]) ?? "";
+        return new CircuitPart(Text(p["id"]) ?? "", TypeOf(type) ?? type, Text(p["value"]))
+        {
+            Props = (p["props"] as JsonObject ?? new JsonObject()).Where(x => x.Value is JsonValue)
+                .ToDictionary(x => x.Key, x => x.Value!.ToString()),
+        };
     }
 
     private static string? Text(JsonNode? n) => n is JsonValue v ? v.ToString() : null;
@@ -98,25 +112,29 @@ public static class Circuit
         var pin = end[(dot + 1)..];
         if (d.Board is { } b && Boards.TryGetValue(b, out var board) && (part.Equals(b, StringComparison.OrdinalIgnoreCase) || part.Equals("board", StringComparison.OrdinalIgnoreCase)))
         {
-            if (board.Id == "esp32")
-            {
-                if (pin.Length > 1 && pin[0] is 'D' or 'd' && char.IsDigit(pin[1])) pin = pin[1..];
-                if (pin.Equals("GND.1", StringComparison.OrdinalIgnoreCase)) pin = "GND";
-                if (pin.Equals("GND.2", StringComparison.OrdinalIgnoreCase)) pin = "GND2";
-            }
-            else
-            {
-                if (pin.Equals("GND", StringComparison.OrdinalIgnoreCase)) pin = "GND.1";
-                if (pin.Equals("3V3", StringComparison.OrdinalIgnoreCase)) pin = "3.3V";
-            }
-            var found = board.Pins.FirstOrDefault(p => p.Equals(pin, StringComparison.OrdinalIgnoreCase));
+            var found = BoardPin(board, pin);
             return found is null ? null : (board.Id, found);
         }
         var target = d.Parts.FirstOrDefault(p => p.Id.Equals(part, StringComparison.OrdinalIgnoreCase));
         if (target is null || !Kinds.TryGetValue(target.Type, out var kind)) return null;
-        if (pin == "-") pin = "−";
+        if (pin == "-" && kind.Pins.Contains("−")) pin = "−";
         var known = kind.Pins.FirstOrDefault(p => p.Equals(pin, StringComparison.OrdinalIgnoreCase));
         return known is null ? null : (target.Id, known);
+    }
+
+    /// <summary>A board pin under the names people use: "GND", "3V3", "D13" on ESP32, "15" on a Pico.</summary>
+    private static string? BoardPin(Board board, string pin)
+    {
+        string? Find(string name) => board.Pins.FirstOrDefault(p => p.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (Find(pin) is { } exact) return exact;
+        if (pin.Equals("GND", StringComparison.OrdinalIgnoreCase) || pin.Equals("GND.1", StringComparison.OrdinalIgnoreCase))
+            return Find("GND") ?? Find("GND.1");
+        if (pin.Equals("GND.2", StringComparison.OrdinalIgnoreCase)) return Find("GND2");
+        if (pin.Equals("3V3", StringComparison.OrdinalIgnoreCase)) return Find("3.3V") ?? Find("3V3.1");
+        if (pin.Equals("3.3V", StringComparison.OrdinalIgnoreCase)) return Find("3V3") ?? Find("3V3.1");
+        if (pin.Equals("5V", StringComparison.OrdinalIgnoreCase)) return Find("5V.1") ?? Find("VBUS");
+        if (pin.Length > 1 && pin[0] is 'D' or 'd' or 'G' or 'g' && int.TryParse(pin[1..], out var n)) return Find(n.ToString()) ?? Find("GP" + n);
+        return int.TryParse(pin, out var gp) ? Find("GP" + gp) : null;
     }
 
     /// <summary>Mistakes found without simulating: unknown names, loose parts, a short of the supply, LEDs without resistor.</summary>
@@ -131,6 +149,25 @@ public static class Circuit
         foreach (var g in d.Parts.GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase))
             if (g.Count() > 1 || g.Key.Length == 0 || g.Key.Contains('.') || g.Key.Equals("board", StringComparison.OrdinalIgnoreCase) || Boards.ContainsKey(g.Key))
                 errors.Add($"Nome di componente non valido o ripetuto: «{g.Key}»");
+        if (d.Checks.Count > 10) errors.Add("Troppi controlli (massimo 10)");
+        foreach (var c in d.Checks)
+        {
+            var type = d.Parts.FirstOrDefault(p => p.Id == c.Part)?.Type.ToLowerInvariant();
+            var fits = c.Type switch
+            {
+                "serial" => d.Board is not null && !string.IsNullOrEmpty(c.Text),
+                "blink" or "on" or "off" => type is "led" or "buzzer",
+                "angle" => type is "servo" or "stepper-motor",
+                "moves" => type is "servo" or "stepper-motor",
+                "display" => type is not null && type.StartsWith("lcd", StringComparison.Ordinal) && !string.IsNullOrEmpty(c.Text),
+                "current" => type is "instr-ammeter" && (c.Min is not null || c.Max is not null),
+                "voltage" => type is "instr-voltmeter" && (c.Min is not null || c.Max is not null),
+                _ => false,
+            };
+            if (!fits) errors.Add($"Controllo non valido: {c.Type} su {c.Part ?? "seriale"}");
+            if (c.Press is not null && !d.Parts.Any(p => p.Id == c.Press && p.Type.StartsWith("pushbutton", StringComparison.OrdinalIgnoreCase)))
+                errors.Add($"Controllo non valido: {c.Press} non è un pulsante");
+        }
         if (errors.Count > 0) return errors;
 
         var parent = new Dictionary<string, string>();
@@ -161,7 +198,7 @@ public static class Circuit
         foreach (var p in d.Parts.Where(p => !used.Contains(p.Id))) errors.Add($"{p.Id} non è collegato");
 
         // Pins that are one contact inside the part or the board.
-        foreach (var p in d.Parts.Where(p => p.Type.Equals("pushbutton", StringComparison.OrdinalIgnoreCase)))
+        foreach (var p in d.Parts.Where(p => p.Type.StartsWith("pushbutton", StringComparison.OrdinalIgnoreCase)))
         {
             Join($"{p.Id}.1.l", $"{p.Id}.1.r");
             Join($"{p.Id}.2.l", $"{p.Id}.2.r");
@@ -171,9 +208,11 @@ public static class Circuit
             foreach (var net in nets)
             {
                 var pins = net.Where(x => x.StartsWith(board.Id + ".", StringComparison.Ordinal)).Select(x => x[(board.Id.Length + 1)..]).ToList();
-                var supply = pins.Any(x => x is "5V" or "3.3V" or "3V3");
+                var five = pins.Any(x => x is "5V" or "5V.1" or "5V.2" or "VBUS");
+                var three = pins.Any(x => x is "3.3V" or "3V3" or "3V3.1" or "3V3.2");
+                var supply = five || three;
                 if (supply && pins.Any(x => x.StartsWith("GND", StringComparison.Ordinal))) errors.Add("Cortocircuito tra alimentazione e GND");
-                if (pins.Contains("5V") && pins.Any(x => x is "3.3V" or "3V3")) errors.Add("5 V collegati ai 3,3 V");
+                if (five && three) errors.Add("5 V collegati ai 3,3 V");
             }
         List<string> NetOf(string pin) => nets.FirstOrDefault(n => n.Contains(pin)) ?? new List<string>();
         var resistors = d.Parts.Where(p => p.Type.Equals("resistor", StringComparison.OrdinalIgnoreCase)).Select(p => p.Id + ".").ToList();
@@ -193,10 +232,12 @@ public static class Circuit
         {
             var kind = Kinds[p.Type];
             var props = new JsonObject();
-            if (kind.Property is { } key && !string.IsNullOrWhiteSpace(p.Value)) props[key] = p.Value;
+            foreach (var (name, value) in p.Props)
+                if (kind.Props?.Contains(name) == true) props[name] = value;
+            if (kind.Value is { } key && !string.IsNullOrWhiteSpace(p.Value)) props[key] = p.Value;
             return (JsonNode)new JsonObject
             {
-                ["id"] = p.Id, ["metadataId"] = kind.MetadataId,
+                ["id"] = p.Id, ["metadataId"] = p.Type,
                 ["x"] = left + i / 4 * 200, ["y"] = 60 + i % 4 * 150, ["properties"] = props,
             };
         }).ToArray());
@@ -219,7 +260,7 @@ public static class Circuit
         if (board is not null)
         {
             var group = "group-" + board.Id;
-            boards.Add((JsonNode)new JsonObject { ["id"] = board.Id, ["boardKind"] = board.VelxioKind, ["x"] = 50, ["y"] = 50, ["activeFileGroupId"] = group });
+            boards.Add((JsonNode)new JsonObject { ["id"] = board.Id, ["boardKind"] = board.Kind, ["x"] = 50, ["y"] = 50, ["activeFileGroupId"] = group });
             files[group] = new JsonArray(new JsonObject { ["name"] = "sketch.ino", ["content"] = d.Sketch });
         }
         return new JsonObject

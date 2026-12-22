@@ -3,14 +3,15 @@ using PcControlCenter.Core.Documents;
 
 namespace PcControlCenter.Core.Circuits;
 
-/// <summary>A finished design: the project to import in Velxio and whether its program was built.</summary>
-public sealed record CircuitResult(CircuitDesign Design, string File, bool Compiled);
+/// <summary>A finished design: the project for Velxio, whether its program was built and what the simulation showed.</summary>
+public sealed record CircuitResult(CircuitDesign Design, string File, bool Compiled, IReadOnlyList<CheckOutcome> Outcomes, string? NotChecked = null);
 
 /// <summary>
 /// "Progettami un circuito": the model on the PC writes parts, wires and program (no online tokens), the checks in
-/// <see cref="Circuit"/> send mistakes back to it, then the model leaves memory and Velxio builds the program.
+/// <see cref="Circuit"/> send mistakes back to it, then the model leaves memory, Velxio builds and runs the program and
+/// the results are compared with the ones expected.
 /// </summary>
-public sealed class CircuitService(ITextModel model, Func<CancellationToken, Task> freeModel, VelxioSimulator velxio, Func<string> folder, TimeProvider time)
+public sealed class CircuitService(ITextModel model, Func<CancellationToken, Task> freeModel, VelxioSimulator velxio, ICircuitProbe probe, Func<string> folder, TimeProvider time)
 {
     public const int Attempts = 3;
     private readonly SemaphoreSlim _one = new(1, 1);
@@ -18,11 +19,15 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
     private static string Instructions =>
         "Sei un progettista di circuiti elettronici a bassa tensione (mai tensione di rete). Rispondi solo con un oggetto JSON:\n" +
         "{\"name\":\"...\",\"board\":\"uno|nano|mega|esp32|none\",\"parts\":[{\"id\":\"R1\",\"type\":\"resistor\",\"value\":\"220\"}]," +
-        "\"wires\":[[\"uno.13\",\"R1.1\"],[\"R1.2\",\"D1.A\"],[\"D1.C\",\"uno.GND.1\"]],\"sketch\":\"void setup(){}\\nvoid loop(){}\"}\n" +
+        "\"wires\":[[\"uno.13\",\"R1.1\"],[\"R1.2\",\"D1.A\"],[\"D1.C\",\"uno.GND.1\"]],\"sketch\":\"void setup(){}\\nvoid loop(){}\",\"checks\":[{\"type\":\"blink\",\"part\":\"D1\"}]}\n" +
+        "checks: i risultati che la simulazione deve dare perché il circuito faccia quello che è stato chiesto (almeno uno, massimo 10), " +
+        "ricavati dalla richiesta e non dal tuo progetto. Tipi: {\"type\":\"serial\",\"text\":\"...\"}; blink, on, off con \"part\" (led o buzzer); " +
+        "angle con part (servo o stepper-motor), min, max; moves con part (servo o stepper-motor); display con part (lcd) e text; current con part (ammeter in serie), min, max in ampere; voltage con part (un voltmeter collegato dove serve misurare), quantity dc|rms|pp, min, max in volt. " +
+        "Con \"press\":\"B1\" il controllo vale tenendo premuto il pulsante B1.\n" +
         "Usa solo questi componenti, con i pin tra parentesi quadre: " + Circuit.PartList + ".\n" +
-        "Schede e pin: " + Circuit.BoardList + ".\n" +
-        "Ogni LED ha una resistenza in serie. Valori come \"220\", \"4.7k\", \"100n\", \"10u\". Senza scheda usa power-supply o " +
-        "signal-generator e non scrivere lo sketch. Lo sketch è Arduino C++ senza librerie esterne.";
+        "Schede (board) e pin: " + Circuit.BoardList + ".\n" +
+        "Ogni LED ha una resistenza in serie. I transistor e i mosfet hanno i pin nell'ordine scritto; ogni bobina o relè pilotato da un transistor ha un diodo in antiparallelo; i motori passo-passo si pilotano con a4988 o motor-driver-l293d. Altre impostazioni vanno in \"props\":{\"waveform\":\"square\"}. Valori come \"220\", \"4.7k\", \"100n\", \"10u\". Senza scheda usa power-supply o " +
+        "signal-generator e non scrivere lo sketch. Lo sketch è Arduino C++: usa librerie (Servo, Wire, LiquidCrystal…) solo se servono.";
 
     public async Task<CircuitResult> DesignAsync(string request, CancellationToken ct)
     {
@@ -30,7 +35,7 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
         try
         {
             var ask = request;
-            var builds = 0;
+            CircuitResult? best = null;
             for (var attempt = 1; ; attempt++)
             {
                 CircuitDesign? design = null;
@@ -39,52 +44,83 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
                 try
                 {
                     design = Circuit.Parse(answer);
-                    problem = string.Join("; ", Circuit.Check(design));
+                    var errors = Circuit.Check(design).ToList();
+                    if (errors.Count == 0 && design.Checks.Count == 0) errors.Add("Mancano i controlli (checks) dei risultati attesi");
+                    problem = string.Join("; ", errors);
                 }
                 catch (FormatException e) { problem = e.Message; }
 
                 if (problem.Length == 0)
                 {
-                    var compiled = false;
-                    if (Circuit.Fqbn(design!) is { } fqbn)
-                    {
-                        await freeModel(ct);
-                        await velxio.StartAsync(ct);
-                        builds++;
-                        problem = await velxio.CompileAsync(design!.Sketch!, fqbn, ct) ?? "";
-                        compiled = problem.Length == 0;
-                        if (!compiled) problem = "Il programma non compila: " + problem;
-                    }
-                    else
-                    {
-                        await freeModel(ct);
-                        await velxio.StartAsync(ct);
-                    }
-                    if (problem.Length == 0) return new CircuitResult(design!, Save(design!), compiled);
-                    // One correction of the program: each one means stopping Velxio and loading the model again.
-                    if (builds > 1 || attempt >= Attempts) return new CircuitResult(design!, Save(design!), false);
-                    await velxio.StopAsync(ct);
+                    var (result, wrong) = await TryAsync(design!, ct);
+                    if (wrong is null) return result;
+                    // Of the tries that fell short, keep the one that got furthest.
+                    if (best is null || Score(result) >= Score(best)) best = result;
+                    problem = wrong;
+                    // The simulator leaves memory before the model is loaded again.
+                    if (attempt < Attempts) await velxio.StopAsync(ct);
                 }
-                else if (attempt >= Attempts)
-                    throw new InvalidOperationException("Non sono riuscita a fare un circuito corretto: " + Short(problem));
-                ask = $"{request}\n\nIl tuo tentativo precedente:\n{answer}\n\nErrori da correggere: {problem}\nRispondi con il JSON completo corretto.";
+                if (attempt >= Attempts)
+                    return best ?? throw new InvalidOperationException("Non sono riuscita a fare un circuito corretto: " + Short(problem));
+                ask = $"{request}\n\nIl tuo tentativo precedente:\n{answer}\n\nErrori da correggere: {problem}\nRispondi con il JSON completo corretto. " +
+                    "Cambia i checks solo se non corrispondono alla richiesta.";
             }
         }
         finally { _one.Release(); }
     }
 
+    private static int Score(CircuitResult r) => (r.Compiled ? 1000 : 0) + r.Outcomes.Count(o => o.Passed);
+
+    /// <summary>Builds and runs one design. Wrong = what the model has to correct; null when nothing.</summary>
+    private async Task<(CircuitResult Result, string? Wrong)> TryAsync(CircuitDesign design, CancellationToken ct)
+    {
+        await freeModel(ct);
+        await velxio.StartAsync(ct);
+        var compiled = false;
+        if (Circuit.Fqbn(design) is { } fqbn)
+        {
+            if (await velxio.CompileAsync(design.Sketch!, fqbn, ct) is { } errors)
+                return (Save(design, false, Array.Empty<CheckOutcome>(), "il programma non compila"), "Il programma non compila: " + errors);
+            compiled = true;
+        }
+        var file = Write(design);
+        try
+        {
+            var outcomes = Checks.Evaluate(design.Checks, await probe.ObserveAsync(file, design, ct));
+            var failed = outcomes.Where(o => !o.Passed).ToList();
+            return (Report(design, file, compiled, outcomes, null), failed.Count == 0 ? null
+                : "La simulazione non dà i risultati attesi: " + string.Join("; ", failed.Select(o => $"{o.Description} → invece {o.Observed}")));
+        }
+        catch (CircuitRejectedException e)
+        {
+            return (Report(design, file, compiled, Array.Empty<CheckOutcome>(), "il simulatore segnala errori nel circuito: " + e.Message),
+                "Il controllo elettrico del simulatore rifiuta il circuito: " + e.Message);
+        }
+        // The browser cannot be driven: the model cannot fix that.
+        catch (InvalidOperationException e) { return (Report(design, file, compiled, Array.Empty<CheckOutcome>(), e.Message), null); }
+    }
+
     private static string Short(string s) => s.Length > 300 ? s[..300] + "…" : s;
 
-    private string Save(CircuitDesign d)
+    private CircuitResult Save(CircuitDesign d, bool compiled, IReadOnlyList<CheckOutcome> outcomes, string? notChecked) =>
+        Report(d, Write(d), compiled, outcomes, notChecked);
+
+    private string Write(CircuitDesign d)
     {
         var dir = folder();
         Directory.CreateDirectory(dir);
         var safe = new StringBuilder();
         foreach (var c in d.Name.Take(50)) safe.Append(char.IsLetterOrDigit(c) || c is ' ' or '-' ? c : '-');
         var name = safe.ToString().Trim(' ', '-') is { Length: > 0 } n ? n : "circuito";
-        var file = Path.Combine(dir, $"{name} {time.GetLocalNow():yyyy-MM-dd HHmmss}.vlx");
+        var file = Path.Combine(dir, $"{name} {time.GetLocalNow():yyyy-MM-dd HHmmss-fff}.vlx");
         System.IO.File.WriteAllText(file, Circuit.ToVlx(d, time.GetUtcNow()).ToJsonString());
-        System.IO.File.WriteAllText(Path.ChangeExtension(file, ".md"), Circuit.Summary(d));
         return file;
+    }
+
+    private static CircuitResult Report(CircuitDesign d, string file, bool compiled, IReadOnlyList<CheckOutcome> outcomes, string? notChecked)
+    {
+        System.IO.File.WriteAllText(Path.ChangeExtension(file, ".md"), Circuit.Summary(d) + "\n## Controlli\n" +
+            (notChecked is null ? string.Concat(outcomes.Select(o => $"- {(o.Passed ? "OK" : "NO")}: {o.Description} ({o.Observed})\n")) : $"Non fatti: {notChecked}\n"));
+        return new CircuitResult(d, file, compiled, outcomes, notChecked);
     }
 }
