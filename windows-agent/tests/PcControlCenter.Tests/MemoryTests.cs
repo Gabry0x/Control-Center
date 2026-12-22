@@ -17,10 +17,10 @@ public class MemoryTests
     {
         var notes = new AuroraNotes(() => _dir);
         var n = notes.Save("Palestra", "Lunedì e venerdì alle 18", "routine");
-        Assert.Equal("routine/palestra.md", notes.IdOf(n));
-        Assert.Equal("Palestra", notes.ById("routine/palestra.md")!.Title);
+        Assert.Equal("routine/Palestra.md", notes.IdOf(n));
+        Assert.Equal("Palestra", notes.ById("routine/Palestra.md")!.Title);
         Assert.Null(notes.ById("../segreti.md"));
-        Assert.Null(notes.ById(Path.Combine(_dir, "routine", "palestra.md")));
+        Assert.Null(notes.ById(Path.Combine(_dir, "routine", "Palestra.md")));
     }
 
     [Fact]

@@ -17,7 +17,7 @@ public class AuroraNotesTests : IDisposable
         notes.Save("Progetto stazione meteo", "ESP32 con sensore BME280, dati su Home Assistant ogni 5 minuti.");
         notes.Save("Auto", "Tagliando della Panda a maggio.");
 
-        var file = Directory.GetFiles(_dir, "*.md").Single(f => f.Contains("compleanno"));
+        var file = Directory.GetFiles(_dir, "*.md").Single(f => f.Contains("Compleanno"));
         Assert.StartsWith("# Compleanno di Marco", File.ReadAllText(file));
 
         var hits = notes.Search("quando è il compleanno di marco?");
@@ -40,6 +40,53 @@ public class AuroraNotesTests : IDisposable
         Assert.Equal("palestra", fresh.Search("quando vado in palestra")[0].Note.Title);
         Assert.True(fresh.Delete("palestra"));
         Assert.Equal(1, fresh.Count);
+    }
+
+    [Fact]
+    public void Files_are_named_after_the_title_so_obsidian_links_open_them()
+    {
+        var notes = new AuroraNotes(() => _dir);
+        notes.Save("Server ItaliaRevenge", "Paper 1.21.4. Vedi [[Crate|le crate]] e [[progetti/Voti#premi]].");
+        notes.Save("Esame: Analisi 2/B?", "Il 12 gennaio.");
+
+        Assert.True(File.Exists(Path.Combine(_dir, "Server ItaliaRevenge.md")));
+        Assert.True(File.Exists(Path.Combine(_dir, "Esame - Analisi 2-B.md")));
+        Assert.Equal(new[] { "Crate", "Voti" }, AuroraNotes.LinkTitles(notes.Find("Server ItaliaRevenge")!.Text));
+        Assert.Equal("nota CON.md", AuroraNotes.FileName("CON"));
+    }
+
+    [Fact]
+    public void Old_file_names_are_updated_and_the_others_are_left_alone()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "esame-di-analisi.md"), "# Esame di Analisi\nstato: definitiva\n\nIl 12 gennaio.\n");
+        File.WriteAllText(Path.Combine(_dir, "profilo.md"), "# Profilo\n\nNome: Ada\n");
+        File.WriteAllText(Path.Combine(_dir, "appunti-miei.md"), "Scritto a mano, senza titolo.");
+        File.WriteAllText(Path.Combine(_dir, "file-scelto-da-me.md"), "# Un altro titolo\n\nTesto.");
+
+        var notes = new AuroraNotes(() => _dir);
+        Assert.Equal(4, notes.Count);
+
+        var names = Directory.GetFiles(_dir, "*.md").Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(new[] { "Esame di Analisi.md", "appunti-miei.md", "file-scelto-da-me.md", "profilo.md" }, names);
+        Assert.Equal("Esame di Analisi.md", notes.IdOf(notes.Find("esame di analisi")!));
+        Assert.Equal(4, new AuroraNotes(() => _dir).Count);
+    }
+
+    [Fact]
+    public void Obsidian_properties_are_not_text_and_survive_a_change_by_aurora()
+    {
+        Directory.CreateDirectory(_dir);
+        var file = Path.Combine(_dir, "Palestra.md");
+        File.WriteAllText(file, "---\ntags:\n  - sport\n---\n# Palestra\n\nIl martedì.\n");
+
+        var notes = new AuroraNotes(() => _dir);
+        Assert.Equal("Il martedì.", notes.Find("Palestra")!.Text);
+        notes.Save("Palestra", "Il giovedì.");
+
+        var raw = File.ReadAllText(file);
+        Assert.StartsWith("---\ntags:\n  - sport\n---\n# Palestra\n", raw);
+        Assert.Contains("Il giovedì.", raw);
     }
 
     [Fact]

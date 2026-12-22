@@ -31,7 +31,7 @@ public class AuroraMemoryManagerTests : IDisposable
         backup.Say("È su Paper 1.21.4.");
         await Assistant(Open(), backup).AskAsync("che versione ha il server di ItaliaRevenge?");
         Assert.Contains("Paper 1.21.4", SystemOf(backup));
-        Assert.True(File.Exists(Path.Combine(Drive, "progetti", "server-italiarevenge.md")));
+        Assert.True(File.Exists(Path.Combine(Drive, "progetti", "Server ItaliaRevenge.md")));
     }
 
     [Fact]
@@ -71,8 +71,8 @@ public class AuroraMemoryManagerTests : IDisposable
         Assert.Equal(2, restarted.Count);
         Assert.Equal(0, restarted.Store.FilesRead);               // nothing downloaded again
 
-        File.WriteAllText(Path.Combine(Drive, "routine", "due.md"), "# Due\n\nmodificato dal telefono");
-        File.SetLastWriteTimeUtc(Path.Combine(Drive, "routine", "due.md"), DateTime.UtcNow.AddMinutes(1));
+        File.WriteAllText(Path.Combine(Drive, "routine", "Due.md"), "# Due\n\nmodificato dal telefono");
+        File.SetLastWriteTimeUtc(Path.Combine(Drive, "routine", "Due.md"), DateTime.UtcNow.AddMinutes(1));
         restarted.Sync();
         Assert.Equal("modificato dal telefono", restarted.Find("Due")!.Text);
         Assert.Equal(1, restarted.Store.FilesRead);               // only the changed file
@@ -83,7 +83,7 @@ public class AuroraMemoryManagerTests : IDisposable
     {
         var notes = Open();
         notes.Save("Crate", "Chiave comune: 3 premi.", area: "progetti");
-        var file = Path.Combine(Drive, "progetti", "crate.md");
+        var file = Path.Combine(Drive, "progetti", "Crate.md");
         File.WriteAllText(file, "# Crate\n\nModifica fatta dall'altro PC.");   // before Aurora reads it again
 
         var written = notes.Save("Crate", "Chiave comune: 5 premi.");
@@ -109,15 +109,15 @@ public class AuroraMemoryManagerTests : IDisposable
         var status = offline.SyncStatus();
         Assert.False(status.Online);
         Assert.Equal(2, status.Pending);
-        Assert.False(File.Exists(Path.Combine(Drive, "universita", "esame.md")));
+        Assert.False(File.Exists(Path.Combine(Drive, "universita", "Esame.md")));
         Assert.Contains("giovedì", offline.Find("Palestra")!.Text);
 
         _online = true;
         status = offline.Sync();
         Assert.True(status.Online);
         Assert.Equal(0, status.Pending);
-        Assert.Contains("Martedì e giovedì", File.ReadAllText(Path.Combine(Drive, "routine", "palestra.md")));
-        Assert.True(File.Exists(Path.Combine(Drive, "universita", "esame.md")));
+        Assert.Contains("Martedì e giovedì", File.ReadAllText(Path.Combine(Drive, "routine", "Palestra.md")));
+        Assert.True(File.Exists(Path.Combine(Drive, "universita", "Esame.md")));
         Assert.Empty(status.Conflicts);
     }
 

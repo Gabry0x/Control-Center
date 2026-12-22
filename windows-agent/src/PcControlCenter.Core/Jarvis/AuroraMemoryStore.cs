@@ -63,6 +63,33 @@ public sealed class AuroraMemoryStore
     /// <summary>Hash of the content as Aurora last saw it (null = unknown file).</summary>
     public string? KnownHash(string rel) => _index.TryGetValue(rel, out var e) ? e.Hash : null;
 
+    /// <summary>Content of the file as Aurora last saw it (null = unknown file).</summary>
+    public string? KnownRaw(string rel) => _index.TryGetValue(rel, out var e) ? e.Raw : null;
+
+    /// <summary>
+    /// Renames a note, only when the folder can be reached and nothing is waiting to be written. Returns the path the
+    /// note has now: <paramref name="rel"/> when it could not be renamed (e.g. the name is taken).
+    /// </summary>
+    public string Rename(string rel, string newRel)
+    {
+        var dir = Folder;
+        if (!Online || _pending.Count > 0 || !_index.TryGetValue(rel, out var entry)) return rel;
+        var from = Path.Combine(dir, rel);
+        var to = Path.Combine(dir, newRel);
+        try
+        {
+            if (!string.Equals(rel, newRel, StringComparison.OrdinalIgnoreCase) && File.Exists(to)) return rel;
+            BackupOncePerDay(dir);
+            File.Move(from, to);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return rel; } // in use: next time
+        _index.Remove(rel);
+        _index[newRel] = entry;
+        SaveIndex();
+        Log(dir, $"rinominato {rel} in {newRel}");
+        return newRel;
+    }
+
     // ------------------------------------------------------------------ reading
 
     /// <summary>

@@ -19,8 +19,8 @@ public class AuroraLearningTests : IDisposable
         notes.Save("Linguaggio preferito", "Kotlin per le app, C# per il PC.", area: "preferenze");
         File.WriteAllText(Path.Combine(_dir, "vecchia.md"), "# Vecchia nota\n\nScritta con la 2.8.8, senza intestazioni.");
 
-        Assert.True(File.Exists(Path.Combine(_dir, "universita", "esame-di-analisi-2.md")));
-        var raw = File.ReadAllText(Path.Combine(_dir, "universita", "esame-di-analisi-2.md"));
+        Assert.True(File.Exists(Path.Combine(_dir, "universita", "Esame di Analisi 2.md")));
+        var raw = File.ReadAllText(Path.Combine(_dir, "universita", "Esame di Analisi 2.md"));
         Assert.Contains("stato: provvisoria", raw);
         Assert.Contains("scade: 2026-12-18", raw);
 
@@ -35,7 +35,7 @@ public class AuroraLearningTests : IDisposable
         now = new DateTime(2026, 12, 19, 8, 0, 0);
         var later = new AuroraNotes(() => _dir, () => now);
         Assert.Null(later.Find("Esame di Analisi 2"));                // expired: out of the searches…
-        Assert.True(File.Exists(Path.Combine(_dir, "archivio", "universita", "esame-di-analisi-2.md"))); // …but not deleted
+        Assert.True(File.Exists(Path.Combine(_dir, "archivio", "universita", "Esame di Analisi 2.md"))); // …but not deleted
         Assert.NotNull(later.Find("Linguaggio preferito"));
     }
 

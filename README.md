@@ -430,7 +430,7 @@ verificare su hardware reale, parziale o non realizzabile con API documentate. I
 ## Documentazione
 
 [Aurora OS: guida all'installazione](documentation/AURORA-OS.md) · [Architettura](documentation/ARCHITECTURE.md) · [Moduli e azioni](documentation/MODULES.md) ·
-[Plugin](documentation/PLUGINS.md) · [Fuori casa](documentation/FUORI-CASA.md) · [Notifiche](documentation/NOTIFICHE.md) · [Sicurezza](documentation/SECURITY.md) · [API](shared/Protocol/api.md) ·
+[Plugin](documentation/PLUGINS.md) · [Fuori casa](documentation/FUORI-CASA.md) · [Notifiche](documentation/NOTIFICHE.md) · [Obsidian](documentation/OBSIDIAN.md) · [Sicurezza](documentation/SECURITY.md) · [API](shared/Protocol/api.md) ·
 [Test](documentation/TESTING.md) · [Roadmap](documentation/ROADMAP.md) · [Changelog](CHANGELOG.md)
 
 ## Licenza

@@ -199,13 +199,15 @@ public sealed class AuroraNotes
             DateTime? until = st == Temporary ? (expires ?? (status is null ? existing?.Expires : null) ?? now.Date.AddDays(DefaultTemporaryDays)) : null;
             var dir = a == General ? "" : a;
             var rel = existing is not null && string.Equals(Path.GetDirectoryName(Rel(existing.File)) ?? "", dir, StringComparison.OrdinalIgnoreCase)
-                ? Rel(existing.File) : UniqueRel(Path.Combine(dir, Slug(title)));
+                ? Rel(existing.File) : UniqueRel(Path.Combine(dir, FileName(title)));
             var head = new StringBuilder($"# {title}\n").Append($"stato: {st}\n");
             if (until is { } u) head.Append($"scade: {u:yyyy-MM-dd}\n");
             source = learned ? null : CleanSource(source ?? existing?.Source);
             if (learned) head.Append($"fonte: {LearnedSource}\n");
             else if (source is not null) head.Append($"fonte: {source}\n");
-            var written = Store.Write(rel, $"{head}\n{text}\n");
+            // Properties added in Obsidian stay at the top of the file, where Obsidian wants them.
+            var properties = existing is null ? "" : Frontmatter(Store.KnownRaw(Rel(existing.File)) ?? "");
+            var written = Store.Write(rel, $"{properties}{head}\n{text}\n");
             if (existing is not null && Rel(existing.File) != rel && written == rel) // moved to another area
             {
                 Store.Delete(Rel(existing.File));
@@ -381,9 +383,19 @@ public sealed class AuroraNotes
         }
     }
 
-    /// <summary>Titles written as [[Titolo]] in a text.</summary>
+    /// <summary>
+    /// Titles written as [[Titolo]] in a text, also in the longer forms Obsidian writes: [[Titolo|testo]],
+    /// [[Titolo#sezione]] and [[cartella/Titolo]] for an area folder.
+    /// </summary>
     public static IReadOnlyList<string> LinkTitles(string text) =>
-        Regex.Matches(text, @"\[\[([^\[\]\n]{1,100})\]\]").Select(m => m.Groups[1].Value.Trim()).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        Regex.Matches(text, @"\[\[([^\[\]\n]{1,100})\]\]").Select(m => LinkTarget(m.Groups[1].Value)).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+    private static string LinkTarget(string link)
+    {
+        var t = link.Split('|', '#')[0].Trim();
+        var slash = t.IndexOf('/');
+        return slash > 0 && Areas.Contains(t[..slash].ToLowerInvariant()) ? t[(slash + 1)..].Trim() : t;
+    }
 
     /// <summary>Notes this one links to with [[…]] (that exist) and notes that link to it.</summary>
     public (IReadOnlyList<AuroraNote> Links, IReadOnlyList<AuroraNote> Backlinks) Links(AuroraNote note)
@@ -460,7 +472,8 @@ public sealed class AuroraNotes
             if (status == Temporary && expires is { } until && until < today) { Store.Archive(rel, Path.Combine(ArchiveFolder, area, Path.GetFileName(rel))); continue; }
             var learned = meta.TryGetValue("fonte", out var mf) && Fold(mf).StartsWith("imparat", StringComparison.Ordinal) && Fold(mf).Contains("aurora", StringComparison.Ordinal);
             var source = !learned && mf is { Length: > 0 } ? mf : null;
-            notes.Add((new AuroraNote(title, text, modified, Path.Combine(dir, rel), area, status, expires, learned, source), Words(title).ToArray(), Words(text).ToArray()));
+            var file = IsSlugNamed(raw, rel, title) ? Store.Rename(rel, Path.Combine(Path.GetDirectoryName(rel) ?? "", FileName(title))) : rel;
+            notes.Add((new AuroraNote(title, text, modified, Path.Combine(dir, file), area, status, expires, learned, source), Words(title).ToArray(), Words(text).ToArray()));
         }
         _notes = notes;
         _loadedFrom = dir;
@@ -487,7 +500,9 @@ public sealed class AuroraNotes
     private static (string Title, string Text, Dictionary<string, string> Meta) Parse(string raw, string fileName)
     {
         var lines = raw.Replace("\r\n", "\n").Split('\n').ToList();
-        var title = fileName.Replace('-', ' ');
+        lines.RemoveRange(0, Frontmatter(raw).Count(c => c == '\n'));
+        // "esame-di-analisi" is read as words; a name with spaces is already the title, hyphens included.
+        var title = fileName.Contains(' ') ? fileName : fileName.Replace('-', ' ');
         if (lines.Count > 0 && lines[0].StartsWith("# ", StringComparison.Ordinal)) { title = lines[0][2..].Trim(); lines.RemoveAt(0); }
         var meta = new Dictionary<string, string>(StringComparer.Ordinal);
         var i = 0;
@@ -501,11 +516,44 @@ public sealed class AuroraNotes
         return (title, string.Join("\n", lines.Skip(i)).Trim(), meta);
     }
 
-    private static string Slug(string title)
+    /// <summary>The "---" block of properties at the top of a file (Obsidian), line ends normalised; "" when there is none.</summary>
+    private static string Frontmatter(string raw)
     {
-        var s = Regex.Replace(Fold(title), @"[^a-z0-9]+", "-").Trim('-');
-        if (s.Length > 60) s = s[..60].Trim('-');
+        var m = Regex.Match(raw.Replace("\r\n", "\n"), @"\A---\n(?:.*\n)*?---[ \t]*\n");
+        return m.Success ? m.Value : "";
+    }
+
+    private static readonly Regex ReservedName = new(@"^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)", RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// The file is named after the title, so that [[Titolo]] also opens the note in Obsidian. Characters that Windows or
+    /// Obsidian do not allow in a name are replaced.
+    /// </summary>
+    public static string FileName(string title)
+    {
+        var s = Regex.Replace(title, @"\s*:\s+", " - ");
+        s = Regex.Replace(s, @"[/\\:|]", "-");
+        s = Regex.Replace(s, @"[*?""<>#^\[\]\p{Cc}]", " ");
+        s = Regex.Replace(s, @"\s+", " ").Trim(' ', '.');
+        if (s.Length > 80) s = s[..80].Trim(' ', '.');
+        if (ReservedName.IsMatch(s)) s = $"nota {s}";
         return (s.Length == 0 ? "nota" : s) + ".md";
+    }
+
+    /// <summary>
+    /// A note written by an earlier Aurora, which named files "esame-di-analisi.md": it has its "# Titolo" line and
+    /// the name made from it. Files named by the user are left as they are, and so is the profile.
+    /// </summary>
+    private static bool IsSlugNamed(string raw, string rel, string title)
+    {
+        var name = Path.GetFileName(rel);
+        if (string.Equals(name, ProfileFile, StringComparison.OrdinalIgnoreCase)) return false;
+        var body = raw.Replace("\r\n", "\n")[Frontmatter(raw).Length..];
+        if (!body.StartsWith("# ", StringComparison.Ordinal)) return false;
+        var slug = Regex.Replace(Fold(title), @"[^a-z0-9]+", "-").Trim('-');
+        if (slug.Length > 60) slug = slug[..60].Trim('-');
+        var stem = Path.GetFileNameWithoutExtension(name);
+        return slug.Length > 0 && Regex.IsMatch(stem, $@"^{slug}(?:-\d{{1,3}})?$") && !string.Equals(name, FileName(title), StringComparison.Ordinal);
     }
 
 

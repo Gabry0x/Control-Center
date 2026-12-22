@@ -68,6 +68,13 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+### Cambiato
+- La memoria di Aurora si apre in [Obsidian](documentation/OBSIDIAN.md): ogni nota è un file con il nome del titolo,
+  quindi i collegamenti `[[Titolo]]` funzionano anche lì. Le note già scritte vengono rinominate da sole.
+- Le proprietà aggiunte in Obsidian restano quando Aurora aggiorna la nota.
+
 ## [4.3.1] - 2026-12-22
 
 ### Corretto
