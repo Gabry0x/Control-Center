@@ -70,6 +70,17 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Unreleased]
+
+### Sicurezza
+- Prima di mandare dati sensibili (password, IBAN, carte, documenti, referti) a Gemini, FreeLLMAPI o un altro servizio
+  online Aurora chiede conferma sul telefono, anche quando ChatGPT non è collegato. Il modello sul PC non chiede.
+- Chiavi, password e token trovati in email, file, pagine web e appunti vengono oscurati prima di arrivare al modello.
+- Il registro delle azioni non salva il testo di messaggi, email, numeri di telefono e descrizioni degli appuntamenti,
+  e si ferma a due file da 5 MB.
+- Controllo automatico dei segreti (Gitleaks) a ogni push, pull request e settimana; hook pre-commit; Dependabot;
+  Actions fissate per SHA; `.gitignore` più severo.
+
 ## [4.4.0] - 2026-12-22
 
 ### Aggiunto

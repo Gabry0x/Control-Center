@@ -22,11 +22,56 @@ captures/
 *.jks
 keystore.properties
 
-# Secrets — never commit
+# Secrets — never commit (see documentation/SECURITY.md). Example files stay versioned with placeholders only.
 .env
+.env.*
 *.env
+!.env.example
+!*.env.example
 secrets.json
+secrets.*.json
 **/google-services.json
+client_secret*.json
+credentials*.json
+service-account*.json
+token*.json
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.cer
+*.der
+*.keystore
+*.jks
+*.ovpn
+id_rsa*
+id_ed25519*
+*.bin
+
+# Local data of the agent and the app (vaults, settings, logs, memory) — never in the repository
+/data/
+/logs/
+*.log
+*.jsonl
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.bak
+*.backup
+*.dump
+*.tmp
+*.swp
+*~
+crash-*.txt
+dumps/
+
+# IDE and local tools
+.vscode/
+.fleet/
+*.code-workspace
+.claude/settings.local.json
 
 # OS
 .DS_Store

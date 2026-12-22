@@ -79,7 +79,7 @@ public sealed class WhatsAppPlugin(IApplicationService apps, IWindowService wind
             Type = "whatsapp.save_contact", Title = "Save a WhatsApp contact", Category = "messaging", Risk = RiskLevel.Sensitive,
             Description = "Adds or updates a contact (name and phone number with country code) in the WhatsApp address book.",
             RequiredPermissions = new[] { P.MessageSend }, AiToolName = "whatsapp_save_contact",
-            Parameters = new[] { Builtin.Str("contact", "Contact name", maxLength: 80), Builtin.Str("phone", "Phone number, e.g. +39 333 1234567", maxLength: 30) },
+            Parameters = new[] { Builtin.Str("contact", "Contact name", maxLength: 80), Builtin.Str("phone", "Phone number, e.g. +39 333 1234567", maxLength: 30) with { Private = true } },
         }, ctx =>
         {
             var phone = NormalizePhone(ctx.RequireString("phone"), ctx.PluginConfiguration);
@@ -97,7 +97,7 @@ public sealed class WhatsAppPlugin(IApplicationService apps, IWindowService wind
             Type = "whatsapp.prepare_message", Title = "Prepare a WhatsApp message", Category = "messaging",
             Description = "Opens the chat with a contact in WhatsApp Desktop with the message already typed, WITHOUT sending it. The user can send it by hand.",
             RequiredPermissions = new[] { P.AppLaunch, P.MessageSend }, AiToolName = "whatsapp_prepare_message",
-            Parameters = new[] { Builtin.Str("contact", "Contact name from the address book", maxLength: 80), Builtin.Str("message", "Text of the message", maxLength: 2000) },
+            Parameters = new[] { Builtin.Str("contact", "Contact name from the address book", maxLength: 80), Builtin.Str("message", "Text of the message", maxLength: 2000) with { Private = true } },
         }, async (ctx, ct) =>
         {
             var (name, phone, candidates) = FindContact(ctx.RequireString("contact"), ctx.PluginConfiguration);
@@ -121,7 +121,7 @@ public sealed class WhatsAppPlugin(IApplicationService apps, IWindowService wind
             Description = "Sends a WhatsApp message to a contact of the address book. The user is always asked to confirm the exact text first; " +
                           "call it directly with contact and message, do not ask for confirmation yourself.",
             RequiredPermissions = new[] { P.AppLaunch, P.WindowControl, P.MessageSend }, AiToolName = "whatsapp_send_message",
-            Parameters = new[] { Builtin.Str("contact", "Contact name from the address book", maxLength: 80), Builtin.Str("message", "Text of the message", maxLength: 2000) },
+            Parameters = new[] { Builtin.Str("contact", "Contact name from the address book", maxLength: 80), Builtin.Str("message", "Text of the message", maxLength: 2000) with { Private = true } },
         };
 
         public RiskLevel EvaluateRisk(ActionDefinition action, IActionDispatcher dispatcher) => RiskLevel.Critical;

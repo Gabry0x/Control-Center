@@ -330,7 +330,7 @@ fun AuroraBrainPage(st: AuroraSettingsState, onBack: (() -> Unit)?, showAdvanced
                 RowDivider()
                 SettingsSwitchRow("Solo strumenti pertinenti", "Il modello riceve solo gli strumenti utili alla richiesta: meno token, risposte più rapide", st.smartTools, { st.smartTools = it })
                 if (st.provider == "custom") { RowDivider(); SettingsSwitchRow("Niente ragionamento nascosto (Qwen3)", "Invia /no_think ai modelli locali Qwen3", st.noThink, { st.noThink = it }) }
-                if (st.chatGptFirst) { RowDivider(); SettingsSwitchRow("Ricorda il sì per tutta la conversazione", "Dati sensibili: spento, Aurora chiede di nuovo per ogni messaggio", st.sensitiveRemember, { st.sensitiveRemember = it }) }
+                if (st.sensitiveGuard) { RowDivider(); SettingsSwitchRow("Ricorda il sì per tutta la conversazione", "Dati sensibili: spento, Aurora chiede di nuovo per ogni messaggio", st.sensitiveRemember, { st.sensitiveRemember = it }) }
             }
             if (st.provider == "gemini" && st.openAiBackup) SettingsSection("Riserva", SectionKind.ADVANCED) {
                 if (st.backupProvider == "freellmapi") {
@@ -433,7 +433,7 @@ fun AuroraBrainPage(st: AuroraSettingsState, onBack: (() -> Unit)?, showAdvanced
         }
         SettingsSection("Privacy") {
             SettingsSwitchRow("Proteggi i dati sensibili",
-                "Se ChatGPT non è disponibile e la richiesta contiene dati sensibili, Aurora non passa da sola a Gemini o FreeLLMAPI: ti chiede conferma sul telefono",
+                "Prima di mandare una richiesta con dati sensibili a Gemini, FreeLLMAPI o un altro servizio online, Aurora ti chiede conferma sul telefono",
                 st.sensitiveGuard, { st.sensitiveGuard = it })
             if (st.sensitiveGuard) {
                 RowDivider()

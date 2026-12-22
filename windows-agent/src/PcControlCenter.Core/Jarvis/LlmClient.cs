@@ -418,8 +418,8 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     private static string ChatGptBrief(LlmException e) => "ChatGPT " + e.Brief();
 
     /// <summary>
-    /// Asks the user (on the phone) whether a request with sensitive data may go to Gemini/FreeLLMAPI because ChatGPT
-    /// cannot answer: the text explains why. True = go on. Null = no check (ChatGPT not in use).
+    /// Asks the user (on the phone) whether a request with sensitive data may go to an online model other than ChatGPT
+    /// (Gemini, FreeLLMAPI or any other): the text explains why. True = go on. Null = no check.
     /// </summary>
     public Func<string, CancellationToken, Task<bool>>? ApproveSensitiveFallback { get; set; }
 
@@ -430,12 +430,15 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTimeOffset> _sensitiveApproved = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// ChatGPT (training switched off by the user) could not answer and the request contains sensitive data: before it
-    /// goes to Gemini's free tier or FreeLLMAPI's providers, which may use it for training, the user decides.
+    /// The request contains sensitive data and is about to leave for an online service that may use it for training
+    /// (Gemini's free tier, FreeLLMAPI's providers…): the user decides. ChatGPT (training switched off by the user) and
+    /// a model running on the PC or the home network are not asked about.
     /// </summary>
     private async Task GuardSensitiveAsync(IReadOnlyList<JsonObject> messages, CancellationToken ct)
     {
-        if (ApproveSensitiveFallback is not { } approve || ChatGpt is not { Enabled: true }) return;
+        if (ApproveSensitiveFallback is not { } approve) return;
+        var s = settings();
+        if (StaysAtHome(s) && (s.Backup is null || StaysAtHome(s.Backup))) return;
         var (level, rememberConversation) = SensitiveOptions();
         if (SensitiveData.InUserMessages(messages, level) is not { } found) return;
         // A yes counts for this conversation (identified by its first user message) or, if not, for this message only
@@ -447,15 +450,27 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         var now = DateTimeOffset.UtcNow;
         if (_sensitiveApproved.TryGetValue(key, out var until) && until > now) return;
         foreach (var old in _sensitiveApproved.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList()) _sensitiveApproved.TryRemove(old, out _);
-        var s = settings();
         var targets = s.Backup is { } b ? $"{s.Label} o {b.Label}" : s.Label;
+        var skippedChatGpt = ChatGpt is { Enabled: true };
         var why = SkippedChatGpt.Value is { } skipped ? skipped.Replace("ChatGPT ", "", StringComparison.Ordinal) : "non disponibile";
-        var question = $"ChatGPT non può rispondere ora ({why}). La richiesta contiene {found.What}: la mando a {targets}? " +
-                       "Questi servizi gratuiti potrebbero usare i dati per addestrare l'AI.";
+        var question = (skippedChatGpt ? $"ChatGPT non può rispondere ora ({why}). " : "") +
+                       $"La richiesta contiene {found.What}: la mando a {targets}? Questo servizio potrebbe usare i dati per addestrare l'AI.";
         if (!await approve(question, ct))
-            throw new LlmException("Sensitive request not sent: ChatGPT unavailable and the user did not approve the fallback",
-                userMessage: $"mi sono fermata: la richiesta contiene {found.What} e ChatGPT non è disponibile, quindi non l'ho mandata ad altri servizi. Riprova quando ChatGPT torna disponibile");
+            throw new LlmException("Sensitive request not sent: the user did not approve it",
+                userMessage: skippedChatGpt
+                    ? $"mi sono fermata: la richiesta contiene {found.What} e ChatGPT non è disponibile, quindi non l'ho mandata ad altri servizi. Riprova quando ChatGPT torna disponibile"
+                    : $"mi sono fermata: la richiesta contiene {found.What}, quindi non l'ho mandata a {targets}");
         _sensitiveApproved[key] = now + (rememberConversation ? TimeSpan.FromHours(6) : TimeSpan.FromMinutes(15));
+    }
+
+    /// <summary>The endpoint is on this PC or the home network (Ollama and similar): nothing goes online.</summary>
+    private static bool StaysAtHome(LlmSettings s)
+    {
+        if (!Uri.TryCreate(s.BaseUrl, UriKind.Absolute, out var url)) return false;
+        if (url.IsLoopback || url.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)) return true;
+        if (!System.Net.IPAddress.TryParse(url.Host, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return false;
+        var b = ip.GetAddressBytes();
+        return b[0] == 10 || (b[0] == 192 && b[1] == 168) || (b[0] == 172 && b[1] >= 16 && b[1] <= 31);
     }
 
     /// <summary>The primary endpoint failed and a backup is configured: switch to it.</summary>
@@ -469,6 +484,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
 
     public async Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
     {
+        messages = SensitiveData.RedactForModel(messages);
         NoteChatGptPause();
         if (ChatGpt is { Ready: true } gpt)
         {
@@ -759,6 +775,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     /// </summary>
     public async IAsyncEnumerable<LlmStreamChunk> CompleteStreamAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
+        messages = SensitiveData.RedactForModel(messages);
         LastHedged = false;
         NoteChatGptPause();
         if (ChatGpt is { Ready: true } gpt)

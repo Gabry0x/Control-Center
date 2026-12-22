@@ -23,3 +23,19 @@
 - **Segreti**: API key e token nell'Android Keystore (AES-256-GCM); mai nell'APK, nel repository, nei log o
   negli export (l'export si blocca se rileva stringhe simili a chiavi). Certificato agent protetto con DPAPI.
 - **Backup Android disabilitato** per i dati dell'app (i segreti sono legati al dispositivo); usare l'export.
+- **Dati verso l'AI**: richieste con dati sensibili verso servizi online diversi da ChatGPT chiedono conferma sul
+  telefono; chiavi, password e token nei risultati degli strumenti e negli appunti sono oscurati prima dell'invio.
+- **Registro azioni** (`logs/audit.jsonl`): i parametri privati (testi, telefoni) sono registrati solo come lunghezza;
+  al massimo due file da 5 MB.
+
+## Segreti nel repository
+
+Il repository è pubblico: niente chiavi, password, token o dati personali nei file, nei test o nei messaggi di commit.
+Gitleaks gira su tutta la cronologia (`.github/workflows/secret-scan.yml`) e in locale con
+`pip install pre-commit && pre-commit install --hook-type pre-commit --hook-type pre-push`.
+`.gitleaksignore` contiene solo valori finti dei test. Un segreto vero finito in un commit va **revocato subito**:
+cancellarlo dalla cronologia non basta.
+
+## Segnalare un problema
+
+Usa *Security → Report a vulnerability* su GitHub (segnalazione privata), non una issue pubblica.

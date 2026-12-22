@@ -36,7 +36,7 @@ object AuroraNotices {
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_aurora_listen)
             .setContentTitle("Aurora: dati sensibili")
-            .setContentText("ChatGPT non è disponibile. Tocca per decidere se continuare.")
+            .setContentText("La richiesta contiene dati sensibili. Tocca per decidere se continuare.")
             .setStyle(NotificationCompat.BigTextStyle().bigText(request.message))
             .setContentIntent(open)
             .setAutoCancel(true)

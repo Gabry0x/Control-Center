@@ -1,0 +1,15 @@
+# Weekly checks for vulnerable or outdated dependencies (NuGet, Gradle, GitHub Actions pinned by SHA).
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /windows-agent
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: gradle
+    directory: /android
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5

@@ -43,9 +43,12 @@ public sealed class JsonlAuditLog : IAuditLog
     private readonly object _lock = new();
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public JsonlAuditLog(string path)
+    private readonly long _maxBytes;
+
+    public JsonlAuditLog(string path, long maxBytes = 5 * 1024 * 1024)
     {
         _path = path;
+        _maxBytes = maxBytes;
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
     }
 
@@ -59,7 +62,12 @@ public sealed class JsonlAuditLog : IAuditLog
     {
         _recent.Record(entry);
         var line = JsonSerializer.Serialize(entry, Json);
-        lock (_lock) File.AppendAllText(_path, line + Environment.NewLine);
+        lock (_lock)
+        {
+            // Two files at most: the current one and the previous one, so the log never grows without end.
+            if (new FileInfo(_path) is { Exists: true } f && f.Length >= _maxBytes) File.Move(_path, _path + ".1", overwrite: true);
+            File.AppendAllText(_path, line + Environment.NewLine);
+        }
     }
 
     public IReadOnlyList<AuditEntry> Recent(int max = 100, ActionSource? source = null) => _recent.Recent(max, source);

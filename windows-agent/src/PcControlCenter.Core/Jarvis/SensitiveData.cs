@@ -71,6 +71,48 @@ public static class SensitiveData
         return null;
     }
 
+    // Secrets that are never useful to a model: cut out of what tools return (emails, files, web pages) and out of
+    // the notes in the system prompt before anything leaves the PC. The user's own words are not rewritten (he may be
+    // asking to save one): for those the confirmation above applies. Only precise shapes, so ordinary text stays as is.
+    private const string Hidden = "[oscurato]";
+
+    private static readonly Regex KeyShapes = new(
+        @"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)" +
+        @"|\b(?:sk-[A-Za-z0-9_\-]{20,}|AIza[0-9A-Za-z_\-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abp]-[A-Za-z0-9\-]{10,}" +
+        @"|freellmapi-[A-Za-z0-9]{16,}|ya29\.[A-Za-z0-9_\-]{20,}|GOCSPX-[A-Za-z0-9_\-]{20,}|eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})",
+        RegexOptions.CultureInvariant);
+
+    // "password: Gatto2024!", "\"client_secret\": \"…\"", "Authorization: Bearer …": only the value is replaced.
+    private static readonly Regex NamedValue = new(
+        @"(?<lead>\b(?:password|passw|pwd|passcode|parola d'?ordine|pin|puk|otp|codice (?:segreto|di accesso|pin|otp|di sblocco|di verifica)" +
+        @"|api[_ \-]?key|client[_ \-]?secret|access[_ \-]?token|refresh[_ \-]?token|token|secret|local[_ \-]?key)" +
+        @"(?:\s+[\w']+){0,4}?[""\\]*\s*(?:è|e'|:|=|sarebbe|vale)\s*[""«'\\]*)" +
+        @"(?<value>(?=[^\s""»'.,;\\]*[\d_!@#$%^&*?+\-])[^\s""»'.,;\\]{4,})" +
+        @"|(?<lead>\bBearer\s+)(?<value>[A-Za-z0-9._~+/\-]{16,}=*)", I);
+
+    /// <summary>The text with keys, passwords and tokens replaced by "[oscurato]".</summary>
+    public static string Redact(string text) =>
+        NamedValue.Replace(KeyShapes.Replace(text, Hidden), m => m.Groups["lead"].Value + Hidden);
+
+    /// <summary>The request as it may be sent to a model: tool results and system notes without secrets (the originals
+    /// are left untouched; the same list comes back when there is nothing to hide).</summary>
+    public static IReadOnlyList<JsonObject> RedactForModel(IReadOnlyList<JsonObject> messages)
+    {
+        List<JsonObject>? copy = null;
+        for (var i = 0; i < messages.Count; i++)
+        {
+            var m = messages[i];
+            if (m["role"]?.ToString() is not ("tool" or "system") || m["content"] is not JsonValue v || !v.TryGetValue<string>(out var text)) continue;
+            var clean = Redact(text);
+            if (clean == text) continue;
+            copy ??= messages.ToList();
+            var changed = (JsonObject)m.DeepClone();
+            changed["content"] = clean;
+            copy[i] = changed;
+        }
+        return copy ?? messages;
+    }
+
     private static bool IbanLike(string value)
     {
         var s = Regex.Replace(value, @"\s", "").ToUpperInvariant();

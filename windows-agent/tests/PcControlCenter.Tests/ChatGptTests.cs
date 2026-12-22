@@ -374,12 +374,12 @@ public class ChatGptTests
     }
 
     [Fact]
-    public async Task Without_chatgpt_the_guard_does_not_ask()
+    public async Task Without_chatgpt_the_guard_asks_before_gemini_too()
     {
         var (client, _, _, _) = World(_ => Stream(TextAnswer), new FakeLogin(signedIn: false));
         var asked = 0;
-        client.ApproveSensitiveFallback = (_, _) => { asked++; return Task.FromResult(false); };
+        client.ApproveSensitiveFallback = (q, _) => { asked++; Assert.DoesNotContain("ChatGPT", q); return Task.FromResult(true); };
         Assert.Equal("da gemini", await AskSensitive(client));
-        Assert.Equal(0, asked);
+        Assert.Equal(1, asked);
     }
 }

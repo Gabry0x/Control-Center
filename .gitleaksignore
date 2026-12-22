@@ -1,0 +1,32 @@
+# Known false positives only: fake values written by the tests (sequential hex "local keys", a fake OAuth secret).
+# One fingerprint per finding (commit:file:rule:line, or file:rule:line for the working tree). Never add a real secret
+# here: a real one must be revoked and removed from the history instead. See documentation/SECURITY.md.
+12564f482c13c3ab616017388c719ff8a918f30d:windows-agent/tests/PcControlCenter.Tests/SmartAccountsTests.cs:generic-api-key:103
+613bad04601aee0bf06c03946f0405954e65009f:windows-agent/tests/PcControlCenter.Tests/GoogleFakes.cs:generic-api-key:17
+6a889dd21bc336a63438d006d920da375f1368b3:windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:29
+6a889dd21bc336a63438d006d920da375f1368b3:windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:31
+722c3e652eb95a837232e521ec47b2dbcc3b5722:windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:23
+722c3e652eb95a837232e521ec47b2dbcc3b5722:windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:25
+722c3e652eb95a837232e521ec47b2dbcc3b5722:windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:27
+722c3e652eb95a837232e521ec47b2dbcc3b5722:windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:29
+7a5d8a8da4935c3153999b697e288b78b0106e28:windows-agent/tests/PcControlCenter.Tests/SmartHomeTests.cs:generic-api-key:207
+7a5d8a8da4935c3153999b697e288b78b0106e28:windows-agent/tests/PcControlCenter.Tests/SmartHomeTests.cs:generic-api-key:529
+87f9b5a119f4b03e21638fb91288e050e367abfe:windows-agent/tests/PcControlCenter.Tests/GoogleFakes.cs:generic-api-key:17
+bf503f0735cff013ff4b8dd93fb63326cbfbebc9:windows-agent/tests/PcControlCenter.Tests/SmartHomeTests.cs:generic-api-key:207
+bf503f0735cff013ff4b8dd93fb63326cbfbebc9:windows-agent/tests/PcControlCenter.Tests/SmartHomeTests.cs:generic-api-key:529
+d58f31c99d55e4173c8ec1ab66b181d728d5f279:windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:29
+d58f31c99d55e4173c8ec1ab66b181d728d5f279:windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:31
+e0eaebf4ca7dc165f8b68400d04f6969f8ec4ea0:windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:23
+e0eaebf4ca7dc165f8b68400d04f6969f8ec4ea0:windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:25
+e0eaebf4ca7dc165f8b68400d04f6969f8ec4ea0:windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:27
+e0eaebf4ca7dc165f8b68400d04f6969f8ec4ea0:windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:29
+f5fcaa271bd5c42a4217831fdf48b9e731137e72:windows-agent/tests/PcControlCenter.Tests/SmartAccountsTests.cs:generic-api-key:103
+windows-agent/tests/PcControlCenter.Tests/GoogleFakes.cs:generic-api-key:17
+windows-agent/tests/PcControlCenter.Tests/SmartAccountsTests.cs:generic-api-key:103
+windows-agent/tests/PcControlCenter.Tests/SmartHomeTests.cs:generic-api-key:207
+windows-agent/tests/PcControlCenter.Tests/SmartHomeTests.cs:generic-api-key:545
+windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:23
+windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:25
+windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:27
+windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:29
+windows-agent/tests/PcControlCenter.Tests/SmartLifeLiveTests.cs:generic-api-key:31

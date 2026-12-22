@@ -52,7 +52,7 @@ public sealed class GmailWriteTools(GoogleApi api, GoogleContext context, GmailT
         new ParameterSpec { Name = "to", Kind = ParameterKind.StringList, Description = "email addresses (reply: default the sender)" },
         new ParameterSpec { Name = "cc", Kind = ParameterKind.StringList },
         new ParameterSpec { Name = "subject", Kind = ParameterKind.String, MaxLength = 250, Description = "reply/forward: default Re:/Fwd: + original" },
-        new ParameterSpec { Name = "body", Kind = ParameterKind.String, MaxLength = 20000, Description = "text of the email (plain text)" },
+        new ParameterSpec { Name = "body", Kind = ParameterKind.String, MaxLength = 20000, Description = "text of the email (plain text)", Private = true },
         GmailTools.IdParam("message to reply to or forward"), GmailTools.NParam(),
         new ParameterSpec { Name = "draft_id", Kind = ParameterKind.String, MaxLength = 200, Description = "draft to change instead of creating a new one" },
         new ParameterSpec { Name = "send", Kind = ParameterKind.Boolean, Description = "prepare it for sending (asks the user to confirm)" }),
