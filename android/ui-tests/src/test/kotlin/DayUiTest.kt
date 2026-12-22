@@ -96,7 +96,7 @@ class DayUiTest {
             Box(Modifier.height(300.dp)) { MailCard(google, false, 3) }
             Box(Modifier.height(220.dp)) { CalendarCard(google, false, LocalDate.of(2026, 12, 22), 2) }
             Box(Modifier.height(260.dp)) {
-                PcCard("DESKTOP-PC01", listOf(PcPart("CPU", 23.0, "Ryzen 7 7700", 52.0), PcPart("GPU", 41.0, "GeForce RTX 4060", 61.0), PcPart("RAM", 48.0, "15,4 / 32 GB")), true)
+                PcCard("DESKTOP-PC01", listOf(PcPart("CPU", 23.0, 52.0), PcPart("RAM", 48.0), PcPart("GPU", 41.0, 61.0)), true)
             }
             Box(Modifier.height(240.dp)) { NotesCard(graph, false, 140) {} }
             Box(Modifier.height(230.dp)) {

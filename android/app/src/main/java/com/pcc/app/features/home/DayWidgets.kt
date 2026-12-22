@@ -117,15 +117,15 @@ internal fun PcWidget(temperatures: Boolean) {
     val hw by c.events.hardware.collectAsStateWithLifecycle()
     val settings by c.settings.state.collectAsStateWithLifecycle()
     fun value(vararg path: String) = hw.at(*path).at("value").num()
-    val used = value("ram", "used")
-    val total = value("ram", "total")
+    val connection by c.events.state.collectAsStateWithLifecycle()
     PcCard(
         settings.activePc?.name,
         listOf(
-            PcPart("CPU", value("cpu", "usage"), shortHardwareName(hw.at("cpu", "name").str()), value("cpu", "temperature"), Tokens.cyan),
-            PcPart("GPU", value("gpu", "usage"), shortHardwareName(hw.at("gpu", "name").str()), value("gpu", "temperature"), Tokens.violetLight),
-            PcPart("RAM", value("ram", "usage"), if (used != null && total != null) "%.1f / %.0f GB".format(used, total) else null, color = Tokens.violet),
+            PcPart("CPU", value("cpu", "usage"), value("cpu", "temperature"), Tokens.cyan),
+            PcPart("RAM", value("ram", "usage"), color = Tokens.violet),
+            PcPart("GPU", value("gpu", "usage"), value("gpu", "temperature"), Tokens.violetLight),
         ),
         temperatures,
+        online = connection == ConnectionState.CONNECTED,
     )
 }

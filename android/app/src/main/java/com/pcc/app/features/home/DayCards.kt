@@ -1,6 +1,11 @@
 package com.pcc.app.features.home
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,7 +34,6 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Mail
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -297,28 +301,62 @@ fun NotesCard(graph: NoteGraph?, oldAgent: Boolean, height: Int, onOpen: () -> U
     }
 }
 
-/** One part of the PC: how busy, a short detail and its temperature. */
-data class PcPart(val name: String, val percent: Double?, val detail: String? = null, val temperature: Double? = null, val color: Color = Tokens.cyan)
+/** One part of the PC: how busy and, where there is a sensor, its temperature. */
+data class PcPart(val name: String, val percent: Double?, val temperature: Double? = null, val color: Color = Tokens.cyan)
 
+/** Load of the three parts side by side, and below the temperatures of those that have one, as in the approved design. */
 @Composable
-fun PcCard(pcName: String?, parts: List<PcPart>, temperatures: Boolean) {
+fun PcCard(pcName: String?, parts: List<PcPart>, temperatures: Boolean, online: Boolean = true) {
     GlassCard {
-        CardHeader("PC", Icons.Rounded.Computer, Tokens.violetLight) { pcName?.let { Tag(it) } }
-        parts.forEach { p ->
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(p.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                p.detail?.let { Text("  $it", style = MaterialTheme.typography.bodySmall, color = Faint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)) }
-                    ?: Spacer(Modifier.weight(1f))
-                if (temperatures && p.temperature != null) {
-                    Icon(Icons.Rounded.Thermostat, "Temperatura", tint = if (p.temperature >= 85) Tokens.danger else Faint, modifier = Modifier.size(14.dp))
-                    Text("%.0f°".format(p.temperature), style = MaterialTheme.typography.titleSmall, color = if (p.temperature >= 85) Tokens.danger else Color.White, maxLines = 1)
-                    Spacer(Modifier.width(10.dp))
+        CardHeader(pcName ?: "PC", Icons.Rounded.Computer, Tokens.violetLight) {
+            Tag(if (online) "online" else "offline", if (online) Tokens.violetLight else Faint)
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val narrow = maxWidth < 200.dp
+            Column {
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(if (narrow) 6.dp else 14.dp)) {
+                    parts.forEach { p ->
+                        Column(Modifier.weight(1f)) {
+                            Text(p.name, style = MaterialTheme.typography.bodySmall, color = Faint, maxLines = 1)
+                            Text(p.percent?.let { "%.0f%%".format(it) } ?: "n/d", maxLines = 1,
+                                style = if (narrow) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleLarge)
+                            Spacer(Modifier.height(4.dp))
+                            NeonBar(p.percent?.let { (it / 100).toFloat() }, p.color)
+                        }
+                    }
                 }
-                Text(p.percent?.let { "%.0f%%".format(it) } ?: "n/d", style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp), color = p.color, maxLines = 1)
+                if (temperatures) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(if (narrow) 6.dp else 10.dp)) {
+                        parts.filter { it.name != "RAM" }.forEach { TemperatureBox(it, narrow, Modifier.weight(1f)) }
+                    }
+                }
             }
-            Spacer(Modifier.height(4.dp))
-            NeonBar(p.percent?.let { (it / 100).toFloat() }, p.color)
+        }
+    }
+}
+
+/** "Temp. CPU", the degrees and a cold-to-hot scale with a mark where the sensor is. */
+@Composable
+private fun TemperatureBox(part: PcPart, narrow: Boolean, modifier: Modifier) {
+    val t = part.temperature
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).background(CleanInner).border(1.dp, CleanBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = if (narrow) 6.dp else 12.dp, vertical = 9.dp),
+    ) {
+        Text(if (narrow) part.name else "Temp. ${part.name}", style = MaterialTheme.typography.bodySmall, color = Faint, maxLines = 1)
+        Text(t?.let { "%.0f°C".format(it) } ?: "n/d", maxLines = 1, color = if (t != null && t >= 85) Tokens.danger else Color.White,
+            style = if (narrow) MaterialTheme.typography.titleSmall else MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(6.dp))
+        Canvas(Modifier.fillMaxWidth().height(9.dp)) {
+            val bar = 5.dp.toPx()
+            drawRoundRect(Brush.horizontalGradient(listOf(Tokens.cyan, Tokens.violetLight, Tokens.warn, Tokens.danger)),
+                Offset(0f, (size.height - bar) / 2), Size(size.width, bar), CornerRadius(bar / 2))
+            if (t != null) {
+                val mark = 3.dp.toPx()
+                drawRect(Color.White, Offset((size.width - mark) * (t / 100).toFloat().coerceIn(0f, 1f), 0f), Size(mark, size.height))
+            }
         }
     }
 }
