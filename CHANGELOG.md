@@ -70,6 +70,14 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+### Aggiunto
+
+- Le note di Aurora si collegano tra loro con `[[collegamenti]]` in fondo a ogni file, anche quelle già scritte:
+  in Obsidian il grafo non mostra più nodi isolati. Senza AI né token; testo, proprietà e nomi dei file restano
+  come sono.
+
 ## [4.4.0] - 2026-12-22
 
 ### Aggiunto

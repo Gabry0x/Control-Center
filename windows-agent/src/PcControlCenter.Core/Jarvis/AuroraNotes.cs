@@ -24,7 +24,7 @@ public sealed record NoteHit(AuroraNote Note, double Score, string Excerpt);
 /// Search is by keywords (accents and case ignored, rare words count more, the title counts double): no embedding
 /// model, so the agent stays light. Only the few notes that match a request are sent to the AI.
 /// </summary>
-public sealed class AuroraNotes
+public sealed partial class AuroraNotes
 {
     public const int MaxNoteChars = 4000;
 
@@ -186,7 +186,7 @@ public sealed class AuroraNotes
         title = Regex.Replace(title.Trim(), @"\s+", " ");
         if (title.Length == 0) throw new ArgumentException("title is required");
         if (title.Length > 100) title = title[..100];
-        text = text.Trim();
+        text = WithoutLinkBlock(text).Trim();
         if (text.Length > MaxNoteChars) text = text[..MaxNoteChars];
         lock (_lock)
         {
@@ -216,6 +216,7 @@ public sealed class AuroraNotes
             var note = new AuroraNote(written == rel ? title : $"{title} (conflitto)", text, now, Path.Combine(Folder, written), a, st, until, learned, source);
             _notes.RemoveAll(n => string.Equals(n.Note.File, note.File, StringComparison.OrdinalIgnoreCase));
             _notes.Add((note, Words(note.Title).ToArray(), Words(text).ToArray()));
+            Relink();
             return note;
         }
     }
@@ -308,6 +309,7 @@ public sealed class AuroraNotes
             if (note is null) return false;
             Store.Delete(Rel(note.File));
             _notes.RemoveAll(n => n.Note.File == note.File);
+            Relink();
             return true;
         }
     }
@@ -345,6 +347,7 @@ public sealed class AuroraNotes
             {
                 Store.Delete(Rel(old.File));
                 _notes.RemoveAll(n => n.Note.File == old.File);
+                Relink();
             }
             return saved;
         }
@@ -369,6 +372,7 @@ public sealed class AuroraNotes
             if (n is null) return false;
             Store.Delete(Rel(n.File));
             _notes.RemoveAll(x => x.Note.File == n.File);
+            Relink();
             return true;
         }
     }
@@ -380,33 +384,6 @@ public sealed class AuroraNotes
         {
             Load();
             return _notes.Select(n => n.Note).Where(n => n.Area != Conversations && (n.Learned || n.Status == ToVerify)).OrderByDescending(n => n.Updated).ToList();
-        }
-    }
-
-    /// <summary>
-    /// Titles written as [[Titolo]] in a text, also in the longer forms Obsidian writes: [[Titolo|testo]],
-    /// [[Titolo#sezione]] and [[cartella/Titolo]] for an area folder.
-    /// </summary>
-    public static IReadOnlyList<string> LinkTitles(string text) =>
-        Regex.Matches(text, @"\[\[([^\[\]\n]{1,100})\]\]").Select(m => LinkTarget(m.Groups[1].Value)).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-
-    private static string LinkTarget(string link)
-    {
-        var t = link.Split('|', '#')[0].Trim();
-        var slash = t.IndexOf('/');
-        return slash > 0 && Areas.Contains(t[..slash].ToLowerInvariant()) ? t[(slash + 1)..].Trim() : t;
-    }
-
-    /// <summary>Notes this one links to with [[…]] (that exist) and notes that link to it.</summary>
-    public (IReadOnlyList<AuroraNote> Links, IReadOnlyList<AuroraNote> Backlinks) Links(AuroraNote note)
-    {
-        lock (_lock)
-        {
-            Load();
-            var links = LinkTitles(note.Text).Select(Find).OfType<AuroraNote>().Where(n => n.File != note.File).ToList();
-            var me = Fold(note.Title);
-            var back = _notes.Select(n => n.Note).Where(n => n.File != note.File && LinkTitles(n.Text).Any(t => Fold(t) == me)).OrderByDescending(n => n.Updated).ToList();
-            return (links, back);
         }
     }
 
@@ -478,6 +455,7 @@ public sealed class AuroraNotes
         _notes = notes;
         _loadedFrom = dir;
         _scanned = DateTime.UtcNow;
+        Relink();
     }
 
     private string Rel(string file) => Path.GetRelativePath(Folder, file);
@@ -499,7 +477,7 @@ public sealed class AuroraNotes
     /// </summary>
     private static (string Title, string Text, Dictionary<string, string> Meta) Parse(string raw, string fileName)
     {
-        var lines = raw.Replace("\r\n", "\n").Split('\n').ToList();
+        var lines = WithoutLinkBlock(raw.Replace("\r\n", "\n")).Split('\n').ToList();
         lines.RemoveRange(0, Frontmatter(raw).Count(c => c == '\n'));
         // "esame-di-analisi" is read as words; a name with spaces is already the title, hyphens included.
         var title = fileName.Contains(' ') ? fileName : fileName.Replace('-', ' ');

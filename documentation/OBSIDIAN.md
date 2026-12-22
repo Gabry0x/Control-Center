@@ -17,6 +17,11 @@ Obsidian Sync non serve: se la cartella è su Google Drive o OneDrive, è già s
 - Ogni file si chiama come il titolo della nota, quindi i collegamenti `[[Titolo]]` e il grafo funzionano. Le note
   create prima vengono rinominate da sole la prima volta che l'agent le rilegge. Fa eccezione un titolo con
   caratteri che un file non può avere (`: / ? *` e simili): il nome li sostituisce e quel collegamento non si apre.
+- Aurora collega da sola le note affini, così nel grafo non restano isolate: in fondo a ogni nota scrive una riga
+  di `[[collegamenti]]` (titoli citati nel testo e parole rare in comune; una nota senza niente in comune si
+  aggancia al profilo, o a un'altra della stessa area). Succede quando Aurora legge o salva la memoria; per farlo
+  subito chiedile «sincronizza la memoria». La riga viene ricalcolata, quindi i collegamenti tuoi scrivili nel testo.
+  Non usa l'AI e non consuma token.
 - Aurora vede le note della cartella principale e delle sue sottocartelle dirette, non di quelle più in profondità.
 - Le note che scrivi in Obsidian le legge anche Aurora, e le parti utili a una richiesta vengono inviate al modello
   AI che risponde. Non metterci password.

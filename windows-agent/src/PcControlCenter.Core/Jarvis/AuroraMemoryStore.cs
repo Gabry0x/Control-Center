@@ -187,6 +187,36 @@ public sealed class AuroraMemoryStore
         return target;
     }
 
+    /// <summary>
+    /// Small upkeep of a file (the links between notes): <paramref name="edit"/> gets the whole content, also past what is
+    /// kept in the index, and returns the new one. Only when the folder can be reached, nothing is waiting to be written
+    /// and the file is as Aurora last read it, so it never makes conflict copies. The note keeps its date (plus a second,
+    /// so sync apps see the change): linking must not make old notes look new.
+    /// </summary>
+    public bool Rewrite(string rel, Func<string, string> edit, int maxChars)
+    {
+        var dir = Folder;
+        if (!Online || _pending.Count > 0 || !_index.TryGetValue(rel, out var known) || !_available(dir)) return false;
+        var path = Path.Combine(dir, rel);
+        try
+        {
+            var raw = File.ReadAllText(path);
+            if (Hash(raw.Length > maxChars ? raw[..maxChars] : raw) != known.Hash) return false; // changed elsewhere: next scan
+            var next = edit(raw);
+            if (next == raw) return false;
+            var modified = File.GetLastWriteTimeUtc(path);
+            BackupOncePerDay(dir);
+            WriteFile(dir, rel, next);
+            File.SetLastWriteTimeUtc(path, modified.AddSeconds(1));
+            var info = new FileInfo(path);
+            var kept = next.Length > maxChars ? next[..maxChars] : next;
+            _index[rel] = new Entry(kept, Hash(kept), info.Length, info.LastWriteTimeUtc);
+            SaveIndex();
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } // in use: next time
+    }
+
     public void Delete(string rel)
     {
         var dir = Folder;

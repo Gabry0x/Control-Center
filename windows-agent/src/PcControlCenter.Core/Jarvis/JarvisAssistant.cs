@@ -1275,7 +1275,7 @@ public sealed class JarvisAssistant
             if (Regex.IsMatch(IntentRouter.Norm(userText), @"sincronizz|\bdrive\b|memoria|backup|conflitt"))
             {
                 byName[SyncMemoryTool] = null;
-                tools.Add(Tool(SyncMemoryTool, "Checks the memory folder now (Google Drive), sends the changes made offline and reports its state: online, queued changes, conflicts, last backup.",
+                tools.Add(Tool(SyncMemoryTool, "Checks the memory folder now (Google Drive), sends the changes made offline, links related notes to each other ([[links]], Obsidian graph) and reports its state: online, queued changes, conflicts, last backup.",
                     new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() }));
             }
             if (Regex.IsMatch(IntentRouter.Norm(userText), @"dimentic|scord|cancell|elimin|togli|rimuov"))
