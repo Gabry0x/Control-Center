@@ -322,7 +322,7 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
                 onPlugins = { nav.navigate("plugins") }) }
             // Aurora's gear: the same Settings, opened on Aurora → Cervello; its back arrow returns to Aurora.
             composable("aurora-settings") {
-                SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") }, 
+                SettingsScreen(onPair = { nav.navigate("pair") }, onDiagnostics = { nav.navigate("diagnostics") },
                     onSmartHome = { nav.navigate("smarthome") }, onPlugins = { nav.navigate("plugins") }, start = com.pcc.app.features.settings.SettingsPage.BRAIN, onClose = { nav.popBackStack() })
             }
             composable("pair?link={link}", arguments = listOf(navArgument("link") { type = NavType.StringType; nullable = true; defaultValue = null })) { e -> PairingScreen(e.arguments?.getString("link")) { nav.popBackStack() } }
