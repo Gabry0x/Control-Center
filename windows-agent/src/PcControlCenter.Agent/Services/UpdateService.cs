@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json.Nodes;
 using PcControlCenter.Core.Versioning;
 
@@ -22,10 +21,8 @@ public sealed record UpdateStatus(
     bool Checking);
 
 /// <summary>
-/// Automatic updates from the GitHub releases of the project. The repository is private, so the agent authenticates
-/// with, in order: the <c>PCC_GITHUB_TOKEN</c> environment variable, a token saved from the tray menu (DPAPI-protected,
-/// <c>github-token.bin</c>), or the github.com credential already stored for git on this PC (Git Credential Manager,
-/// never prompting). Without any of them it tries anonymously, which works only if the repository is public.
+/// Automatic updates from the GitHub releases of the project. The repository is public, so the agent reads them
+/// anonymously and never sends a GitHub credential.
 /// It downloads the agent installer and the Android APK into <c>updates\</c>; the APK is then served to the paired app
 /// over the existing connection, so the phone needs no GitHub access. Installing the agent update shows the Windows
 /// administrator prompt (UAC); the installer closes the running agent and starts the new one.
@@ -35,7 +32,6 @@ public sealed class UpdateService(AgentOptions options, ILogger<UpdateService> l
     private const string AgentAssetPrefix = "PcControlCenter-Agent-Setup-";
     private const string ApkAssetPrefix = "PcControlCenter-";
     private readonly string _dir = Path.Combine(options.DataDirectory, "updates");
-    private readonly string _tokenPath = Path.Combine(options.DataDirectory, "github-token.bin");
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile UpdateStatus _status = new(CurrentVersionText, null, null, null, false, null, null, null, null, false);
 
@@ -51,6 +47,7 @@ public sealed class UpdateService(AgentOptions options, ILogger<UpdateService> l
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        DeleteOldToken();
         if (!options.AutoUpdate) return;
         LoadCached();
         try
@@ -73,15 +70,10 @@ public sealed class UpdateService(AgentOptions options, ILogger<UpdateService> l
         {
             _status = _status with { Checking = true };
             Directory.CreateDirectory(_dir);
-            using var http = CreateClient(await ResolveTokenAsync(ct));
+            using var http = CreateClient();
             using var res = await http.GetAsync($"https://api.github.com/repos/{options.UpdateRepository}/releases/latest", ct);
             if (!res.IsSuccessStatusCode)
-                throw new InvalidOperationException(res.StatusCode switch
-                {
-                    System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Unauthorized =>
-                        $"GitHub ha risposto {(int)res.StatusCode}: il repository è privato e manca un accesso valido. Accedi a GitHub con git su questo PC oppure imposta un token dal menu dell'icona.",
-                    _ => $"GitHub ha risposto {(int)res.StatusCode}",
-                });
+                throw new InvalidOperationException($"GitHub ha risposto {(int)res.StatusCode}");
             var release = JsonNode.Parse(await res.Content.ReadAsStringAsync(ct))!;
             var tag = release["tag_name"]?.GetValue<string>() ?? "";
             if (!SemanticVersion.TryParse(tag, out var latest)) throw new InvalidOperationException($"Tag non valido: {tag}");
@@ -150,68 +142,21 @@ public sealed class UpdateService(AgentOptions options, ILogger<UpdateService> l
         return _status.LatestVersion!;
     }
 
-    // ---- GitHub token ----------------------------------------------------------------------
-
-    public bool HasSavedToken => File.Exists(_tokenPath);
-
-    public void SaveToken(string? token)
+    /// <summary>Versions up to 4.3.2 could save a GitHub token for the then private repository: drop the leftover.</summary>
+    private void DeleteOldToken()
     {
-        if (string.IsNullOrWhiteSpace(token)) { if (File.Exists(_tokenPath)) File.Delete(_tokenPath); return; }
-        SecretProtector.WriteProtected(_tokenPath, Encoding.UTF8.GetBytes(token.Trim()));
-    }
-
-    private async Task<string?> ResolveTokenAsync(CancellationToken ct)
-    {
-        if (Environment.GetEnvironmentVariable("PCC_GITHUB_TOKEN") is { Length: > 0 } env) return env;
-        if (File.Exists(_tokenPath))
-        {
-            try { return Encoding.UTF8.GetString(SecretProtector.ReadProtected(_tokenPath)); }
-            catch (Exception ex) when (ex is CryptographicException or IOException) { log.LogWarning("Saved GitHub token unreadable: {Error}", ex.Message); }
-        }
-        return await GitCredentialAsync(ct);
-    }
-
-    /// <summary>Asks git for the stored github.com credential without ever showing a prompt.</summary>
-    private static async Task<string?> GitCredentialAsync(CancellationToken ct)
-    {
-        try
-        {
-            var psi = new ProcessStartInfo("git", "credential fill")
-            {
-                RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-                UseShellExecute = false, CreateNoWindow = true,
-            };
-            psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
-            psi.Environment["GCM_INTERACTIVE"] = "never";
-            psi.Environment["GIT_ASKPASS"] = "";
-            using var p = Process.Start(psi);
-            if (p is null) return null;
-            await p.StandardInput.WriteAsync("protocol=https\nhost=github.com\n\n");
-            p.StandardInput.Close();
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(15));
-            var output = await p.StandardOutput.ReadToEndAsync(timeout.Token);
-            try { await p.WaitForExitAsync(timeout.Token); } catch (OperationCanceledException) { try { p.Kill(true); } catch (InvalidOperationException) { } return null; }
-            if (p.ExitCode != 0) return null;
-            return output.Split('\n').Select(l => l.TrimEnd('\r'))
-                .FirstOrDefault(l => l.StartsWith("password=", StringComparison.Ordinal))?["password=".Length..] is { Length: > 0 } pw ? pw : null;
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or OperationCanceledException)
-        {
-            return null; // git not installed or no credential
-        }
+        try { File.Delete(Path.Combine(options.DataDirectory, "github-token.bin")); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.LogWarning("Old GitHub token not deleted: {Error}", ex.Message); }
     }
 
     // ---- Downloads -------------------------------------------------------------------------
 
-    private static HttpClient CreateClient(string? token)
+    private static HttpClient CreateClient()
     {
-        // Redirects to the storage host drop the Authorization header (different host), as GitHub requires.
         var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("PcControlCenter-Agent", CurrentVersionText));
         http.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        if (token is not null) http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return http;
     }
 

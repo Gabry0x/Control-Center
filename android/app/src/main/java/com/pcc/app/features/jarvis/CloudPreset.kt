@@ -6,7 +6,7 @@ package com.pcc.app.features.jarvis
  */
 data class CloudPreset(val id: String, val label: String, val voice: String, val rate: String = "+0%", val pitch: String = "+0Hz") {
     companion object {
-        /** "Elsa più decisa": the voice Gabry picked by ear (Elsa a bit faster and lower). */
+        /** "Elsa più decisa": the default voice, picked by ear (Elsa a bit faster and lower). */
         val ELSA_DECISA = CloudPreset("elsa-decisa", "Elsa più decisa", "it-IT-ElsaNeural", rate = "+8%", pitch = "-4Hz")
         val ALL = listOf(
             ELSA_DECISA,

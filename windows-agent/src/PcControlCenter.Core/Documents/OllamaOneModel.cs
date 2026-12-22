@@ -8,7 +8,7 @@ namespace PcControlCenter.Core.Documents;
 public sealed class ModelBusyException() : InvalidOperationException("Il modello dei documenti è in uso: la ricerca per significato aspetta.");
 
 /// <summary>
-/// One model at a time. Gabry's PC (6 GB of video memory) cannot hold the documents model (Gemma 3 4B in Ollama, or
+/// One model at a time. A PC with 6 GB of video memory cannot hold the documents model (Gemma 3 4B in Ollama, or
 /// Qwen4 35B in Strata) and EmbeddingGemma (search by meaning) together, so every call to either goes through <see cref="OnlyAsync"/>: one call at a time, and
 /// before it starts any other of Aurora's models that Ollama still has in memory is unloaded (and the call waits until
 /// it is gone). Models that Aurora does not use are not touched. Indexing in the background gives way to documents:

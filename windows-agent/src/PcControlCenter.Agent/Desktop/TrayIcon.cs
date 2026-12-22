@@ -43,7 +43,6 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
         _install = new ToolStripMenuItem("Install update", null, (_, _) => InstallUpdate()) { Visible = false };
         menu.Items.Add(_install);
         menu.Items.Add("Check for updates", null, (_, _) => _ = CheckUpdatesAsync());
-        menu.Items.Add("GitHub token for updates…", null, (_, _) => AskToken());
         menu.Items.Add("Open data folder", null, (_, _) => Process.Start(new ProcessStartInfo { FileName = options.DataDirectory, UseShellExecute = true }));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Exit agent", null, (_, _) => lifetime.StopApplication());
@@ -137,21 +136,6 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
             MessageBox.Show(s.LastError ?? $"The agent is up to date ({s.CurrentVersion}).", "PC Control Center — update");
         }
         if (ui is null) Show(); else ui.Post(_ => Show(), null);
-    }
-
-    /// <summary>Optional: a fine-grained GitHub token (read-only "Contents" on the repository) when git has no stored login.</summary>
-    private void AskToken()
-    {
-        using var form = new Form { Text = "GitHub token for updates", Width = 520, Height = 210, StartPosition = FormStartPosition.CenterScreen, TopMost = true, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
-        var label = new Label { Dock = DockStyle.Top, Height = 70, Padding = new Padding(8),
-            Text = $"Needed only if git on this PC is not signed in to GitHub. Create a fine-grained token with read-only \"Contents\" access to {options.UpdateRepository}. Leave empty to remove it." + (updates.HasSavedToken ? "\n(A token is saved.)" : "") };
-        var box = new TextBox { Dock = DockStyle.Top, UseSystemPasswordChar = true };
-        var ok = new Button { Text = "Save", DialogResult = DialogResult.OK, Dock = DockStyle.Bottom };
-        form.Controls.Add(box); form.Controls.Add(label); form.Controls.Add(ok);
-        form.AcceptButton = ok;
-        if (form.ShowDialog() != DialogResult.OK) return;
-        updates.SaveToken(box.Text);
-        _ = CheckUpdatesAsync();
     }
 
     public Task StopAsync(CancellationToken cancellationToken)

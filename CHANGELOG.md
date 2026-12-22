@@ -69,6 +69,12 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+### Modificato
+- **Aggiornamenti senza token.** Il repository diventa pubblico: l'agent legge le release senza accesso a GitHub. Via la
+  voce *GitHub token for updates…* dalla tray; un token salvato in passato viene cancellato.
+
 ## [4.3.2] - 2026-12-22
 
 ### Cambiato

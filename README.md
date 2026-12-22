@@ -228,15 +228,14 @@ L'agent controlla le **release GitHub** all'avvio e ogni 6 ore e scarica install
   restano.
 - **App**: all'avvio, se il PC ha una versione più nuova, chiede di aggiornare e scarica l'APK direttamente dal PC
   (Android chiede di confermare l'installazione). Anche da *Impostazioni → Aggiornamenti*.
-- Il repository è privato: l'agent usa il login GitHub già salvato da git sul PC (Git Credential Manager) oppure un
-  token impostato dalla tray (*GitHub token for updates…*, token fine-grained con permesso *Contents: read-only*).
+- Le release sono pubbliche: non serve nessun accesso o token GitHub.
 
 ## Installazione
 
 ### 1. PC (Windows 10/11 x64)
 
 1. Dalla pagina [Releases](../../releases) scarica `PcControlCenter-Agent-Setup-x.y.z.exe` e installalo.
-   (In alternativa c'è il pacchetto zip, o la pre-release **latest** con l'ultima build di `main`.)
+   (In alternativa c'è il pacchetto zip.)
 2. All'avvio compare l'icona nella tray. L'agent parte da solo a ogni accesso.
 3. Se Windows lo chiede, consenti l'accesso solo alle **reti private**.
 
@@ -382,7 +381,7 @@ conferma.
 
 ## Rilasci e firma dell'APK
 
-- Ogni push su `main` aggiorna la pre-release **latest** (APK debug + agent zip).
+- Ogni push su `main` fa girare test e build; non pubblica nessuna release.
 - Una release versionata parte da un tag `vX.Y.Z` (si può creare dalla pagina *Releases → Draft a new release*, target
   `main`): il workflow `release.yml` compila installer, zip dell'agent e APK firmato e usa le note del
   [CHANGELOG](CHANGELOG.md).

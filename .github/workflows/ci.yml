@@ -1,6 +1,6 @@
 name: CI
 
-# Minutes budget (private repo, 3000 min/month, Windows runners count x2):
+# Keeps runs short (standard runners are free on a public repository, but slow runs still delay the result):
 # - branches are checked by their pull request only (no second run on push), main on push after the merge;
 # - CI starts only when code or build files change (not docs, scripts or the other workflows);
 # - each job builds only if its own side (or shared/) changed since the last green run (.github/scripts/changed.sh);

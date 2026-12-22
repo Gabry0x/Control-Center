@@ -24,7 +24,7 @@ import java.io.IOException
 import java.security.MessageDigest
 
 /**
- * App updates. The repository is private, so the phone never talks to GitHub: the Windows agent downloads each
+ * App updates. The phone never talks to GitHub: the Windows agent downloads each
  * release and serves its APK over the paired, certificate-pinned connection (GET /api/v1/update/apk).
  * Android always asks the user to confirm the installation; the APK must be signed with the same key as the installed app.
  */
