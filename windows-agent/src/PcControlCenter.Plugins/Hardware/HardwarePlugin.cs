@@ -87,7 +87,7 @@ public sealed class HardwarePlugin(IHardwareMonitor monitor, IApplicationService
             .SelectMany(h => h.OfType(type).Where(x => !PerCore.IsMatch(x.Name) && (keep?.Invoke(h, x) ?? true))
                 .Select(x => (JsonNode)new JsonObject { ["name"] = x.Name, ["hardware"] = h.Name, ["kind"] = h.Kind, ["value"] = Round(x.Value) }))
             .Take(MaxRows).ToArray());
-        json["temperatures"] = Rows("Temperature", (_, x) => x.Value is > -40 and < 150);
+        json["temperatures"] = Temperatures(rep);
         json["fans"] = Rows("Fan");
         json["fanControls"] = Rows("Control");
         json["voltages"] = Rows("Voltage", (h, _) => h.Kind is "motherboard" or "cpu" or "gpu" or "psu");
@@ -100,6 +100,37 @@ public sealed class HardwarePlugin(IHardwareMonitor monitor, IApplicationService
             ["fastestFanRpm"] = Nullable(rep.Hardware.SelectMany(h => h.OfType("Fan")).Select(x => (double?)x.Value).Max()),
         };
         return json;
+    }
+
+    // One row per processor, video card, drive and memory module; a video card's Hot Spot and memory temperatures
+    // travel inside its row. Motherboard chips keep every sensor, because each one measures a different spot.
+    private static JsonArray Temperatures(LhmReport rep)
+    {
+        static bool Sane(LhmSensor x) => x.Value is > -40 and < 150;
+        static JsonObject Row(LhmHardware h, LhmSensor x) =>
+            new() { ["name"] = x.Name, ["hardware"] = h.Name, ["kind"] = h.Kind, ["value"] = Math.Round(x.Value, 1) };
+        var rows = new List<JsonNode>();
+        foreach (var h in rep.Hardware)
+        {
+            var sane = h with { Sensors = h.Sensors.Where(x => Sane(x) && !PerCore.IsMatch(x.Name)).ToList() };
+            if (h.Kind is not ("cpu" or "gpu" or "storage" or "memory"))
+            {
+                rows.AddRange(sane.OfType("Temperature").Select(x => Row(h, x)));
+                continue;
+            }
+            if (sane.MainTemperature is not { } main) continue;
+            var row = Row(h, main);
+            if (h.Kind == "gpu")
+            {
+                var extra = sane.OfType("Temperature").Where(x => x != main &&
+                        (x.Name.Contains("Hot", StringComparison.OrdinalIgnoreCase) || x.Name.Contains("Memory", StringComparison.OrdinalIgnoreCase)))
+                    .Select(x => (JsonNode)new JsonObject { ["name"] = x.Name.Replace("GPU ", ""), ["value"] = Math.Round(x.Value, 1) })
+                    .ToArray();
+                if (extra.Length > 0) row["extra"] = new JsonArray(extra);
+            }
+            rows.Add(row);
+        }
+        return new JsonArray(rows.Take(MaxRows).ToArray());
     }
 
     private static JsonNode? Nullable(double? v) => v is double d && double.IsFinite(d) ? JsonValue.Create(Math.Round(d, 1)) : null;

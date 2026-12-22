@@ -32,22 +32,28 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** One row of the agent's "sensors" block (LibreHardwareMonitor): name, the hardware it belongs to, value. */
-internal data class SensorRow(val name: String, val hardware: String, val kind: String, val value: Double)
+internal data class SensorRow(val name: String, val hardware: String, val kind: String, val value: Double, val extra: String = "")
 
 internal fun JsonElement?.sensorRows(group: String): List<SensorRow> =
     (this.at("sensors", group) as? JsonArray)?.mapNotNull { e ->
         val o = e as? JsonObject ?: return@mapNotNull null
         val v = o.at("value").num() ?: return@mapNotNull null
-        SensorRow(o.at("name").str().orEmpty(), o.at("hardware").str().orEmpty(), o.at("kind").str().orEmpty(), v)
+        val extra = (o.at("extra") as? JsonArray)?.mapNotNull { x ->
+            x.at("value").num()?.let { "%s %.0f°".format(x.at("name").str().orEmpty(), it) }
+        }.orEmpty().joinToString(" · ")
+        SensorRow(o.at("name").str().orEmpty(), o.at("hardware").str().orEmpty(), o.at("kind").str().orEmpty(), v, extra)
     }.orEmpty()
 
 private const val LHM_DOWNLOAD = "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases"
 
-/** "Samsung SSD 980 PRO 1TB" + "Composite Temperature" → "Samsung SSD 980 PRO 1TB"; CPU/GPU rows keep their own name. */
-private fun SensorRow.label(): String = when (kind) {
-    "storage" -> hardware
-    "cpu", "gpu" -> "${shortHardwareName(hardware) ?: hardware} · $name"
-    else -> name
+/**
+ * A part with one row is called by its own name ("RTX 3070"). An agent not updated yet sends several rows per part:
+ * then the sensor is named too, so that they can be told apart.
+ */
+private fun SensorRow.label(all: List<SensorRow>): String {
+    if (kind !in setOf("cpu", "gpu", "storage", "memory")) return name
+    val part = if (kind == "storage") hardware else shortHardwareName(hardware) ?: hardware
+    return if (all.count { it.hardware == hardware } > 1) "$name · $part" else part
 }
 
 /** All temperatures, hottest first, each with the cold→hot bar. */
@@ -64,7 +70,9 @@ internal fun PcTemperaturesWidget(rows: Int) {
         if (temps.isEmpty()) SensorsMissing(hw) else temps.take(rows).forEach { t ->
             Column(Modifier.padding(vertical = 4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(t.label(), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.label(temps), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (t.extra.isNotEmpty()) Text(t.extra, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, modifier = Modifier.padding(horizontal = 6.dp))
                     Text("%.0f°C".format(t.value), style = MaterialTheme.typography.labelLarge.copy(fontFamily = HudType.family),
                         color = when { t.value >= 85 -> Tokens.danger; t.value >= 70 -> Tokens.warn; else -> MaterialTheme.colorScheme.onSurface })
                 }

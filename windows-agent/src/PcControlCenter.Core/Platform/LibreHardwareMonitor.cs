@@ -12,6 +12,25 @@ public sealed record LhmSensor(string Name, string Type, double Value);
 public sealed record LhmHardware(string Name, string Kind, IReadOnlyList<LhmSensor> Sensors)
 {
     public IEnumerable<LhmSensor> OfType(string type) => Sensors.Where(s => s.Type == type);
+
+    /// <summary>The one temperature that stands for this part (GPU core, drive's composite value…); null when it has none.</summary>
+    public LhmSensor? MainTemperature
+    {
+        get
+        {
+            var temps = OfType("Temperature").ToList();
+            var preferred = Kind switch
+            {
+                "cpu" => new[] { "CPU Package", "Core (Tctl/Tdie)", "Tctl/Tdie", "Tdie", "Tctl", "Package", "Core Max", "Core Average", "CPU Cores" },
+                "gpu" => new[] { "GPU Core", "GPU Temperature" },
+                "storage" => new[] { "Composite Temperature", "Temperature", "Temperature #1", "Drive Temperature" },
+                _ => Array.Empty<string>(),
+            };
+            foreach (var name in preferred)
+                if (temps.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } hit) return hit;
+            return temps.FirstOrDefault();
+        }
+    }
 }
 
 /// <summary>Everything LibreHardwareMonitor's web server reported, plus the few values the dashboard shows on its own.</summary>
@@ -128,6 +147,11 @@ public static class LhmParser
         ["Levels"] = "Level", ["Factors"] = "Factor", ["Throughput"] = "Throughput", ["Flows"] = "Flow", ["Energy"] = "Energy",
     };
 
+    // LHM lists fixed thresholds among the temperatures ("Warning Temperature", "Critical Composite Temperature",
+    // "Thermal Sensor High Limit", "Core #1 Distance to TjMax"…): none of them is how hot the part is now.
+    private static readonly System.Text.RegularExpressions.Regex NotAReading =
+        new("Warning|Critical|Limit|Threshold|Resolution|Distance to", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
     private static LhmSensor? ReadSensor(JsonElement leaf, string? group)
     {
         var name = Str(leaf, "Text");
@@ -139,6 +163,7 @@ public static class LhmParser
         if (leaf.TryGetProperty("RawValue", out var raw) && raw.ValueKind == JsonValueKind.Number && raw.TryGetDouble(out var r)) value = r;
         else if (!string.IsNullOrWhiteSpace(formatted)) value = ParseFormatted(formatted);
         if (value is not double v || !double.IsFinite(v)) return null; // "-" / empty while a sensor warms up
+        if (type == "Temperature" && NotAReading.IsMatch(name)) return null;
         return new LhmSensor(name, type, v);
     }
 

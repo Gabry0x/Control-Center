@@ -173,6 +173,7 @@ public class LibreHardwareMonitorTests
         Assert.Equal("ok", sensors["status"]!.GetValue<string>());
         var temps = sensors["temperatures"]!.AsArray().Select(t => t!["name"]!.GetValue<string>()).ToList();
         Assert.Contains("Composite Temperature", temps);
+        Assert.Equal(1, temps.Count(t => t.StartsWith("GPU")));
         Assert.Contains("Motherboard", temps);
         Assert.DoesNotContain("Core #1", temps);
         var fans = sensors["fans"]!.AsArray();
@@ -180,6 +181,31 @@ public class LibreHardwareMonitorTests
         Assert.Equal("GPU Fan 1", fans.Last()!["name"]!.GetValue<string>());
         Assert.Equal(43, sensors["summary"]!["hottestDisk"]!.GetValue<double>());
         Assert.Equal(2, sensors["voltages"]!.AsArray().Count);
+    }
+
+    [Fact]
+    public void One_row_per_part_and_no_thresholds()
+    {
+        static string T(string name, string value, int i) =>
+            $$"""{"Text":"{{name}}","Value":"{{value}}","SensorId":"/x/temperature/{{i}}","Type":"Temperature","RawValue":"{{value}}","Children":[]}""";
+        var data = $$"""
+            {"Text":"Sensor","Children":[{"Text":"PC","ImageURL":"images_icon/computer.png","Children":[
+              {{H("NVIDIA GeForce RTX 2060", "/gpu-nvidia/0", "nvidia.png",
+                  G("Temperatures", "temperature.png", T("GPU Core", "46,0 °C", 0), T("GPU Hot Spot", "59,3 °C", 2)))}},
+              {{H("Example NVMe 240GB", "/nvme/1", "hdd.png",
+                  G("Temperatures", "temperature.png", T("Composite Temperature", "34,0 °C", 0), T("Temperature #2", "33,9 °C", 2),
+                      T("Warning Temperature", "83,0 °C", 10), T("Critical Temperature", "87,0 °C", 11)))}}]}]}
+            """;
+        var report = LhmParser.Parse(data);
+        var na = SensorReading.Missing("%", "x");
+        var snap = new HardwareSnapshot(DateTimeOffset.UtcNow, na, na, na, na, na, na, na, na, null, null, new LhmResult(report, "ok", null));
+        var sensors = HardwarePlugin.ToJson(snap)["sensors"]!;
+        var rows = sensors["temperatures"]!.AsArray();
+        Assert.Equal(new[] { 46.0, 34.0 }, rows.Select(r => r!["value"]!.GetValue<double>()).ToArray());
+        Assert.Equal("Hot Spot", rows[0]!["extra"]![0]!["name"]!.GetValue<string>());
+        Assert.Equal(59.3, rows[0]!["extra"]![0]!["value"]!.GetValue<double>());
+        Assert.Null(rows[1]!["extra"]);
+        Assert.Equal(34, sensors["summary"]!["hottestDisk"]!.GetValue<double>());
     }
 
     [Fact]
