@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.4.1](#441---2026-12-22) | 2026-12-22 | Le note di Aurora collegate tra loro |
 | [4.4.0](#440---2026-12-22) | 2026-12-22 | «Annulla» e Aurora che guarda lo schermo |
 | [4.3.2](#432---2026-12-22) | 2026-12-22 | La memoria di Aurora si apre in Obsidian |
 | [4.3.1](#431---2026-12-22) | 2026-12-22 | Aurora aspetta che il modello sul PC si avvii |
@@ -70,7 +71,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Non rilasciato]
+## [4.4.1] - 2026-12-22
 
 ### Aggiunto
 
