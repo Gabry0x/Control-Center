@@ -41,6 +41,27 @@ Installa ngspice una volta: scarica il pacchetto Windows a 64 bit da
 - **La tensione di rete (230 V) è pericolosa**: qui si simula soltanto. Il circuito vero va fatto controllare da un
   elettricista.
 
+## Lista della spesa e montaggio
+
+Con ogni circuito Aurora salva e apre una pagina `… montaggio.html`: cosa comprare (con il codice colori delle
+resistenze), dove infilare ogni gamba sulla breadboard e quali ponticelli mettere, con le caselle da spuntare.
+Per le tensioni pericolose c'è solo la lista.
+
+## Caricare il programma sulla scheda
+
+«Carica il programma sulla scheda»: Aurora chiede conferma, poi usa lo strumento ufficiale
+[arduino-cli](https://arduino.github.io/arduino-cli/latest/installation/) per caricare lo sketch dell'ultimo circuito
+sulla scheda collegata via USB. Installalo una volta, poi in PowerShell:
+
+```powershell
+arduino-cli core update-index
+arduino-cli core install arduino:avr
+```
+
+Per ESP32 (`esp32:esp32`) e Pico (`rp2040:rp2040`) si aggiunge prima l'indirizzo del loro pacchetto, come spiegano
+[Espressif](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html) e
+[arduino-pico](https://arduino-pico.readthedocs.io/en/latest/install.html).
+
 ## Limiti
 
 - Provato con l'interfaccia di Velxio avviata dai sorgenti e Arduino Uno; **non ancora con l'immagine Docker**, né con

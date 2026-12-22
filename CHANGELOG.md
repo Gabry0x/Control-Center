@@ -78,7 +78,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 ## Non ancora rilasciata
 
 ### Aggiunto
-- Circuiti (sperimentale): Aurora progetta circuiti con il modello sul PC, li simula in Velxio e controlla che diano i risultati attesi. Trasformatori, alimentatori e convertitori DC-DC con ngspice e schema disegnato. Guida: [CIRCUITI.md](documentation/CIRCUITI.md).
+- Circuiti (sperimentale): Aurora progetta circuiti con il modello sul PC, li simula in Velxio e controlla che diano i risultati attesi. Trasformatori, alimentatori e convertitori DC-DC con ngspice e schema disegnato. Lista della spesa, montaggio passo passo su breadboard e caricamento del programma sulla scheda con arduino-cli. Guida: [CIRCUITI.md](documentation/CIRCUITI.md).
 
 ## [4.5.2] - 2026-12-22
 

@@ -71,6 +71,12 @@ public sealed class FakeInput(FakeWindows windows) : IInputService
 }
 
 /// <summary>No Ollama on the test machine: every request fails as "connection refused" would.</summary>
+/// <summary>Tests never touch a real board.</summary>
+public sealed class NoArduino : PcControlCenter.Core.Circuits.IArduinoCli
+{
+    public Task<(bool Ok, string Output)> RunAsync(IReadOnlyList<string> args, CancellationToken ct) => Task.FromResult((false, ""));
+}
+
 /// <summary>Tests never run the real docker.</summary>
 public sealed class NoDocker : PcControlCenter.Core.Circuits.IDocker
 {
@@ -193,7 +199,7 @@ public sealed class TestHost
         Plugins = new PluginManager(Engine, Store, platform: "windows");
         if (builtins)
             foreach (var p in BuiltinPlugins.Create(new PlatformBundle(Apps, Shell, Audio, Keys, Power, new FakeHardware(), 
-                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays(), RecycleBin = Recycle, OllamaHandler = ollama ?? new NoOllama(), StrataTerminal = strata ?? new NoStrata(), StrataHandler = strataHttp ?? new NoOllama(), Docker = new NoDocker(), VelxioHandler = new NoOllama(), Circuits = () => Path.Combine(DataDir, "circuiti"), Screen = screen ?? new UnsupportedScreen(), ScreenCloud = () => screenCloud, CloudModel = cloud, Memory = memory is null ? null : () => memory, Projects = projects }, DataDir))
+                         new PcControlCenter.Platform.Windows.Info.SystemInfoProvider(), Mixer, new PcControlCenter.Platform.Windows.Audio.EqualizerApoBackend(() => EqDir)) { Sonar = sonar, AppIcons = appIcons ?? new UnsupportedAppIcons(), WebSearch = webSearch, Windows = windows ?? new UnsupportedWindows(), Input = input ?? new UnsupportedInput(), PageReader = pageReader, SmartHome = smartHome, Spotify = spotify?.Invoke(Shell), Google = google?.Invoke(Shell), GoogleContext = GoogleContext = googleContext ?? new PcControlCenter.Plugins.Google.GoogleContext(time), Time = time ?? TimeProvider.System, Downloads = () => Path.Combine(DataDir, "downloads"), Pending = pending, Displays = displays ?? new UnsupportedDisplays(), RecycleBin = Recycle, OllamaHandler = ollama ?? new NoOllama(), StrataTerminal = strata ?? new NoStrata(), StrataHandler = strataHttp ?? new NoOllama(), Docker = new NoDocker(), Arduino = new NoArduino(), VelxioHandler = new NoOllama(), Circuits = () => Path.Combine(DataDir, "circuiti"), Screen = screen ?? new UnsupportedScreen(), ScreenCloud = () => screenCloud, CloudModel = cloud, Memory = memory is null ? null : () => memory, Projects = projects }, DataDir))
             {
                 if (p is PcControlCenter.Plugins.Workspaces.WorkspacesPlugin w) { Workspaces = w; w.PlaceTimeout = TimeSpan.FromMilliseconds(300); w.PollInterval = TimeSpan.FromMilliseconds(20); }
                 if (p is PcControlCenter.Plugins.FileSearch.FileSearchPlugin f) FileSearch = f.Service;

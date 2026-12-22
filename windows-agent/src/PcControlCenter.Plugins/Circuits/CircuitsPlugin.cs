@@ -3,7 +3,7 @@ using PcControlCenter.Core.Circuits;
 namespace PcControlCenter.Plugins.Circuits;
 
 /// <summary>"Circuiti": designs a circuit with the model on the PC and opens it in the Velxio simulator.</summary>
-public sealed class CircuitsPlugin(CircuitService service, VelxioSimulator velxio, IShellOpener shell) : BuiltinPlugin
+public sealed class CircuitsPlugin(CircuitService service, VelxioSimulator velxio, Uploader uploader, IShellOpener shell) : BuiltinPlugin
 {
     public const string PluginId = "com.pcc.circuits";
 
@@ -27,6 +27,7 @@ public sealed class CircuitsPlugin(CircuitService service, VelxioSimulator velxi
             {
                 var r = await service.DesignAsync(ctx.RequireString("request"), ct);
                 var drawn = r.Design.Board == PcControlCenter.Core.Circuits.Power.Board;
+                shell.Open(r.Assembly);
                 shell.Open(drawn ? r.File : VelxioSimulator.Url + "/editor");
                 var failed = r.Outcomes.Where(o => !o.Passed).ToList();
                 var state = r.NotChecked is { } why ? $"Ho fatto il circuito, ma non ho controllato i risultati: {why}"
@@ -36,8 +37,26 @@ public sealed class CircuitsPlugin(CircuitService service, VelxioSimulator velxi
                 var where = drawn ? $"Ho aperto lo schema «{Path.GetFileName(r.File)}» (cartella Circuiti)." +
                         (PcControlCenter.Core.Circuits.Power.Dangerous(r.Design) ? " Attenzione, tensione pericolosa: prima di costruirlo fallo controllare da un elettricista." : "")
                     : $"In Velxio scegli Importa e apri «{Path.GetFileName(r.File)}» dalla cartella Circuiti.";
-                return ActionResult.Ok($"{state}. {where}",
+                return ActionResult.Ok($"{state}. {where} Ho aperto anche la lista della spesa con il montaggio passo passo.",
                     new JsonObject { ["parts"] = r.Design.Parts.Count, ["compiled"] = r.Compiled, ["checksPassed"] = r.Outcomes.Count - failed.Count, ["checks"] = r.Outcomes.Count });
+            }
+            catch (InvalidOperationException e) { return ActionResult.Fail(e.Message); }
+        });
+
+        // Writing on the board replaces the program it has: asked first.
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "circuits.upload", Timeout = TimeSpan.FromMinutes(15), Title = "Upload to the board", Category = "circuits", Risk = RiskLevel.Sensitive,
+            Description = "Uploads the program of the last designed circuit to the real board on the USB port (the user is asked first; the board's current program is replaced).",
+            RequiredPermissions = new[] { P.CircuitsDesign }, AiToolName = "upload_circuit_to_board",
+            Parameters = new[] { Builtin.Str("port", "Serial port such as COM3, only if the user names it", required: false, maxLength: 40) },
+        }, async (ctx, ct) =>
+        {
+            try
+            {
+                if (uploader.Latest() is not { } s) return ActionResult.Fail("Non c'è ancora un circuito con un programma: prima fammene progettare uno");
+                var port = await uploader.UploadAsync(s, ctx.GetString("port"), ct);
+                return ActionResult.Ok($"Programma di «{s.Name}» caricato sulla scheda ({port}). Controlla i collegamenti prima di usarla.");
             }
             catch (InvalidOperationException e) { return ActionResult.Fail(e.Message); }
         });

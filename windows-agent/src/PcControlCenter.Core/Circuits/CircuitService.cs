@@ -3,8 +3,14 @@ using PcControlCenter.Core.Documents;
 
 namespace PcControlCenter.Core.Circuits;
 
-/// <summary>A finished design: the project for Velxio, whether its program was built and what the simulation showed.</summary>
-public sealed record CircuitResult(CircuitDesign Design, string File, bool Compiled, IReadOnlyList<CheckOutcome> Outcomes, string? NotChecked = null);
+/// <summary>
+/// A finished design: the project for Velxio (or the drawing), whether its program was built and what the simulation
+/// showed. <c>Assembly</c> is the page with the shopping list and the steps.
+/// </summary>
+public sealed record CircuitResult(CircuitDesign Design, string File, bool Compiled, IReadOnlyList<CheckOutcome> Outcomes, string? NotChecked = null)
+{
+    public string Assembly => Path.ChangeExtension(File, null) + " montaggio.html";
+}
 
 /// <summary>
 /// "Progettami un circuito": the model on the PC writes parts, wires and program (no online tokens), the checks in
@@ -151,6 +157,8 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
     {
         System.IO.File.WriteAllText(Path.ChangeExtension(file, ".md"), Circuit.Summary(d) + "\n## Controlli\n" +
             (notChecked is null ? string.Concat(outcomes.Select(o => $"- {(o.Passed ? "OK" : "NO")}: {o.Description} ({o.Observed})\n")) : $"Non fatti: {notChecked}\n"));
-        return new CircuitResult(d, file, compiled, outcomes, notChecked);
+        var result = new CircuitResult(d, file, compiled, outcomes, notChecked);
+        System.IO.File.WriteAllText(result.Assembly, Circuits.Assembly.Html(d, Circuits.Assembly.Plan(d), outcomes, notChecked));
+        return result;
     }
 }

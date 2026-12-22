@@ -54,6 +54,7 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public HttpMessageHandler? VelxioHandler { get; init; }
     public PcControlCenter.Core.Circuits.ICircuitProbe? CircuitProbe { get; init; }
     public PcControlCenter.Core.Circuits.ISpiceRunner? Spice { get; init; }
+    public PcControlCenter.Core.Circuits.IArduinoCli? Arduino { get; init; }
     /// <summary>Where circuits are saved; null = Documents\Aurora\Circuiti.</summary>
     public Func<string>? Circuits { get; init; }
     /// <summary>Reads web pages as text for get_page_content; null = not available.</summary>
@@ -99,9 +100,11 @@ public static class BuiltinPlugins
         // Circuits: the simulator and the big local model never run together.
         var velxio = new PcControlCenter.Core.Circuits.VelxioSimulator(p.Docker, p.VelxioHandler);
         ollama.BeforeChat = velxio.StopAsync;
+        Func<string> circuitsFolder = p.Circuits ?? (() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Aurora", "Circuiti"));
+        var uploader = new PcControlCenter.Core.Circuits.Uploader(p.Arduino ?? new PcControlCenter.Core.Circuits.ArduinoCli(), circuitsFolder);
         var circuits = new PcControlCenter.Core.Circuits.CircuitService(ollama, ollama.FreeAsync, velxio, p.CircuitProbe ?? new PcControlCenter.Core.Circuits.VelxioProbe(),
             p.Spice ?? new PcControlCenter.Core.Circuits.NgSpiceCli(),
-            p.Circuits ?? (() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Aurora", "Circuiti")), p.Time);
+            circuitsFolder, p.Time);
         var googleContext = p.GoogleContext ?? new Google.GoogleContext(p.Time);
         return new IPlugin[]
     {
@@ -118,7 +121,7 @@ public static class BuiltinPlugins
         new Fridge.FridgePlugin(p.Fridge ?? new PcControlCenter.Core.Fridge.FridgeStore(() => Path.Combine(dataDirectory, "memoria"), p.Time)),
         new Workspaces.WorkspacesPlugin(p.Ambienti ?? new PcControlCenter.Core.Workspaces.AmbienteStore(Path.Combine(dataDirectory, "workspaces", "ambienti.json"), p.Time),
             p.Displays, p.Windows, p.Apps),
-        new Circuits.CircuitsPlugin(circuits, velxio, p.Shell),
+        new Circuits.CircuitsPlugin(circuits, velxio, uploader, p.Shell),
         new Screen.ScreenPlugin(p.Screen, ollama, p.ScreenCloud ?? (() => null)),
         new AudioPlugin(p.Audio, p.Mixer),
         new SonarPlugin(p.Mixer, p.Sonar),

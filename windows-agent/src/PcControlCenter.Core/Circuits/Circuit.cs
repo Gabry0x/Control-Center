@@ -122,6 +122,14 @@ public static class Circuit
         return known is null ? null : (target.Id, known);
     }
 
+    public static string[] PinsOf(string type) => Kinds.TryGetValue(type, out var k) ? k.Pins : Array.Empty<string>();
+
+    /// <summary>A wire end written the one way ("uno.GND.1", "D1.A"); null when the pin does not exist.</summary>
+    public static string? EndName(CircuitDesign d, string end) => End(d, end) is { } e ? $"{e.Part}.{e.Pin}" : null;
+
+    public static (string Board, string Fqbn)? BoardOfKind(string? velxioKind) =>
+        Boards.Values.FirstOrDefault(b => b.Kind == velxioKind) is { } b ? (b.Id, b.Fqbn) : null;
+
     /// <summary>A board pin under the names people use: "GND", "3V3", "D13" on ESP32, "15" on a Pico.</summary>
     private static string? BoardPin(Board board, string pin)
     {
