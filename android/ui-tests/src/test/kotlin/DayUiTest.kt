@@ -64,7 +64,7 @@ class DayUiTest {
     private val out = File(System.getProperty("shots") ?: "build/shots").apply { mkdirs() }
 
     private fun ComposeUiTest.shot(name: String) {
-        waitForIdle()
+        // No waitForIdle: Aurora's orb draws every frame, so tests with it move the clock by hand.
         val roots = onAllNodes(isRoot())
         ImageIO.write(roots[roots.fetchSemanticsNodes().size - 1].captureToImage().toAwtImage(), "png", File(out, "$name.png"))
     }
@@ -105,8 +105,9 @@ class DayUiTest {
     private var orbTaps = 0
 
     @Test fun `home on a phone greets by the hour and the orb opens Aurora`() = runDesktopComposeUiTest(width = 360, height = 2000) {
+        mainClock.autoAdvance = false
         setContent { Dark { Home() } }
-        mainClock.autoAdvance = false; mainClock.advanceTimeBy(1500)
+        mainClock.advanceTimeBy(1500)
         onNodeWithText("Buonasera").assertExists()
         onNodeWithText("20:05").assertExists()
         onNodeWithText("Mario Rossi").assertExists()
@@ -120,6 +121,7 @@ class DayUiTest {
     }
 
     @Test fun `home header on a tablet`() = runDesktopComposeUiTest(width = 1280, height = 420) {
+        mainClock.autoAdvance = false
         setContent { Dark { Column(Modifier.padding(horizontal = 16.dp)) {
             HomeTop("Buongiorno", "Aurora è pronta · DESKTOP-PC01", Tokens.ok, LocalDateTime.of(2026, 12, 22, 8, 5),
                 WeatherNow(4.0, 0, true, "Firenze"), {}, {}, {}) { AuroraHologram(AuroraMode.STANDBY, { 0f }, it) }
@@ -130,7 +132,7 @@ class DayUiTest {
                 Box(Modifier.weight(1f)) { MailCard(GoogleOverview(false), false, 2) }
             }
         } } }
-        mainClock.autoAdvance = false; mainClock.advanceTimeBy(1500)
+        mainClock.advanceTimeBy(1500)
         shot("41-home-tablet")
     }
 
@@ -154,12 +156,13 @@ class DayUiTest {
         listOf(BriefingMailCard("Mario Rossi", "Preventivo", true)), listOf("Bozza capitolo (Tesi), oggi"))
 
     private fun briefing(width: Int, height: Int, spoken: String, name: String, check: ComposeUiTest.() -> Unit) = runDesktopComposeUiTest(width = width, height = height) {
+        mainClock.autoAdvance = false
         setContent { Dark {
             BriefingView(cards, BriefingReveal.of(cards, spoken, false), true, {}, {}, orb = { AuroraHologram(AuroraMode.SPEAKING, { 0.3f }, it) }) {
                 androidx.compose.material3.Text(spoken)
             }
         } }
-        mainClock.autoAdvance = false; mainClock.advanceTimeBy(2000)
+        mainClock.advanceTimeBy(2000)
         check()
         shot(name)
     }
