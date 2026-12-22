@@ -221,7 +221,15 @@ public sealed class FileSearchPlugin(FileSearchService service, IShellOpener she
             {
                 var change = run(service, context.Action);
                 var data = change.NewId is { } id ? new JsonObject { ["id"] = id } : null;
-                return Task.FromResult(change.Ok ? ActionResult.Ok(change.Message, data) : ActionResult.Fail(change.Message));
+                if (!change.Ok) return Task.FromResult(ActionResult.Fail(change.Message));
+                var done = ActionResult.Ok(change.Message, data);
+                // Rename, move and copy are kept by the service; a file in the Recycle Bin is restored from Windows.
+                if (descriptor.Type is "files.rename" or "files.move" or "files.copy") done = done.WithUndo(() =>
+                {
+                    var back = service.UndoLast();
+                    return back.Ok ? ActionResult.Ok(back.Message) : ActionResult.Fail(back.Message);
+                });
+                return Task.FromResult(done);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {

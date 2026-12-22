@@ -35,6 +35,12 @@ public sealed class SystemPlugin(IPowerService power) : BuiltinPlugin
     {
         var delay = ctx.GetInt("delaySeconds") ?? 0;
         power.Execute(op, delay);
-        return ActionResult.Ok(delay > 0 ? $"{title} in {delay} s" : title);
+        var done = ActionResult.Ok(delay > 0 ? $"{title} in {delay} s" : title);
+        // A delayed shutdown or restart can still be stopped.
+        return delay == 0 ? done : done.WithUndo(() =>
+        {
+            power.CancelPending();
+            return ActionResult.Ok(op == PowerOperation.Restart ? "Il riavvio è annullato" : "Lo spegnimento è annullato");
+        });
     });
 }

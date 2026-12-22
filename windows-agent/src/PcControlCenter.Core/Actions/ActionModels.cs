@@ -79,6 +79,15 @@ public sealed record ActionResult
     public IReadOnlyList<string> Errors { get; init; } = Array.Empty<string>();
     public IReadOnlyList<ActionResult>? Steps { get; init; }
 
+    /// <summary>
+    /// How to put things back as they were before this action, for Aurora's "annulla"; null = it cannot be undone.
+    /// Kept in memory only, never serialized or logged.
+    /// </summary>
+    [JsonIgnore] public Func<CancellationToken, Task<ActionResult>>? Undo { get; init; }
+
+    public ActionResult WithUndo(Func<ActionResult> undo) => IsSuccess ? this with { Undo = _ => Task.FromResult(undo()) } : this;
+    public ActionResult WithUndo(Func<CancellationToken, Task<ActionResult>> undo) => IsSuccess ? this with { Undo = undo } : this;
+
     [JsonIgnore] public bool IsSuccess => Status == ActionStatus.Succeeded;
 
     public static ActionResult Ok(string message = "", JsonNode? data = null) => new() { Status = ActionStatus.Succeeded, Message = message, Data = data };

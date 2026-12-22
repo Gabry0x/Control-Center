@@ -36,7 +36,15 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
         }, async (ctx, ct) =>
         {
             var app = ctx.RequireString("application");
-            if (ctx.GetString("path") is not { Length: > 0 } path) return (await Launcher.OpenAsync(app, ctx.PluginConfiguration, ct)).ToResult();
+            if (ctx.GetString("path") is not { Length: > 0 } path)
+            {
+                var outcome = await Launcher.OpenAsync(app, ctx.PluginConfiguration, ct);
+                // Only an app this request started is closed again, never one that was already open.
+                var process = outcome.Window?.ProcessName ?? outcome.Entry?.ProcessName;
+                if (outcome.State is not (LaunchState.Launched or LaunchState.Unverified) || process is null || IsProtected(process)) return outcome.ToResult();
+                return outcome.ToResult().WithUndo(() => apps.Close(process, force: false) > 0
+                    ? ActionResult.Ok($"Chiuso {outcome.Name}") : ActionResult.Fail($"{outcome.Name} non risulta aperto"));
+            }
             return (await Launcher.OpenWithPathAsync(app, Files.FilesPlugin.Resolve(path), ctx.PluginConfiguration, ct)).ToResult();
         });
 
@@ -90,7 +98,9 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
             var processName = _catalog.Resolve(query, ctx.PluginConfiguration)?.ProcessName ?? query;
             if (IsProtected(processName)) return ActionResult.Denied($"'{processName}' is a protected system process");
             var closed = apps.Close(processName, ctx.GetBool("force"));
-            return closed > 0 ? ActionResult.Ok($"Closed {closed} process(es) of {processName}") : ActionResult.Fail($"No running process named '{processName}'");
+            var done = ActionResult.Ok($"Closed {closed} process(es) of {processName}");
+            if (_catalog.Resolve(query, ctx.PluginConfiguration) is { } entry) done = done.WithUndo(() => Reopen(entry));
+            return closed > 0 ? done : ActionResult.Fail($"No running process named '{processName}'");
         });
 
         yield return DelegateActionHandler.Sync(new ActionTypeDescriptor
@@ -298,6 +308,13 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
                 if (plugin.CloseProcess(p) > 0) closed.Add(p);
             return Task.FromResult(ActionResult.Ok($"Closed {closed.Count} app(s) of the '{name}' group: {string.Join(", ", closed.Select(c => c!.ToString()))}", closed));
         }
+    }
+
+    private ActionResult Reopen(AppEntry app)
+    {
+        apps.Launch(app);
+        tracker.Record(app);
+        return ActionResult.Ok($"Riaperto {app.Name} (il lavoro non salvato non torna)");
     }
 
     private static readonly HashSet<string> Protected = new(StringComparer.OrdinalIgnoreCase)

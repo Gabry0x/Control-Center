@@ -187,6 +187,11 @@ gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
 > I proxy che trasformano l'abbonamento Google AI Pro in una API (login di Gemini CLI) non sono supportati: i termini
 > di Gemini CLI lo vietano e l'account rischia la sospensione. Usa la chiave gratuita di AI Studio.
 
+**Annulla e schermo.** Dicendo «annulla» Aurora rimette com'era l'ultima cosa che ha fatto (volume, luci, prese,
+finestre, app, promemoria, file). Con «cos'è questo errore?» guarda il monitor in uso e risponde con il modello sul PC;
+«…chiedilo a Gemini» manda la foto a Gemini solo dopo il tuo sì. Serve un modello che legge le immagini
+(Gemma 3 4B o Qwen4, vedi [Aurora OS](documentation/AURORA-OS.md)).
+
 ### Aurora OS: comandi, ambienti, file, documenti, memoria, progetti
 
 Una scheda dell'app con sei moduli, che si usano anche parlando con Aurora

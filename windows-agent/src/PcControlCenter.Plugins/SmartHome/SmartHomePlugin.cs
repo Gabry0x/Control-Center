@@ -24,6 +24,53 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
 
     private static string Names(IReadOnlyList<SmartDevice> d) => d.Count == 1 ? d[0].Name : $"{d.Count} dispositivi";
 
+    /// <summary>How long a change waits to read how the lights were, for "annulla": a slow device is skipped, not waited for.</summary>
+    private static readonly TimeSpan SnapshotWait = TimeSpan.FromSeconds(1.5);
+
+    private async Task<Dictionary<string, DeviceState>> SnapshotAsync(IReadOnlyList<SmartDevice> targets, CancellationToken ct)
+    {
+        var states = new Dictionary<string, DeviceState>();
+        await Task.WhenAll(targets.Select(async d =>
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(SnapshotWait);
+            try
+            {
+                var s = await service.StateAsync(d, wait.Token).WaitAsync(wait.Token);
+                if (s.Online) lock (states) states[d.Id] = s;
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested && e is not OutOfMemoryException) { }
+        }));
+        return states;
+    }
+
+    /// <summary>Attaches the undo of a brightness or colour change, when at least one light said how it was.</summary>
+    private ActionResult Restorable(ActionResult done, IReadOnlyList<SmartDevice> targets, Dictionary<string, DeviceState> before)
+    {
+        var known = targets.Where(d => before.ContainsKey(d.Id)).ToList();
+        return known.Count == 0 ? done : done.WithUndo(token => RestoreAsync(known, d => (before[d.Id].On, before[d.Id]), token));
+    }
+
+    /// <summary>Puts each device back: colour or white and brightness first (they switch a light on), then on/off.</summary>
+    private async Task<ActionResult> RestoreAsync(IReadOnlyList<SmartDevice> targets, Func<SmartDevice, (bool? On, DeviceState? Light)> previous, CancellationToken ct)
+    {
+        var errors = new List<string>();
+        foreach (var d in targets)
+        {
+            var (on, light) = previous(d);
+            var one = new[] { d };
+            if (light is { Mode: "color", Color: { } hex } && Rgb.TryParse(hex, out var rgb))
+                errors.AddRange(await service.ControlAsync(one, (drv, x, t) => drv.SetColorAsync(x, rgb, t), (thing, spec) => SmartLifeLights.Color(thing, spec, rgb), ct));
+            else if (light is { Mode: "white", ColorTemp: { } k })
+                errors.AddRange(await service.ControlAsync(one, (drv, x, t) => drv.SetColorTempAsync(x, k, t), (thing, spec) => SmartLifeLights.ColorTemp(thing, spec, k), ct));
+            if (light?.Brightness is { } level)
+                errors.AddRange(await service.ControlAsync(one, (drv, x, t) => drv.SetBrightnessAsync(x, level, t), (thing, spec) => SmartLifeLights.Brightness(thing, spec, level), ct));
+            if (on is { } power)
+                errors.AddRange(await service.ControlAsync(one, (drv, x, t) => drv.SetPowerAsync(x, power, t), (thing, spec) => SmartLifeLights.Power(thing, spec, power), ct));
+        }
+        return Report(targets, errors.Distinct().ToList(), $"{Names(targets)} com'era prima");
+    }
+
     protected override IEnumerable<IActionHandler> Build()
     {
         yield return new DelegateActionHandler(new ActionTypeDescriptor
@@ -67,7 +114,12 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
             {
                 // Not a local device: it may be in the Smart Life account (off the LAN, or never synced).
                 var name = await service.SmartLifePowerAsync(null, query, on.Value, ct);
-                return ActionResult.Ok($"{name}: {(on.Value ? "acceso" : "spento")} (via Smart Life)");
+                var wanted = on.Value;
+                return ActionResult.Ok($"{name}: {(wanted ? "acceso" : "spento")} (via Smart Life)").WithUndo(async token =>
+                {
+                    await service.SmartLifePowerAsync(null, query, !wanted, token);
+                    return ActionResult.Ok($"{name} di nuovo {(wanted ? "spento" : "acceso")}");
+                });
             }
             var targets = found.Where(d => d.Kind != DeviceKinds.Remote).ToList();
             if (targets.Count == 0) return ActionResult.Fail("I telecomandi non si accendono: usa i loro tasti");
@@ -80,11 +132,14 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
                 on = st.On != true;
             }
             var target = on.Value;
+            var before = await SnapshotAsync(targets, ct);
             // Smart Life devices that don't answer on the LAN (other network, new IP, local key changed…) get the same
             // command through the account.
             var errors = await service.ControlAsync(targets, (drv, d, t) => drv.SetPowerAsync(d, target, t),
                 (thing, spec) => SmartLifeLights.Power(thing, spec, target), ct);
-            return Report(targets, errors, $"{Names(targets)}: {(target ? "acceso" : "spento")}");
+            // A device that didn't say how it was goes back to the opposite of what was asked.
+            return Report(targets, errors, $"{Names(targets)}: {(target ? "acceso" : "spento")}")
+                .WithUndo(token => RestoreAsync(targets, d => (before.GetValueOrDefault(d.Id)?.On ?? !target, null), token));
         });
 
         yield return new DelegateActionHandler(new ActionTypeDescriptor
@@ -97,9 +152,10 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
         {
             var targets = service.Resolve(ctx.RequireString("device"), DeviceKinds.Light);
             var level = ctx.GetInt("level")!.Value;
+            var before = await SnapshotAsync(targets, ct);
             var errors = await service.ControlAsync(targets, (drv, d, t) => drv.SetBrightnessAsync(d, level, t),
                 (thing, spec) => SmartLifeLights.Brightness(thing, spec, level), ct);
-            return Report(targets, errors, $"{Names(targets)}: {level}%");
+            return Restorable(Report(targets, errors, $"{Names(targets)}: {level}%"), targets, before);
         });
 
         yield return new DelegateActionHandler(new ActionTypeDescriptor
@@ -112,9 +168,10 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
         {
             if (!Rgb.TryParse(ctx.RequireString("color"), out var rgb)) return ActionResult.Fail("Colore non valido: usa #RRGGBB");
             var targets = service.Resolve(ctx.RequireString("device"), DeviceKinds.Light);
+            var before = await SnapshotAsync(targets, ct);
             var errors = await service.ControlAsync(targets, (drv, d, t) => drv.SetColorAsync(d, rgb, t),
                 (thing, spec) => SmartLifeLights.Color(thing, spec, rgb), ct);
-            return Report(targets, errors, $"{Names(targets)}: {rgb.Hex}");
+            return Restorable(Report(targets, errors, $"{Names(targets)}: {rgb.Hex}"), targets, before);
         });
 
         yield return new DelegateActionHandler(new ActionTypeDescriptor
@@ -127,9 +184,10 @@ public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
         {
             var targets = service.Resolve(ctx.RequireString("device"), DeviceKinds.Light);
             var k = ctx.GetInt("kelvin")!.Value;
+            var before = await SnapshotAsync(targets, ct);
             var errors = await service.ControlAsync(targets, (drv, d, t) => drv.SetColorTempAsync(d, k, t),
                 (thing, spec) => SmartLifeLights.ColorTemp(thing, spec, k), ct);
-            return Report(targets, errors, $"{Names(targets)}: {k} K");
+            return Restorable(Report(targets, errors, $"{Names(targets)}: {k} K"), targets, before);
         });
 
         yield return new DelegateActionHandler(new ActionTypeDescriptor

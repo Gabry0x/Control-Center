@@ -65,6 +65,25 @@ public sealed class SonarPlugin(IAudioMixer mixer, ISonarApi? api = null) : Buil
         : FindChannels().TryGetValue(channel, out var ep) ? ep
         : throw new InvalidOperationException($"Sonar '{channel}' device not found. Is SteelSeries GG running with Sonar enabled?");
 
+    private async Task<(int Volume, bool Muted)?> ReadChannelAsync(string channel, CancellationToken ct)
+    {
+        if (api is not null && await api.GetStateAsync(ct) is { } s && s.Channels.TryGetValue(Devices[channel], out var st))
+            return ((int)Math.Round(st.Volume * 100), st.Muted);
+        return FindChannels().TryGetValue(channel, out var ep) ? (ep.Volume, ep.Muted) : null;
+    }
+
+    private async Task SetChannelVolumeAsync(string channel, int level, CancellationToken ct)
+    {
+        if (api is null || !await api.SetVolumeAsync(Devices[channel], level / 100.0, ct))
+            mixer.SetEndpointVolume(Require(channel).Id, level);
+    }
+
+    private async Task SetChannelMuteAsync(string channel, bool mute, CancellationToken ct)
+    {
+        if (api is null || !await api.SetMuteAsync(Devices[channel], mute, ct))
+            mixer.SetEndpointMute(Require(channel).Id, mute);
+    }
+
     // ---- actions
 
     protected override IEnumerable<IActionHandler> Build()
@@ -109,9 +128,14 @@ public sealed class SonarPlugin(IAudioMixer mixer, ISonarApi? api = null) : Buil
         {
             var channel = ctx.RequireString("channel");
             var level = ctx.GetInt("level")!.Value;
-            if (api is null || !await api.SetVolumeAsync(Devices[channel], level / 100.0, ct))
-                mixer.SetEndpointVolume(Require(channel).Id, level);
-            return ActionResult.Ok($"Sonar {channel}: {level}%");
+            var before = (await ReadChannelAsync(channel, ct))?.Volume;
+            await SetChannelVolumeAsync(channel, level, ct);
+            var done = ActionResult.Ok($"Sonar {channel}: {level}%");
+            return before is not { } was ? done : done.WithUndo(async token =>
+            {
+                await SetChannelVolumeAsync(channel, was, token);
+                return ActionResult.Ok($"Sonar {channel} di nuovo al {was}%");
+            });
         });
 
         yield return new DelegateActionHandler(new ActionTypeDescriptor
@@ -124,9 +148,14 @@ public sealed class SonarPlugin(IAudioMixer mixer, ISonarApi? api = null) : Buil
         {
             var channel = ctx.RequireString("channel");
             var mute = ctx.GetBool("mute", true);
-            if (api is null || !await api.SetMuteAsync(Devices[channel], mute, ct))
-                mixer.SetEndpointMute(Require(channel).Id, mute);
-            return ActionResult.Ok($"Sonar {channel} {(mute ? "muted" : "unmuted")}");
+            var before = (await ReadChannelAsync(channel, ct))?.Muted;
+            await SetChannelMuteAsync(channel, mute, ct);
+            var done = ActionResult.Ok($"Sonar {channel} {(mute ? "muted" : "unmuted")}");
+            return before is not { } was ? done : done.WithUndo(async token =>
+            {
+                await SetChannelMuteAsync(channel, was, token);
+                return ActionResult.Ok($"Sonar {channel} di nuovo {(was ? "muto" : "attivo")}");
+            });
         });
 
         yield return new DelegateActionHandler(new ActionTypeDescriptor

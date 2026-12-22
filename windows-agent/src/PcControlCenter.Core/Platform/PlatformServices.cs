@@ -253,3 +253,17 @@ public sealed class UnsupportedRecycleBin : IRecycleBin
     public bool IsSupported => false;
     public void Recycle(string path) => throw new PlatformNotSupportedException("The Recycle Bin exists only on Windows");
 }
+
+/// <summary>A picture of what is on the PC screen, for "cos'è questo errore?". Taken only when the user asks, kept in memory only.</summary>
+public interface IScreenCapture
+{
+    bool IsSupported { get; }
+    /// <summary>JPEG of the monitor in use (the one with the active window), at most <paramref name="maxSide"/> pixels; null when Windows does not allow it (locked PC).</summary>
+    byte[]? CaptureActiveMonitor(int maxSide);
+}
+
+public sealed class UnsupportedScreen : IScreenCapture
+{
+    public bool IsSupported => false;
+    public byte[]? CaptureActiveMonitor(int maxSide) => null;
+}
