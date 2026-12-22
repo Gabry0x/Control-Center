@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.5.2](#452---2026-12-22) | 2026-12-22 | Il widget Note non è più vuoto |
 | [4.5.1](#451---2026-12-22) | 2026-12-22 | Temperature del PC corrette, grafo delle note come in Obsidian, widget Posta e Calendario |
 | [4.5.0](#450---2026-12-22) | 2026-12-22 | Nuovo design: Home, briefing sullo schermo, grafo delle note, Sezioni |
 | [4.4.2](#442---2026-12-22) | 2026-12-22 | Il grafo di Obsidian con l'aspetto di Aurora |
@@ -73,6 +74,14 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.5.2] - 2026-12-22
+
+Basta aggiornare l'app.
+
+### Corretto
+
+- **Widget Note**: nella Home il grafo delle note torna a vedersi. Restava solo il titolo, con sotto il vuoto.
 
 ## [4.5.1] - 2026-12-22
 
