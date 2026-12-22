@@ -53,6 +53,7 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public PcControlCenter.Core.Circuits.IDocker? Docker { get; init; }
     public HttpMessageHandler? VelxioHandler { get; init; }
     public PcControlCenter.Core.Circuits.ICircuitProbe? CircuitProbe { get; init; }
+    public PcControlCenter.Core.Circuits.ISpiceRunner? Spice { get; init; }
     /// <summary>Where circuits are saved; null = Documents\Aurora\Circuiti.</summary>
     public Func<string>? Circuits { get; init; }
     /// <summary>Reads web pages as text for get_page_content; null = not available.</summary>
@@ -99,6 +100,7 @@ public static class BuiltinPlugins
         var velxio = new PcControlCenter.Core.Circuits.VelxioSimulator(p.Docker, p.VelxioHandler);
         ollama.BeforeChat = velxio.StopAsync;
         var circuits = new PcControlCenter.Core.Circuits.CircuitService(ollama, ollama.FreeAsync, velxio, p.CircuitProbe ?? new PcControlCenter.Core.Circuits.VelxioProbe(),
+            p.Spice ?? new PcControlCenter.Core.Circuits.NgSpiceCli(),
             p.Circuits ?? (() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Aurora", "Circuiti")), p.Time);
         var googleContext = p.GoogleContext ?? new Google.GoogleContext(p.Time);
         return new IPlugin[]

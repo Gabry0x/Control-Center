@@ -82,7 +82,7 @@ public static class Circuit
         return new CircuitDesign(
             Text(o["name"]) is { Length: > 0 } n ? n : "Circuito",
             board is null or "" or "none" ? null : board,
-            parts.OfType<JsonObject>().Select(ReadPart).ToList(),
+            parts.OfType<JsonObject>().Select(p => ReadPart(p, board == Power.Board)).ToList(),
             wires.Select(w => w is JsonArray { Count: 2 } a ? new CircuitWire(Text(a[0]) ?? "", Text(a[1]) ?? "")
                 : throw new FormatException("Ogni filo è una coppia [\"parte.pin\",\"parte.pin\"]")).ToList(),
             Text(o["sketch"]) is { Length: > 0 } s && !string.IsNullOrWhiteSpace(s) ? s : null)
@@ -91,10 +91,10 @@ public static class Circuit
         };
     }
 
-    private static CircuitPart ReadPart(JsonObject p)
+    private static CircuitPart ReadPart(JsonObject p, bool spice)
     {
         var type = Text(p["type"]) ?? "";
-        return new CircuitPart(Text(p["id"]) ?? "", TypeOf(type) ?? type, Text(p["value"]))
+        return new CircuitPart(Text(p["id"]) ?? "", spice ? type.ToLowerInvariant() : TypeOf(type) ?? type, Text(p["value"]))
         {
             Props = (p["props"] as JsonObject ?? new JsonObject()).Where(x => x.Value is JsonValue)
                 .ToDictionary(x => x.Key, x => x.Value!.ToString()),
@@ -140,6 +140,7 @@ public static class Circuit
     /// <summary>Mistakes found without simulating: unknown names, loose parts, a short of the supply, LEDs without resistor.</summary>
     public static IReadOnlyList<string> Check(CircuitDesign d)
     {
+        if (d.Board == Power.Board) return Power.Check(d);
         var errors = new List<string>();
         if (d.Board is not null && !Boards.ContainsKey(d.Board)) errors.Add($"Scheda sconosciuta: {d.Board}");
         if (d.Board is not null && d.Sketch is null) errors.Add("Manca il programma (sketch) per la scheda");

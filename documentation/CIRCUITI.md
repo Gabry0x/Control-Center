@@ -27,6 +27,20 @@ docker run -d --name velxio -p 127.0.0.1:3080:80 -v velxio-data:/app/data -v vel
 docker stop velxio
 ```
 
+## Trasformatori, alimentatori e convertitori DC-DC
+
+Velxio non li ha: questi circuiti li simula **ngspice** direttamente, senza Docker, e lo schema è un disegno
+`.svg` che si apre nel browser (accanto ci sono la netlist `.cir` e il riepilogo `.md`). Esempio: «progettami un
+alimentatore 230 V → 5 V con trasformatore e ponte».
+
+Installa ngspice una volta: scarica il pacchetto Windows a 64 bit da
+[ngspice.sourceforge.io](https://ngspice.sourceforge.io/download.html) ed estrai la cartella `Spice64` in `C:\`.
+
+- I moduli buck, boost e buck-boost sono modelli semplificati (tensione, corrente massima e rendimento), senza ripple.
+  Per vedere il ripple si compone il convertitore con mosfet, diodo, induttanza, condensatore e onda PWM.
+- **La tensione di rete (230 V) è pericolosa**: qui si simula soltanto. Il circuito vero va fatto controllare da un
+  elettricista.
+
 ## Limiti
 
 - Provato con l'interfaccia di Velxio avviata dai sorgenti e Arduino Uno; **non ancora con l'immagine Docker**, né con
@@ -37,4 +51,4 @@ docker stop velxio
   A4988, relè, motori passo-passo, servo, display LCD/OLED/TFT/e-paper, sensori, tastiere…). Velxio non ha il
   motore DC semplice. Il contenuto di OLED, TFT ed e-paper non viene controllato in automatico.
 - STM32 e Raspberry Pi Linux in Velxio sono a pagamento e non sono usati.
-- Solo bassa tensione. Una simulazione riuscita non garantisce il circuito reale.
+- Una simulazione riuscita non garantisce il circuito reale.

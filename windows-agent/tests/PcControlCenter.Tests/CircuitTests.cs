@@ -79,7 +79,7 @@ public sealed class CircuitTests : IDisposable
     private CircuitService Service(Model model, Docker docker, List<string> log, ICircuitProbe probe, params string[] compile)
     {
         var velxio = new VelxioSimulator(docker, new Server(compile.Length > 0 ? compile : new[] { "{\"success\":true}" }));
-        return new CircuitService(model, _ => { log.Add("free"); return Task.CompletedTask; }, velxio, probe, () => _dir, TimeProvider.System);
+        return new CircuitService(model, _ => { log.Add("free"); return Task.CompletedTask; }, velxio, probe, new NgSpiceCli(), () => _dir, TimeProvider.System);
     }
 
     [Fact]

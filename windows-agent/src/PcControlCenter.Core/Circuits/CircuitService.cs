@@ -11,13 +11,13 @@ public sealed record CircuitResult(CircuitDesign Design, string File, bool Compi
 /// <see cref="Circuit"/> send mistakes back to it, then the model leaves memory, Velxio builds and runs the program and
 /// the results are compared with the ones expected.
 /// </summary>
-public sealed class CircuitService(ITextModel model, Func<CancellationToken, Task> freeModel, VelxioSimulator velxio, ICircuitProbe probe, Func<string> folder, TimeProvider time)
+public sealed class CircuitService(ITextModel model, Func<CancellationToken, Task> freeModel, VelxioSimulator velxio, ICircuitProbe probe, ISpiceRunner spice, Func<string> folder, TimeProvider time)
 {
     public const int Attempts = 3;
     private readonly SemaphoreSlim _one = new(1, 1);
 
     private static string Instructions =>
-        "Sei un progettista di circuiti elettronici a bassa tensione (mai tensione di rete). Rispondi solo con un oggetto JSON:\n" +
+        "Sei un progettista di circuiti elettronici. Rispondi solo con un oggetto JSON:\n" +
         "{\"name\":\"...\",\"board\":\"uno|nano|mega|esp32|none\",\"parts\":[{\"id\":\"R1\",\"type\":\"resistor\",\"value\":\"220\"}]," +
         "\"wires\":[[\"uno.13\",\"R1.1\"],[\"R1.2\",\"D1.A\"],[\"D1.C\",\"uno.GND.1\"]],\"sketch\":\"void setup(){}\\nvoid loop(){}\",\"checks\":[{\"type\":\"blink\",\"part\":\"D1\"}]}\n" +
         "checks: i risultati che la simulazione deve dare perché il circuito faccia quello che è stato chiesto (almeno uno, massimo 10), " +
@@ -26,6 +26,9 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
         "Con \"press\":\"B1\" il controllo vale tenendo premuto il pulsante B1.\n" +
         "Usa solo questi componenti, con i pin tra parentesi quadre: " + Circuit.PartList + ".\n" +
         "Schede (board) e pin: " + Circuit.BoardList + ".\n" +
+        "Per trasformatori, raddrizzatori, alimentatori e convertitori DC-DC usa \"board\":\"spice\", senza sketch e solo con questi componenti: " +
+        Power.PartList + ". Lì serve un componente ground, i checks sono voltage (su un componente; per trasformatori, ponti e moduli misura l'uscita) " +
+        "o current (su una resistenza), con quantity dc|rms|pp e min o max.\n" +
         "Ogni LED ha una resistenza in serie. I transistor e i mosfet hanno i pin nell'ordine scritto; ogni bobina o relè pilotato da un transistor ha un diodo in antiparallelo; i motori passo-passo si pilotano con a4988 o motor-driver-l293d. Altre impostazioni vanno in \"props\":{\"waveform\":\"square\"}. Valori come \"220\", \"4.7k\", \"100n\", \"10u\". Senza scheda usa power-supply o " +
         "signal-generator e non scrivere lo sketch. Lo sketch è Arduino C++: usa librerie (Servo, Wire, LiquidCrystal…) solo se servono.";
 
@@ -74,6 +77,7 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
     /// <summary>Builds and runs one design. Wrong = what the model has to correct; null when nothing.</summary>
     private async Task<(CircuitResult Result, string? Wrong)> TryAsync(CircuitDesign design, CancellationToken ct)
     {
+        if (design.Board == Power.Board) return await SimulatePowerAsync(design, ct);
         await freeModel(ct);
         await velxio.StartAsync(ct);
         var compiled = false;
@@ -100,19 +104,45 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
         catch (InvalidOperationException e) { return (Report(design, file, compiled, Array.Empty<CheckOutcome>(), e.Message), null); }
     }
 
+    /// <summary>Transformers and converters: ngspice alone, which is small enough to leave the model loaded.</summary>
+    private async Task<(CircuitResult Result, string? Wrong)> SimulatePowerAsync(CircuitDesign design, CancellationToken ct)
+    {
+        var (netlist, nodes, _) = Power.Netlist(design);
+        IReadOnlyList<CheckOutcome> outcomes = Array.Empty<CheckOutcome>();
+        string? notChecked = null, wrong = null;
+        try
+        {
+            outcomes = Power.Evaluate(design, nodes, await spice.TransientAsync(netlist, Power.Vectors(design, nodes), ct));
+            var failed = outcomes.Where(o => !o.Passed).ToList();
+            if (failed.Count > 0) wrong = "La simulazione non dà i risultati attesi: " + string.Join("; ", failed.Select(o => $"{o.Description} → invece {o.Observed}"));
+        }
+        catch (SimulationFailedException e) { (notChecked, wrong) = (e.Message, e.Message); }
+        // ngspice missing: the drawing is still worth having.
+        catch (InvalidOperationException e) { notChecked = e.Message; }
+        var file = Path.ChangeExtension(NewFile(design), ".svg");
+        System.IO.File.WriteAllText(file, Schematic.Svg(design, outcomes));
+        System.IO.File.WriteAllText(Path.ChangeExtension(file, ".cir"), netlist + ".end\n");
+        return (Report(design, file, false, outcomes, notChecked), wrong);
+    }
+
     private static string Short(string s) => s.Length > 300 ? s[..300] + "…" : s;
 
     private CircuitResult Save(CircuitDesign d, bool compiled, IReadOnlyList<CheckOutcome> outcomes, string? notChecked) =>
         Report(d, Write(d), compiled, outcomes, notChecked);
 
-    private string Write(CircuitDesign d)
+    private string NewFile(CircuitDesign d)
     {
         var dir = folder();
         Directory.CreateDirectory(dir);
         var safe = new StringBuilder();
         foreach (var c in d.Name.Take(50)) safe.Append(char.IsLetterOrDigit(c) || c is ' ' or '-' ? c : '-');
         var name = safe.ToString().Trim(' ', '-') is { Length: > 0 } n ? n : "circuito";
-        var file = Path.Combine(dir, $"{name} {time.GetLocalNow():yyyy-MM-dd HHmmss-fff}.vlx");
+        return Path.Combine(dir, $"{name} {time.GetLocalNow():yyyy-MM-dd HHmmss-fff}.vlx");
+    }
+
+    private string Write(CircuitDesign d)
+    {
+        var file = NewFile(d);
         System.IO.File.WriteAllText(file, Circuit.ToVlx(d, time.GetUtcNow()).ToJsonString());
         return file;
     }
