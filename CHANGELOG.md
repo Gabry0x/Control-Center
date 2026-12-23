@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.6.2](#462---2026-12-23) | 2026-12-23 | Dei circuiti resta solo il tentativo migliore |
 | [4.6.1](#461---2026-12-23) | 2026-12-23 | Il simulatore dei circuiti anche su un secondo PC |
 | [4.6.0](#460---2026-12-22) | 2026-12-22 | Aurora progetta e simula circuiti, lavori pesanti su Kaggle |
 | [4.5.2](#452---2026-12-22) | 2026-12-22 | Il widget Note non è più vuoto |
@@ -77,7 +78,11 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Non rilasciato]
+## [4.6.2] - 2026-12-23
+
+Aggiornare l'agent sul PC (e l'app, che ha lo stesso numero di versione).
+
+### Corretto
 
 - Circuiti: nella cartella resta solo il tentativo riuscito meglio, non anche quelli corretti per strada.
 
@@ -1392,6 +1397,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.6.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.2
 [4.6.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.1
 [4.6.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.0
 [4.0.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.0.1
