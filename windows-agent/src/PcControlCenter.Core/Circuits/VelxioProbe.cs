@@ -21,6 +21,9 @@ public interface ICircuitProbe
 /// </summary>
 public sealed class VelxioProbe(string url = VelxioSimulator.Url, string? browser = null, params string[] browserArgs) : ICircuitProbe
 {
+    /// <summary>Where the simulator is, asked at each run; null = the address given to the constructor.</summary>
+    public Func<string>? Address { get; init; }
+
     public TimeSpan Wait { get; init; } = TimeSpan.FromMinutes(10);
 
     private static string? Installed() => new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles }
@@ -46,7 +49,7 @@ public sealed class VelxioProbe(string url = VelxioSimulator.Url, string? browse
             using var socket = new ClientWebSocket();
             await socket.ConnectAsync(await PageAsync(profile, limit.Token), limit.Token);
             var page = new Session(socket);
-            await page.SendAsync("Page.navigate", new JsonObject { ["url"] = url + "/editor" }, limit.Token);
+            await page.SendAsync("Page.navigate", new JsonObject { ["url"] = (Address?.Invoke() ?? url) + "/editor" }, limit.Token);
             await page.EvaluateAsync("(async()=>{while(!document.querySelector('input[type=file][accept*=\".vlx\"]')||!document.querySelector('.tb-btn-run'))" +
                 "await new Promise(r=>setTimeout(r,200));return 1})()", limit.Token);
             var root = (await page.SendAsync("DOM.getDocument", new JsonObject(), limit.Token))["root"]!["nodeId"]!.GetValue<int>();

@@ -84,7 +84,8 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
     private async Task<(CircuitResult Result, string? Wrong)> TryAsync(CircuitDesign design, CancellationToken ct)
     {
         if (design.Board == Power.Board) return await SimulatePowerAsync(design, ct);
-        await freeModel(ct);
+        // On another PC the simulator takes no memory from the model.
+        if (!velxio.Remote) await freeModel(ct);
         await velxio.StartAsync(ct);
         var compiled = false;
         if (Circuit.Fqbn(design) is { } fqbn)

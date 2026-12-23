@@ -31,7 +31,7 @@ public sealed class CircuitsPlugin(CircuitService service, VelxioSimulator velxi
                 var r = await service.DesignAsync(ctx.RequireString("request"), ct);
                 var drawn = r.Design.Board == PcControlCenter.Core.Circuits.Power.Board;
                 shell.Open(r.Assembly);
-                shell.Open(drawn ? r.File : VelxioSimulator.Url + "/editor");
+                shell.Open(drawn ? r.File : velxio.Address + "/editor");
                 var failed = r.Outcomes.Where(o => !o.Passed).ToList();
                 var state = r.NotChecked is { } why ? $"Ho fatto il circuito, ma non ho controllato i risultati: {why}"
                     : failed.Count > 0 ? $"Attenzione: {failed.Count} risultati su {r.Outcomes.Count} non sono quelli attesi: " +
@@ -74,7 +74,7 @@ public sealed class CircuitsPlugin(CircuitService service, VelxioSimulator velxi
             try
             {
                 await velxio.StopAsync(ct);
-                return ActionResult.Ok("Simulatore chiuso");
+                return ActionResult.Ok(velxio.Remote ? "Il simulatore è sull'altro PC e resta acceso: qui non occupa memoria" : "Simulatore chiuso");
             }
             catch (InvalidOperationException e) { return ActionResult.Fail(e.Message); }
         });

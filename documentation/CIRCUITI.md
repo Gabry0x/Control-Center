@@ -19,6 +19,8 @@ oppure quando dici «chiudi il simulatore».
 
 ## Installazione (una volta sola)
 
+Se il simulatore sta su un altro computer, salta questa parte e segui [Velxio su un secondo PC](#velxio-su-un-secondo-pc).
+
 1. Installa [Docker Desktop](https://www.docker.com/products/docker-desktop/) (4.37 o più recente).
 2. In PowerShell (scarica alcuni GB; il simulatore è visibile solo dal tuo PC):
 
@@ -26,6 +28,69 @@ oppure quando dici «chiudi il simulatore».
 docker run -d --name velxio -p 127.0.0.1:3080:80 -v velxio-data:/app/data -v velxio-arduino-libs:/root/.arduino15 -v velxio-arduino-user-libs:/root/Arduino -v velxio-ccache:/var/cache/ccache -v velxio-build:/var/lib/velxio-build ghcr.io/davidmonterocrespo24/velxio:master
 docker stop velxio
 ```
+
+## Velxio su un secondo PC
+
+Il simulatore può stare su un altro computer (anche un i5 con 8 GB): così non occupa memoria sul PC di Aurora, che
+non deve nemmeno scaricare il modello. I due PC si parlano con [Tailscale](https://tailscale.com/download/windows):
+nessuna porta aperta sul router e niente in chiaro in rete. Velxio non ha password, quindi non va mai esposto su
+internet (non usare `tailscale funnel`).
+
+### Sul secondo PC (Windows 10)
+
+1. **Controlli.** Premi `Win+R`, scrivi `winver`: serve la versione **22H2** (build 19045) con gli aggiornamenti
+   installati. In Gestione attività → Prestazioni → CPU, **Virtualizzazione** deve essere «Abilitata» (se no, si
+   attiva nel BIOS/UEFI: Intel VT-x). Per Windows 10 Docker
+   [dichiara supportate](https://docs.docker.com/desktop/setup/install/windows-install/) solo le edizioni Pro,
+   Enterprise ed Education: con la Home può non funzionare.
+2. **WSL 2.** In PowerShell **come amministratore**, poi riavvia:
+
+   ```powershell
+   wsl --install --no-distribution
+   ```
+
+   Dopo il riavvio `wsl --update`; `wsl --version` deve dare almeno 2.1.5.
+3. **Limite di memoria** (circa 3 GB per Docker):
+
+   ```powershell
+   Set-Content "$env:USERPROFILE\.wslconfig" "[wsl2]`nmemory=3GB`nswap=4GB"
+   wsl --shutdown
+   ```
+
+4. **Docker Desktop** (4.37 o più recente): [scaricalo](https://docs.docker.com/desktop/setup/install/windows-install/),
+   installalo lasciando «Use WSL 2», riavvia se lo chiede e aprilo. In Settings → General attiva
+   **Start Docker Desktop when you sign in to your computer**.
+5. **Velxio** (scarica alcuni GB). Resta visibile solo da questo PC (`127.0.0.1`) e riparte da solo:
+
+   ```powershell
+   docker run -d --name velxio --restart unless-stopped -p 127.0.0.1:3080:80 -v velxio-data:/app/data -v velxio-arduino-libs:/root/.arduino15 -v velxio-arduino-user-libs:/root/Arduino -v velxio-ccache:/var/cache/ccache -v velxio-build:/var/lib/velxio-build ghcr.io/davidmonterocrespo24/velxio:master
+   ```
+
+   Aprendo `http://localhost:3080` deve comparire Velxio.
+6. **Tailscale.** Installalo e accedi con lo **stesso account** del PC di Aurora. Poi:
+
+   ```powershell
+   tailscale serve --bg 3080
+   ```
+
+   La prima volta ti dà un link per attivare i certificati HTTPS: aprilo, accetta e ripeti il comando. Il comando
+   scrive l'indirizzo, tipo `https://nome-pc.nome-rete.ts.net`: lo vedono solo i tuoi dispositivi Tailscale.
+   Il nome del PC e della rete finiscono nel registro pubblico dei certificati: se contengono il tuo nome, cambiali
+   prima dal [pannello di Tailscale](https://login.tailscale.com/admin/machines).
+7. In Impostazioni → Sistema → Alimentazione imposta **Sospensione: Mai** (con il cavo di alimentazione), altrimenti
+   il simulatore non risponde. Dopo un riavvio bisogna accedere a Windows perché Docker riparta.
+
+### Sul PC di Aurora
+
+Con Tailscale acceso, apri l'indirizzo del punto 6 nel browser: deve comparire Velxio. Poi scrivilo nel file che
+l'agent legge (vale subito, senza riavviare):
+
+```powershell
+Set-Content "$env:LOCALAPPDATA\PcControlCenter\velxio.txt" "https://nome-pc.nome-rete.ts.net"
+```
+
+Qui Docker non serve più. Per tornare al simulatore locale cancella il file. Spegnere il simulatore si fa sul secondo
+PC (`docker stop velxio`).
 
 ## Trasformatori, alimentatori e convertitori DC-DC
 
@@ -70,6 +135,7 @@ Per ESP32 (`esp32:esp32`) e Pico (`rp2040:rp2040`) si aggiunge prima l'indirizzo
 
 ## Limiti
 
+- Il secondo PC è provato solo con un simulatore finto: la configurazione vera (Windows 10, Tailscale) no.
 - Provato con l'interfaccia di Velxio avviata dai sorgenti e Arduino Uno; **non ancora con l'immagine Docker**, né con
   ESP32 e Pico, né con il modello vero sul PC.
 - I risultati attesi li scrive il modello a partire dalla tua richiesta: leggi nel `.md` che cosa ha controllato.

@@ -100,11 +100,12 @@ public static class BuiltinPlugins
         fileSearch.Embedder ??= new PcControlCenter.Core.FileSearch.OllamaEmbedder(ollama, p.Time, () => fileSearch.Folders.Options.ImagesByMeaning);
         var documents = new PcControlCenter.Core.Documents.DocumentService(fileSearch);
         // Circuits: the simulator and the big local model never run together.
-        var velxio = new PcControlCenter.Core.Circuits.VelxioSimulator(p.Docker, p.VelxioHandler);
+        var velxio = new PcControlCenter.Core.Circuits.VelxioSimulator(p.Docker, p.VelxioHandler,
+            () => PcControlCenter.Core.Circuits.VelxioSimulator.ReadAddress(Path.Combine(dataDirectory, "velxio.txt")));
         ollama.BeforeChat = velxio.StopAsync;
         Func<string> circuitsFolder = p.Circuits ?? (() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Aurora", "Circuiti"));
         var uploader = new PcControlCenter.Core.Circuits.Uploader(p.Arduino ?? new PcControlCenter.Core.Circuits.ArduinoCli(), circuitsFolder);
-        var circuits = new PcControlCenter.Core.Circuits.CircuitService(ollama, ollama.FreeAsync, velxio, p.CircuitProbe ?? new PcControlCenter.Core.Circuits.VelxioProbe(),
+        var circuits = new PcControlCenter.Core.Circuits.CircuitService(ollama, ollama.FreeAsync, velxio, p.CircuitProbe ?? new PcControlCenter.Core.Circuits.VelxioProbe { Address = () => velxio.Address },
             p.Spice ?? new PcControlCenter.Core.Circuits.NgSpiceCli(),
             circuitsFolder, p.Time);
         var googleContext = p.GoogleContext ?? new Google.GoogleContext(p.Time);

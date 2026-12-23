@@ -127,6 +127,41 @@ public sealed class CircuitTests : IDisposable
         Assert.Equal(new[] { "stop velxio" }, docker.Calls);
     }
 
+    [Fact]
+    public async Task A_simulator_on_another_pc_needs_no_docker_here_and_keeps_the_model()
+    {
+        var log = new List<string>();
+        var server = new Server("{\"success\":true}");
+        var velxio = new VelxioSimulator(new Docker(log), server, () => " https://altro-pc.example.ts.net/ ");
+        var service = new CircuitService(new Model(log, Blink), _ => { log.Add("free"); return Task.CompletedTask; }, velxio, new Probe(), new NgSpiceCli(), () => _dir, TimeProvider.System);
+        var r = await service.DesignAsync("led che lampeggia", default);
+        await velxio.StopAsync(default);
+        Assert.True(r.Compiled);
+        Assert.Equal(new[] { "model" }, log);
+        Assert.Equal("https://altro-pc.example.ts.net", velxio.Address);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void Without_an_address_the_simulator_is_on_this_pc(string? written)
+    {
+        var velxio = new VelxioSimulator(elsewhere: () => written);
+        Assert.False(velxio.Remote);
+        Assert.Equal(VelxioSimulator.Url, velxio.Address);
+    }
+
+    [Fact]
+    public void The_address_file_is_read_and_a_wrong_one_is_refused()
+    {
+        Directory.CreateDirectory(_dir);
+        var file = Path.Combine(_dir, "velxio.txt");
+        Assert.Null(VelxioSimulator.ReadAddress(file));
+        File.WriteAllText(file, "# secondo PC\n\nhttps://altro-pc.example.ts.net\n");
+        Assert.Equal("https://altro-pc.example.ts.net", VelxioSimulator.ReadAddress(file));
+        Assert.Throws<InvalidOperationException>(() => new VelxioSimulator(elsewhere: () => "altro-pc").Address);
+    }
+
     private sealed class RecordingDocker : IDocker
     {
         public List<string> Calls { get; } = new();

@@ -76,6 +76,11 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+- Circuiti: il simulatore Velxio può stare su un secondo PC, collegato con Tailscale (indirizzo in `velxio.txt`,
+  guida in `documentation/CIRCUITI.md`).
+
 ## [4.6.0] - 2026-12-22
 
 Aggiornare sia l'agent sul PC sia l'app.
