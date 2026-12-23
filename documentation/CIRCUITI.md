@@ -11,6 +11,7 @@ Chiedi ad Aurora, per esempio: «progettami un circuito con Arduino Uno: un LED 
    lampeggiano, testo sul monitor seriale o sul display LCD, angolo dei servo, movimento dei motori passo-passo,
    tensioni e correnti sui voltmetri e amperometri, anche tenendo premuto un pulsante. Se qualcosa non torna, o il
    simulatore segnala troppa corrente, il modello corregge (fino a tre tentativi).
+   Salva e mostra solo il tentativo riuscito meglio: gli altri non restano nella cartella.
 5. Salva il progetto in `Documenti\Aurora\Circuiti` (`.vlx` e un `.md` con componenti, collegamenti ed esito dei
    controlli) e apre Velxio nel browser: **Importa → scegli il file `.vlx` → Avvia**.
 

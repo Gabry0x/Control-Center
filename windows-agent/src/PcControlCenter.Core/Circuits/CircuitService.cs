@@ -21,6 +21,8 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
 {
     public const int Attempts = 3;
     private readonly SemaphoreSlim _one = new(1, 1);
+    /// <summary>The files (without extension) written by the request in progress: only the one returned stays.</summary>
+    private readonly List<string> _tries = new();
 
     private static string Instructions =>
         "Sei un progettista di circuiti elettronici. Rispondi solo con un oggetto JSON:\n" +
@@ -41,10 +43,10 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
     public async Task<CircuitResult> DesignAsync(string request, CancellationToken ct)
     {
         if (!await _one.WaitAsync(0, ct)) throw new InvalidOperationException("Sto già progettando un circuito");
+        CircuitResult? best = null, kept = null;
         try
         {
             var ask = request;
-            CircuitResult? best = null;
             for (var attempt = 1; ; attempt++)
             {
                 CircuitDesign? design = null;
@@ -62,7 +64,7 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
                 if (problem.Length == 0)
                 {
                     var (result, wrong) = await TryAsync(design!, ct);
-                    if (wrong is null) return result;
+                    if (wrong is null) return kept = result;
                     // Of the tries that fell short, keep the one that got furthest.
                     if (best is null || Score(result) >= Score(best)) best = result;
                     problem = wrong;
@@ -75,7 +77,22 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
                     "Cambia i checks solo se non corrispondono alla richiesta.";
             }
         }
-        finally { _one.Release(); }
+        finally
+        {
+            // Also when the request breaks off halfway: the best so far is what stays.
+            RemoveOtherTries((kept ?? best)?.File);
+            _one.Release();
+        }
+    }
+
+    private void RemoveOtherTries(string? keep)
+    {
+        var stays = Path.ChangeExtension(keep, null);
+        foreach (var name in _tries.Where(n => n != stays))
+            foreach (var end in new[] { ".vlx", ".svg", ".cir", ".md", " montaggio.html" })
+                try { System.IO.File.Delete(name + end); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        _tries.Clear();
     }
 
     private static int Score(CircuitResult r) => (r.Compiled ? 1000 : 0) + r.Outcomes.Count(o => o.Passed);
@@ -144,7 +161,9 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
         var safe = new StringBuilder();
         foreach (var c in d.Name.Take(50)) safe.Append(char.IsLetterOrDigit(c) || c is ' ' or '-' ? c : '-');
         var name = safe.ToString().Trim(' ', '-') is { Length: > 0 } n ? n : "circuito";
-        return Path.Combine(dir, $"{name} {time.GetLocalNow():yyyy-MM-dd HHmmss-fff}.vlx");
+        var path = Path.Combine(dir, $"{name} {time.GetLocalNow():yyyy-MM-dd HHmmss-fff}");
+        _tries.Add(path);
+        return path + ".vlx";
     }
 
     private string Write(CircuitDesign d)

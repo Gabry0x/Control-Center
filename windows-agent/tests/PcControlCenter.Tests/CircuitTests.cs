@@ -162,6 +162,21 @@ public sealed class CircuitTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => new VelxioSimulator(elsewhere: () => "altro-pc").Address);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Only_the_best_try_stays_on_disk(bool lastPasses)
+    {
+        var log = new List<string>();
+        var off = new double[] { 0, 0, 0 };
+        var probe = new Probe(off, off, lastPasses ? new double[] { 0, 1, 0 } : off);
+        var r = await Service(new Model(log, Blink, Blink, Blink), new Docker(log), log, probe).DesignAsync("led", default);
+        Assert.Equal(lastPasses, r.Outcomes.All(o => o.Passed));
+        var name = Path.GetFileNameWithoutExtension(r.File);
+        Assert.Equal(new[] { name + " montaggio.html", name + ".md", name + ".vlx" },
+            Directory.GetFiles(_dir).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal));
+    }
+
     private sealed class RecordingDocker : IDocker
     {
         public List<string> Calls { get; } = new();

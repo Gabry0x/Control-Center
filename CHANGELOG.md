@@ -77,6 +77,10 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+- Circuiti: nella cartella resta solo il tentativo riuscito meglio, non anche quelli corretti per strada.
+
 ## [4.6.1] - 2026-12-23
 
 Aggiornare l'agent sul PC (e l'app, che ha lo stesso numero di versione).
