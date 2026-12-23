@@ -177,6 +177,34 @@ public sealed class CircuitTests : IDisposable
             Directory.GetFiles(_dir).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public void The_drawing_shows_values_and_where_every_wire_goes()
+    {
+        var svg = Schematic.Wired(Circuit.Parse(Blink));
+        System.Xml.Linq.XDocument.Parse(svg);
+        Assert.Contains(">220 Ω<", svg);
+        Assert.Contains("Arduino Uno", svg);
+        Assert.Contains("→ R1 1", svg);
+        Assert.Contains("da pin 13", svg);
+        Assert.Contains(">GND<", svg);
+        Assert.Equal("4,7 kΩ", Schematic.Quantity("4.7k", "Ω"));
+        Assert.Equal("10 µF", Schematic.Quantity("10uF", "F"));
+    }
+
+    [Fact]
+    public async Task A_change_starts_from_the_circuit_just_made()
+    {
+        var log = new List<string>();
+        var model = new Model(log, Blink, Blink);
+        var service = Service(model, new Docker(log), log);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.DesignAsync("led verde", default, change: true));
+        await service.DesignAsync("led che lampeggia", default);
+        await service.DesignAsync("usa il pin 12", default, change: true);
+        Assert.Contains("led che lampeggia", model.Asked[1]);
+        Assert.Contains("usa il pin 12", model.Asked[1]);
+        Assert.Contains("\"R1\"", model.Asked[1]);
+    }
+
     private sealed class RecordingDocker : IDocker
     {
         public List<string> Calls { get; } = new();

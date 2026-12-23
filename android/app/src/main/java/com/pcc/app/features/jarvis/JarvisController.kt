@@ -141,6 +141,7 @@ class JarvisController(
                 when (type) {
                     "speak" -> onSpeak(data as? JsonObject)
                     "briefing" -> onBriefing(data)
+                    "circuit" -> ((data as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull?.let { _circuitEvents.tryEmit(it) }
                     else -> _ui.update { JarvisReducer.apply(it, type, data) }
                 }
             }
@@ -169,6 +170,10 @@ class JarvisController(
     /** A briefing this phone asked for is starting: its screen opens. */
     val briefingEvents: SharedFlow<Unit> = _briefingEvents.asSharedFlow()
     private var speechBefore: Int? = null
+
+    private val _circuitEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    /** Aurora has just made a circuit (its id): the preview opens. */
+    val circuitEvents: SharedFlow<String> = _circuitEvents.asSharedFlow()
 
     private fun onBriefing(data: kotlinx.serialization.json.JsonElement?) {
         // Every phone connected to the PC gets the event: only the one that asked shows it.

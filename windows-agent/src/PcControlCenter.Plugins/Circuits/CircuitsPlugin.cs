@@ -21,14 +21,18 @@ public sealed class CircuitsPlugin(CircuitService service, VelxioSimulator velxi
         yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "circuits.design", Timeout = TimeSpan.FromMinutes(15), Title = "Design circuit", Category = "circuits",
-            Description = "Designs an electronic circuit (schematic, wiring, Arduino/ESP32 program) and opens the simulator. Pass the user's request with every detail; do not design it yourself.",
+            Description = "Designs an electronic circuit (schematic, wiring, Arduino/ESP32 program) and opens the simulator. Pass the user's request with every detail; do not design it yourself. To modify the circuit just designed, pass only the change asked and change=true.",
             RequiredPermissions = new[] { P.CircuitsDesign }, AiToolName = "design_circuit",
-            Parameters = new[] { Builtin.Str("request", "What the circuit must do, in the user's words", maxLength: 2000) with { Private = true } },
+            Parameters = new[]
+            {
+                Builtin.Str("request", "What the circuit must do, or what to change, in the user's words", maxLength: 2000) with { Private = true },
+                new ParameterSpec { Name = "change", Kind = ParameterKind.Boolean, Required = false, Description = "true to modify the circuit just designed" },
+            },
         }, async (ctx, ct) =>
         {
             try
             {
-                var r = await service.DesignAsync(ctx.RequireString("request"), ct);
+                var r = await service.DesignAsync(ctx.RequireString("request"), ct, ctx.GetBool("change"));
                 var drawn = r.Design.Board == PcControlCenter.Core.Circuits.Power.Board;
                 shell.Open(r.Assembly);
                 shell.Open(drawn ? r.File : velxio.Address + "/editor");
@@ -40,8 +44,8 @@ public sealed class CircuitsPlugin(CircuitService service, VelxioSimulator velxi
                 var where = drawn ? $"Ho aperto lo schema «{Path.GetFileName(r.File)}» (cartella Circuiti)." +
                         (PcControlCenter.Core.Circuits.Power.Dangerous(r.Design) ? " Attenzione, tensione pericolosa: prima di costruirlo fallo controllare da un elettricista." : "")
                     : $"In Velxio scegli Importa e apri «{Path.GetFileName(r.File)}» dalla cartella Circuiti.";
-                return ActionResult.Ok($"{state}. {where} Ho aperto anche la lista della spesa con il montaggio passo passo.",
-                    new JsonObject { ["parts"] = r.Design.Parts.Count, ["compiled"] = r.Compiled, ["checksPassed"] = r.Outcomes.Count - failed.Count, ["checks"] = r.Outcomes.Count });
+                return ActionResult.Ok($"{state}. {where} Ho aperto anche la lista della spesa con il montaggio passo passo. Va bene così o vuoi cambiare qualcosa?",
+                    new JsonObject { ["id"] = Path.GetFileNameWithoutExtension(r.File), ["parts"] = r.Design.Parts.Count, ["compiled"] = r.Compiled, ["checksPassed"] = r.Outcomes.Count - failed.Count, ["checks"] = r.Outcomes.Count });
             }
             catch (InvalidOperationException e) { return ActionResult.Fail(e.Message); }
         });

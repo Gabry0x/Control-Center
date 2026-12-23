@@ -122,6 +122,9 @@ public static class Circuit
         return known is null ? null : (target.Id, known);
     }
 
+    /// <summary>A board's pins in the order they have on it.</summary>
+    public static string[] BoardPins(string board) => Boards.TryGetValue(board, out var b) ? b.Pins : Array.Empty<string>();
+
     public static string[] PinsOf(string type) => Kinds.TryGetValue(type, out var k) ? k.Pins : Array.Empty<string>();
 
     /// <summary>A wire end written the one way ("uno.GND.1", "D1.A"); null when the pin does not exist.</summary>

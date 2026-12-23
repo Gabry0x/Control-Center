@@ -1,164 +1,340 @@
 using System.Globalization;
 using System.Security;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace PcControlCenter.Core.Circuits;
 
 /// <summary>
-/// The drawing of a circuit (<c>Svg</c> for a <see cref="Power"/> one, <c>Wired</c> for one with a board): parts in a row, one horizontal line for each net below them and the
-/// pins going down to it (a dot where they join). Always correct, whatever the circuit.
+/// The drawing of a circuit (<c>Svg</c> for a <see cref="Power"/> one, <c>Wired</c> for one with a board): the board (or
+/// the sources) on the left, the parts drawn as they look on the right, and between them one coloured wire for each
+/// net. Every pin has its own height and every net its own vertical track, so two wires never lie on each other,
+/// whatever the circuit; at each end a label says where the wire goes.
 /// </summary>
-public static class Schematic
+public static partial class Schematic
 {
-    private const int Slot = 170, Top = 130, FirstNet = 250, NetGap = 34;
+    private const int Row = 44, Track = 20, Labels = 92, Margin = 20, LeftWidth = 170, RightWidth = 210;
 
-    public static string Svg(CircuitDesign d, IReadOnlyList<CheckOutcome> outcomes)
+    public static string Svg(CircuitDesign d, IReadOnlyList<CheckOutcome> outcomes) => Draw(d, outcomes, title: true);
+
+    public static string Wired(CircuitDesign d) => Draw(d, Array.Empty<CheckOutcome>(), title: false);
+
+    private sealed record Pin(string End, string Name, double X, double Y, bool Left);
+
+    private static string Draw(CircuitDesign d, IReadOnlyList<CheckOutcome> outcomes, bool title)
     {
-        var parts = d.Parts.Where(p => !p.Type.Equals("ground", StringComparison.OrdinalIgnoreCase)).ToList();
-        var nets = Power.Nets(d).Nets.Where(n => n.Count > 1).ToList();
-        bool Grounded(IReadOnlyList<string> net) => net.Any(x => d.Parts.Any(p => p.Type.Equals("ground", StringComparison.OrdinalIgnoreCase) && x == p.Id + ".G"));
-        nets = nets.OrderBy(n => Grounded(n) ? 1 : 0).ToList();
-        var width = Math.Max(640, parts.Count * Slot + 80);
-        var bottom = FirstNet + nets.Count * NetGap + 30;
-        var height = bottom + 30 + outcomes.Count * 22 + (Power.Dangerous(d) ? 30 : 0);
-        var s = new StringBuilder($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\" font-family=\"sans-serif\" font-size=\"13\">\n" +
-            $"<rect width=\"{width}\" height=\"{height}\" fill=\"#fff\"/>\n<text x=\"20\" y=\"30\" font-size=\"19\" font-weight=\"bold\">{E(d.Name)}</text>\n");
-        var pins = new Dictionary<string, double>();
-        for (var i = 0; i < parts.Count; i++)
+        var spice = d.Board == Power.Board;
+        bool IsGround(CircuitPart p) => p.Type.Equals("ground", StringComparison.OrdinalIgnoreCase);
+        var nets = Assembly.Nets(d).Where(n => n.Count > 1).ToList();
+        var used = nets.SelectMany(n => n).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var parts = d.Parts.Where(p => !IsGround(p)).ToList();
+        var sources = spice ? parts.Where(p => p.Type is "vdc" or "vac" or "pwm").ToList() : new List<CircuitPart>();
+        var right = parts.Except(sources).ToList();
+
+        var channel = Labels * 2 + Math.Max(1, nets.Count) * Track;
+        double leftEdge = Margin + LeftWidth, rightEdge = leftEdge + channel;
+        var top = title ? 56 : 16;
+        var width = rightEdge + RightWidth + Margin;
+
+        var body = new StringBuilder();
+        var pins = new Dictionary<string, Pin>(StringComparer.OrdinalIgnoreCase);
+
+        // Left: the board with the pins in use, or the sources. Their pins are half a row off the ones on the right.
+        double leftY = top;
+        if (!spice && d.Board is { } board)
         {
-            var p = parts[i];
-            var names = Power.Kinds[p.Type].Pins;
-            double cx = 40 + i * Slot + Slot / 2.0;
-            var spread = names.Length == 2 ? 80 : 120;
-            for (var j = 0; j < names.Length; j++)
+            var mine = Circuit.BoardPins(board).Where(p => used.Contains($"{board}.{p}")).ToList();
+            var first = Snap(leftY + 66, Row / 2);
+            var height = Math.Max(150, first + Math.Max(0, mine.Count - 1) * Row + 30 - leftY);
+            body.Append(BoardShape(board, Margin, leftY, height));
+            for (var i = 0; i < mine.Count; i++)
             {
-                var x = cx - spread / 2.0 + spread * j / (names.Length - 1.0);
-                pins[$"{p.Id}.{names[j]}"] = x;
-                s.Append($"<path d=\"M{N(x)} {Top}V{Top + 45}\" stroke=\"#222\" fill=\"none\"/>\n<text x=\"{N(x + 3)}\" y=\"{Top + 42}\" font-size=\"10\" fill=\"#666\">{E(names[j])}</text>\n");
+                var y = first + i * Row;
+                pins[$"{board}.{mine[i]}"] = new Pin($"{board}.{mine[i]}", mine[i], leftEdge, y, true);
+                body.Append($"<rect x=\"{N(leftEdge - 12)}\" y=\"{N(y - 7)}\" width=\"14\" height=\"14\" rx=\"3\" fill=\"#f2c14e\" stroke=\"#7a5b10\"/>\n" +
+                            Text(leftEdge - 18, y + 5, mine[i], 14, "#ffffff", "end", bold: true));
             }
-            s.Append(Symbol(p, cx, spread));
-            s.Append($"<text x=\"{N(cx)}\" y=\"62\" text-anchor=\"middle\" font-weight=\"bold\">{E(p.Id)}</text>\n" +
-                     $"<text x=\"{N(cx)}\" y=\"79\" text-anchor=\"middle\" fill=\"#555\">{E(Label(p))}</text>\n");
+            leftY += height + 24;
         }
+        foreach (var p in sources)
+            leftY = Part(body, pins, p, used, spice, leftEdge, leftY, left: true) + 20;
+
+        double rightY = top;
+        foreach (var p in right)
+            rightY = Part(body, pins, p, used, spice, rightEdge, rightY, left: false) + 20;
+
+        var wires = new StringBuilder();
+        var dots = new StringBuilder();
+        var tags = new StringBuilder();
+        var bottom = Math.Max(leftY, rightY);
+        var floor = bottom;
+        var color = 0;
         for (var k = 0; k < nets.Count; k++)
         {
-            var y = FirstNet + k * NetGap;
-            var xs = nets[k].Where(pins.ContainsKey).Select(n => pins[n]).OrderBy(x => x).ToList();
-            if (xs.Count == 0) continue;
-            var color = Grounded(nets[k]) ? "#111" : "#0a7d3b";
-            foreach (var x in xs) s.Append($"<path d=\"M{N(x)} {Top + 45}V{y}\" stroke=\"{color}\" fill=\"none\"/>\n<circle cx=\"{N(x)}\" cy=\"{y}\" r=\"3.5\" fill=\"{color}\"/>\n");
-            if (xs.Count > 1) s.Append($"<path d=\"M{N(xs[0])} {y}H{N(xs[^1])}\" stroke=\"{color}\" stroke-width=\"1.6\" fill=\"none\"/>\n");
-            if (Grounded(nets[k]))
-                s.Append($"<path d=\"M{N(xs[0])} {y}v12m-12 0h24m-19 5h14m-9 5h4\" stroke=\"#111\" fill=\"none\"/>\n");
+            var net = nets[k];
+            var mine = net.Where(pins.ContainsKey).Select(e => pins[e]).OrderBy(p => p.Y).ToList();
+            var ground = net.Any(x => x.Contains(".GND", StringComparison.OrdinalIgnoreCase) ||
+                                      d.Parts.Any(p => IsGround(p) && x.Equals(p.Id + ".G", StringComparison.OrdinalIgnoreCase)));
+            var supply = net.Any(x => x.Split('.', 2) is [_, "5V" or "5V.1" or "5V.2" or "3.3V" or "3V3" or "3V3.1" or "3V3.2" or "VBUS" or "VIN" or "VCC"]);
+            var stroke = ground ? "#1f2937" : supply ? "#dc2626" : Palette[color++ % Palette.Length];
+            if (mine.Count == 0) continue;
+            var x = leftEdge + Labels + k * Track + Track / 2.0;
+            var last = mine[^1].Y;
+            // The ground symbol of a circuit without a board hangs under its wire.
+            var symbol = spice && ground;
+            if (symbol) { last = bottom + 6; floor = bottom + 40; }
+            var path = new StringBuilder($"M{N(x)} {N(mine[0].Y)}V{N(last)}");
+            foreach (var p in mine) path.Append($"M{N(p.X)} {N(p.Y)}H{N(x)}");
+            wires.Append($"<path d=\"{path}\" stroke=\"#ffffff\" stroke-width=\"8\" fill=\"none\"/>\n" +
+                         $"<path d=\"{path}\" stroke=\"{stroke}\" stroke-width=\"3.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>\n");
+            if (symbol)
+                wires.Append($"<path d=\"M{N(x - 13)} {N(last)}h26M{N(x - 8)} {N(last + 6)}h16M{N(x - 3)} {N(last + 12)}h6\" stroke=\"{stroke}\" stroke-width=\"3\" fill=\"none\"/>\n");
+            foreach (var p in mine)
+            {
+                dots.Append($"<circle cx=\"{N(p.X)}\" cy=\"{N(p.Y)}\" r=\"4\" fill=\"{stroke}\"/>\n");
+                if (p.Y > mine[0].Y && (p.Y < last || symbol)) dots.Append($"<circle cx=\"{N(x)}\" cy=\"{N(p.Y)}\" r=\"5\" fill=\"{stroke}\"/>\n");
+                var others = mine.Where(o => o != p).Select(o => Short(o, d.Board)).Distinct().ToList();
+                var to = ground ? "GND" : others.Count == 0 ? "" : others.Count > 2 ? $"{others[0]}, {others[1]} +{others.Count - 2}" : string.Join(", ", others);
+                if (to.Length > 0)
+                    tags.Append(Text(p.Left ? p.X + 8 : p.X - 8, p.Y - 7, (p.Left ? "→ " : ground ? "" : "da ") + to, 12, stroke, p.Left ? "start" : "end", bold: true, halo: true));
+            }
         }
-        var line = bottom + 20;
-        if (Power.Dangerous(d))
+
+        var footer = new StringBuilder();
+        var line = floor + 14;
+        void Note(string text, string fill, bool bold = false)
         {
-            s.Append($"<text x=\"20\" y=\"{line}\" fill=\"#b00020\" font-weight=\"bold\">TENSIONE PERICOLOSA: solo simulazione. Il circuito vero va fatto controllare da un elettricista.</text>\n");
-            line += 30;
-        }
-        foreach (var o in outcomes)
-        {
-            s.Append($"<text x=\"20\" y=\"{line}\" fill=\"{(o.Passed ? "#0a7d3b" : "#b00020")}\">{(o.Passed ? "OK" : "NO")}  {E(o.Description)} (simulato: {E(o.Observed)})</text>\n");
+            footer.Append(Text(Margin, line, text, 13, fill, "start", bold));
+            width = Math.Max(width, Margin * 2 + text.Length * 7.4);
             line += 22;
         }
-        return s.Append("</svg>\n").ToString();
+        if (title && Power.Dangerous(d)) Note("TENSIONE PERICOLOSA: solo simulazione. Il circuito vero va fatto controllare da un elettricista.", "#b00020", bold: true);
+        foreach (var o in outcomes)
+            Note($"{(o.Passed ? "OK" : "NO")}  {o.Description} (simulato: {o.Observed})", o.Passed ? "#0a7d3b" : "#b00020");
+        var high = line + 4;
+
+        return $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{N(width)}\" height=\"{N(high)}\" viewBox=\"0 0 {N(width)} {N(high)}\" font-family=\"sans-serif\">\n" +
+               $"<rect width=\"{N(width)}\" height=\"{N(high)}\" fill=\"#ffffff\"/>\n" +
+               (title ? Text(Margin, 32, d.Name, 19, "#111827", "start", bold: true) : "") +
+               body + wires + dots + tags + footer + "</svg>\n";
     }
 
-    /// <summary>A circuit with a board: a box for the board and each part, only the pins that are wired.</summary>
-    public static string Wired(CircuitDesign d)
+    private static readonly string[] Palette = { "#15803d", "#1d4ed8", "#c2410c", "#7e22ce", "#0e7490", "#be185d", "#a16207", "#4d7c0f" };
+
+    private static double Snap(double y, double phase) => Math.Ceiling((y - phase) / Row) * Row + phase;
+
+    private static string Short(Pin p, string? board)
     {
-        var nets = Assembly.Nets(d).Where(n => n.Count > 1).ToList();
-        var used = nets.SelectMany(n => n).ToList();
-        var boxes = new List<(string Id, string Label)>();
-        if (d.Board is { } board) boxes.Add((board, "scheda"));
-        boxes.AddRange(d.Parts.Select(p => (p.Id, $"{p.Type} {p.Value}".Trim())));
-        var body = new StringBuilder();
-        var pins = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
-        var left = 20.0;
-        foreach (var (id, label) in boxes)
-        {
-            var mine = used.Where(e => e.StartsWith(id + ".", StringComparison.OrdinalIgnoreCase)).ToList();
-            var w = Math.Max(Math.Max(90, mine.Count * 46), Math.Min(label.Length, 28) * 7.5 + 20);
-            body.Append($"<rect x=\"{N(left)}\" y=\"50\" width=\"{N(w)}\" height=\"80\" rx=\"4\" fill=\"#f4f4f4\" stroke=\"#222\"/>\n" +
-                        $"<text x=\"{N(left + w / 2)}\" y=\"76\" text-anchor=\"middle\" font-weight=\"bold\">{E(id)}</text>\n" +
-                        $"<text x=\"{N(left + w / 2)}\" y=\"94\" text-anchor=\"middle\" fill=\"#555\">{E(label)}</text>\n");
-            for (var j = 0; j < mine.Count; j++)
-            {
-                var x = left + w * (j + 0.5) / mine.Count;
-                pins[mine[j]] = x;
-                body.Append($"<text x=\"{N(x)}\" y=\"124\" text-anchor=\"middle\" font-size=\"10\" fill=\"#666\">{E(mine[j][(id.Length + 1)..])}</text>\n");
-            }
-            left += w + 30;
-        }
-        for (var k = 0; k < nets.Count; k++)
-        {
-            var y = 165 + k * NetGap;
-            var xs = nets[k].Where(pins.ContainsKey).Select(n => pins[n]).OrderBy(x => x).ToList();
-            var color = nets[k].Any(x => x.Contains(".GND", StringComparison.OrdinalIgnoreCase)) ? "#111" : Colors[k % Colors.Length];
-            foreach (var x in xs) body.Append($"<path d=\"M{N(x)} 130V{y}\" stroke=\"{color}\" fill=\"none\"/>\n<circle cx=\"{N(x)}\" cy=\"{y}\" r=\"3.5\" fill=\"{color}\"/>\n");
-            if (xs.Count > 1) body.Append($"<path d=\"M{N(xs[0])} {y}H{N(xs[^1])}\" stroke=\"{color}\" stroke-width=\"1.6\" fill=\"none\"/>\n");
-        }
-        var (width, height) = (N(left - 10), 165 + nets.Count * NetGap);
-        return $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\" font-family=\"sans-serif\" font-size=\"13\">\n{body}</svg>\n";
+        var dot = p.End.IndexOf('.');
+        return board is not null && p.End[..dot].Equals(board, StringComparison.OrdinalIgnoreCase) ? "pin " + p.Name : $"{p.End[..dot]} {PinName(p.Name)}";
     }
 
-    private static readonly string[] Colors = { "#0a7d3b", "#1565c0", "#b26a00", "#7b1fa2", "#c2185b", "#00798a" };
+    private static string BoardShape(string board, double x, double y, double height)
+    {
+        var (name, fill) = board.ToLowerInvariant() switch
+        {
+            "uno" => ("Arduino Uno", "#00878f"), "nano" => ("Arduino Nano", "#00878f"), "mega" => ("Arduino Mega", "#00878f"),
+            "pico" => ("Pi Pico", "#166534"), "pico-w" => ("Pi Pico W", "#166534"),
+            "esp32" => ("ESP32", "#1f2937"), "esp32-s3" => ("ESP32-S3", "#1f2937"), "esp32-c3" => ("ESP32-C3", "#1f2937"),
+            _ => (board, "#1f2937"),
+        };
+        return $"<rect x=\"{N(x)}\" y=\"{N(y)}\" width=\"{LeftWidth}\" height=\"{N(height)}\" rx=\"12\" fill=\"{fill}\"/>\n" +
+               $"<rect x=\"{N(x - 8)}\" y=\"{N(y + 46)}\" width=\"34\" height=\"30\" rx=\"3\" fill=\"#c9ced6\" stroke=\"#6b7280\"/>\n" +
+               $"<rect x=\"{N(x + 22)}\" y=\"{N(y + height - 70)}\" width=\"46\" height=\"46\" rx=\"4\" fill=\"#111827\"/>\n" +
+               Text(x + 14, y + 28, name, 17, "#ffffff", "start", bold: true);
+    }
 
+    /// <summary>One part with its pins towards the channel; returns where it ends.</summary>
+    private static double Part(StringBuilder s, Dictionary<string, Pin> pins, CircuitPart p, HashSet<string> used, bool spice,
+        double edge, double y, bool left)
+    {
+        var type = p.Type.ToLowerInvariant();
+        var all = spice ? Power.Kinds.TryGetValue(p.Type, out var kind) ? kind.Pins : Array.Empty<string>() : Circuit.PinsOf(p.Type);
+        var names = all.Length <= 4 ? all.ToList() : all.Where(n => used.Contains($"{p.Id}.{n}")).ToList();
+        if (names.Count == 0) names = all.Take(2).ToList();
+        var two = names.Count == 2;
+        var step = two ? Row * 2 : Row;
+        var width = left ? LeftWidth : RightWidth;
+        var x0 = left ? edge - width : edge;
+        var label = Label(p);
+        s.Append(Text(x0 + (left ? 0 : 26), y + 15, p.Id, 15, "#111827", "start", bold: true));
+        if (label.Length > 0) s.Append(Text(x0 + (left ? 0 : 26) + p.Id.Length * 10 + 10, y + 15, label, 14, "#374151", "start"));
+        var first = Snap(y + 44, left ? Row / 2 : 0);
+        var last = first + Math.Max(0, names.Count - 1) * step;
+        var passive = two && type is "resistor" or "capacitor" or "capacitor-electrolytic" or "inductor" or "led" || two && IsDiode(type);
+        var source = two && type is "vdc" or "vac" or "pwm";
+        // Body centre: passives are drawn between their two legs.
+        double cx = left ? edge - 62 : edge + 62, cy = (first + last) / 2;
+        for (var i = 0; i < names.Count; i++)
+        {
+            var py = first + i * step;
+            pins[$"{p.Id}.{names[i]}"] = new Pin($"{p.Id}.{names[i]}", names[i], edge, py, left);
+            var inner = passive || source ? cx : left ? edge - 34 : edge + 34;
+            var leg = passive || source ? $"M{N(edge)} {N(py)}H{N(inner)}V{N(cy + (i == 0 ? -26 : 26))}" : $"M{N(edge)} {N(py)}H{N(inner)}";
+            s.Append($"<path d=\"{leg}\" stroke=\"#8b949e\" stroke-width=\"4\" fill=\"none\"/>\n");
+            if (passive || source) s.Append(Text(left ? edge - 14 : edge + 14, py - 6, PinName(names[i]), 11, "#6b7280", left ? "end" : "start"));
+        }
+        if (passive) s.Append(Passive(p, type, cx, cy, names));
+        else if (source) s.Append(Source(type, cx, cy));
+        else
+        {
+            var bx = left ? x0 + 10 : edge + 30;
+            var bw = width - 40;
+            var high = Math.Max(last - first + 36, 64);
+            var by = first - 18;
+            s.Append(Module(type, bx, by, bw, high));
+            for (var i = 0; i < names.Count; i++)
+                s.Append(Text(left ? bx + bw - 10 : bx + 10, first + i * step + 5, PinName(names[i]), 13, ModuleInk(type), left ? "end" : "start", bold: true));
+            last = by + high;
+            return last;
+        }
+        return last + 26;
+    }
+
+    private static bool IsDiode(string type) => type is "diode" or "schottky" or "zener" || type.StartsWith("diode-", StringComparison.Ordinal) || type.StartsWith("zener-", StringComparison.Ordinal);
+
+    private static string PinName(string n) => n == "-" ? "−" : n;
+
+    private static string Passive(CircuitPart p, string type, double cx, double cy, IReadOnlyList<string> names)
+    {
+        var s = new StringBuilder();
+        string Box(double w, double h, double r, string fill, string line) =>
+            $"<rect x=\"{N(cx - w / 2)}\" y=\"{N(cy - h / 2)}\" width=\"{N(w)}\" height=\"{N(h)}\" rx=\"{N(r)}\" fill=\"{fill}\" stroke=\"{line}\" stroke-width=\"1.5\"/>\n";
+        string Stripe(double at, string fill, double h = 5, double w = 26) =>
+            $"<rect x=\"{N(cx - w / 2)}\" y=\"{N(cy + at)}\" width=\"{N(w)}\" height=\"{N(h)}\" fill=\"{fill}\"/>\n";
+        var big = "";
+        switch (type)
+        {
+            case "resistor":
+                s.Append(Box(26, 56, 10, "#e8d3a6", "#8a6d3b"));
+                if (Power.Number(p.Value) is { } ohm && Assembly.ColorCode(ohm) is { } code)
+                {
+                    var bands = code.Split(' ');
+                    for (var i = 0; i < bands.Length; i++) s.Append(Stripe(i == 3 ? 15 : -20 + i * 9, BandColors.GetValueOrDefault(bands[i], "#8a6d3b")));
+                }
+                big = Quantity(p.Value, "Ω");
+                break;
+            case "capacitor":
+                s.Append($"<ellipse cx=\"{N(cx)}\" cy=\"{N(cy)}\" rx=\"20\" ry=\"28\" fill=\"#f59e0b\" stroke=\"#92400e\" stroke-width=\"1.5\"/>\n");
+                big = Quantity(p.Value, "F");
+                break;
+            case "capacitor-electrolytic":
+                s.Append(Box(34, 56, 6, "#1e3a8a", "#0f172a"));
+                s.Append($"<rect x=\"{N(cx - 17)}\" y=\"{N(cy + 12)}\" width=\"34\" height=\"14\" fill=\"#cbd5e1\"/>\n" + Text(cx, cy + 23, "−", 14, "#0f172a", "middle", bold: true) +
+                         Text(cx, cy - 12, "+", 14, "#ffffff", "middle", bold: true));
+                big = Quantity(p.Value, "F");
+                break;
+            case "inductor":
+                s.Append(Box(28, 56, 12, "#3f6212", "#1a2e05"));
+                for (var i = -18; i <= 18; i += 9) s.Append($"<path d=\"M{N(cx - 14)} {N(cy + i + 3)}l28 -6\" stroke=\"#f59e0b\" stroke-width=\"3\" fill=\"none\"/>\n");
+                big = Quantity(p.Value, "H");
+                break;
+            case "led":
+                var color = (p.Value ?? "").ToLowerInvariant() switch
+                {
+                    "green" => "#22c55e", "blue" => "#3b82f6", "yellow" => "#facc15", "white" => "#f3f4f6", "orange" => "#fb923c", _ => "#ef4444",
+                };
+                s.Append($"<circle cx=\"{N(cx)}\" cy=\"{N(cy)}\" r=\"27\" fill=\"{color}\" stroke=\"#374151\" stroke-width=\"2\"/>\n" +
+                         $"<circle cx=\"{N(cx - 9)}\" cy=\"{N(cy - 9)}\" r=\"7\" fill=\"#ffffff\" opacity=\"0.6\"/>\n");
+                break;
+            default:
+                // Diodes: the band marks the cathode, on the side of that pin.
+                var down = names[0].Equals("A", StringComparison.OrdinalIgnoreCase);
+                s.Append(Box(24, 54, 6, "#1f2937", "#030712") + Stripe(down ? 14 : -21, "#d1d5db", 7, 24));
+                big = p.Type.Contains('-') ? p.Type[(p.Type.IndexOf('-') + 1)..].ToUpperInvariant() : type == "zener" ? Quantity(p.Value, "V") : "";
+                break;
+        }
+        if (big.Length > 0) s.Append(Text(cx + 34, cy + 6, big, 17, "#111827", "start", bold: true, halo: true));
+        return s.ToString();
+    }
+
+    private static readonly Dictionary<string, string> BandColors = new()
+    {
+        ["nero"] = "#111111", ["marrone"] = "#7c4a1e", ["rosso"] = "#dc2626", ["arancione"] = "#f97316", ["giallo"] = "#facc15",
+        ["verde"] = "#16a34a", ["blu"] = "#2563eb", ["viola"] = "#7c3aed", ["grigio"] = "#9ca3af", ["bianco"] = "#f9fafb", ["oro"] = "#b8860b",
+    };
+
+    private static string Source(string type, double cx, double cy)
+    {
+        var mark = type switch
+        {
+            "vac" => $"<path d=\"M{N(cx - 15)} {N(cy)}q7.5 -18 15 0t15 0\"",
+            "pwm" => $"<path d=\"M{N(cx - 15)} {N(cy + 8)}v-16h15v16h15v-16\"",
+            _ => $"<path d=\"M{N(cx - 7)} {N(cy - 9)}h14m-7 -7v14M{N(cx - 7)} {N(cy + 11)}h14\"",
+        };
+        return $"<circle cx=\"{N(cx)}\" cy=\"{N(cy)}\" r=\"28\" fill=\"#fef3c7\" stroke=\"#92400e\" stroke-width=\"2\"/>\n" +
+               mark + " stroke=\"#111827\" stroke-width=\"2.4\" fill=\"none\"/>\n";
+    }
+
+    private static string ModuleInk(string type) => type.StartsWith("pushbutton", StringComparison.Ordinal) || type is "transformer" or "slide-switch" ? "#111827" : "#ffffff";
+
+    /// <summary>A part with several pins: a card in its own colour, with a picture of what it is on the far side.</summary>
+    private static string Module(string type, double x, double y, double w, double h)
+    {
+        var fill = type switch
+        {
+            _ when type.StartsWith("lcd", StringComparison.Ordinal) => "#166534",
+            _ when type.StartsWith("pushbutton", StringComparison.Ordinal) || type is "slide-switch" => "#d1d5db",
+            "transformer" => "#e5e7eb",
+            "servo" => "#1d4ed8",
+            "hc-sr04" or "potentiometer" => "#1e3a8a",
+            "dht22" => "#475569",
+            _ => "#1f2937",
+        };
+        var s = new StringBuilder($"<rect x=\"{N(x)}\" y=\"{N(y)}\" width=\"{N(w)}\" height=\"{N(h)}\" rx=\"9\" fill=\"{fill}\" stroke=\"#111827\"/>\n");
+        double cx = x + w - 45, cy = y + h / 2;
+        void Circle(double px, double py, double r, string color, string line = "#111827") =>
+            s.Append($"<circle cx=\"{N(px)}\" cy=\"{N(py)}\" r=\"{N(r)}\" fill=\"{color}\" stroke=\"{line}\" stroke-width=\"2\"/>\n");
+        if (type.StartsWith("pushbutton", StringComparison.Ordinal)) { Circle(cx, cy, 22, "#9ca3af"); Circle(cx, cy, 14, "#dc2626"); }
+        else if (type == "potentiometer") { Circle(cx, cy, 24, "#e5e7eb"); s.Append($"<path d=\"M{N(cx)} {N(cy)}l13 -16\" stroke=\"#111827\" stroke-width=\"4\"/>\n"); }
+        else if (type == "buzzer") { Circle(cx, cy, 27, "#030712", "#9ca3af"); Circle(cx, cy, 6, "#4b5563"); }
+        else if (type == "servo") { Circle(cx + 6, cy, 15, "#e5e7eb"); s.Append($"<rect x=\"{N(cx - 36)}\" y=\"{N(cy - 5)}\" width=\"44\" height=\"10\" rx=\"5\" fill=\"#f9fafb\" stroke=\"#111827\"/>\n"); }
+        else if (type == "hc-sr04") { Circle(cx - 18, cy, 17, "#9ca3af"); Circle(cx + 20, cy, 17, "#9ca3af"); }
+        else if (type.StartsWith("lcd", StringComparison.Ordinal) || type.StartsWith("ssd", StringComparison.Ordinal) || type.StartsWith("epaper", StringComparison.Ordinal) || type == "ili9341")
+            s.Append($"<rect x=\"{N(x + 52)}\" y=\"{N(y + 8)}\" width=\"{N(w - 60)}\" height=\"{N(h - 16)}\" rx=\"4\" fill=\"#a3e635\" stroke=\"#14532d\"/>\n");
+        else if (type == "transformer")
+            for (var i = -18; i <= 18; i += 12) { Circle(cx - 14, cy + i, 7, "none", "#b45309"); Circle(cx + 14, cy + i, 7, "none", "#b45309"); }
+        return s.ToString();
+    }
+
+    /// <summary>"4.7k" → "4,7 kΩ"; what is not a number stays as written.</summary>
+    public static string Quantity(string? value, string unit)
+    {
+        var v = value?.Trim() ?? "";
+        if (Amount().Match(v) is not { Success: true } m) return v;
+        var prefix = m.Groups[2].Value switch { "u" => "µ", "meg" => "M", "K" => "k", var other => other };
+        return $"{m.Groups[1].Value.Replace('.', ',')} {prefix}{unit}";
+    }
+
+    [GeneratedRegex(@"^(\d+(?:[.,]\d+)?)\s*(meg|M|k|K|m|u|µ|n|p)?\s*(?:V|F|H|Ω|ohm)?$")]
+    private static partial Regex Amount();
+
+    /// <summary>What it is, in words; resistors and the like have their value written beside the drawing too.</summary>
     private static string Label(CircuitPart p)
     {
-        var v = p.Value ?? "";
+        var v = p.Value?.Trim() ?? "";
+        var kind = Assembly.Kind(p);
         return p.Type.ToLowerInvariant() switch
         {
+            "resistor" => $"{kind} {Quantity(v, "Ω")}",
+            "capacitor" => $"{kind} {Quantity(v, "F")}",
+            "capacitor-electrolytic" => $"Elettrolitico {Quantity(v, "F")}",
+            "inductor" => $"{kind} {Quantity(v, "H")}",
+            "potentiometer" => $"{kind} {Quantity(v, "Ω")}",
             "vdc" => v + " V",
             "vac" => $"{v} V~ {(p.Props.TryGetValue("frequency", out var f) ? f : "50")} Hz",
             "pwm" => $"PWM {v} Hz",
-            "resistor" => v + " Ω",
-            "capacitor" => v + "F",
-            "inductor" => v + "H",
-            "transformer" => "1 : " + v,
+            "transformer" => $"{kind} 1 : {v}",
             "buck" or "boost" or "buckboost" => $"{p.Type} → {v} V",
-            "zener" => $"zener {v} V",
-            _ => p.Type,
+            "zener" => $"Zener {v} V",
+            "bridge" => "Ponte raddrizzatore",
+            _ => kind,
         };
     }
 
-    private static string Symbol(CircuitPart p, double cx, double spread)
-    {
-        const int y = Top;
-        double l = cx - spread / 2, r = cx + spread / 2;
-        string Path(string d) => $"<path d=\"{d}\" stroke=\"#222\" stroke-width=\"1.6\" fill=\"none\"/>\n";
-        // Four turns; the bumps face the iron core.
-        string Coil(double from, double x, int side) => Path($"M{N(x)} {N(from)}" + string.Concat(Enumerable.Repeat($"a7 7 0 0 {side} 0 14", 4)));
-        switch (p.Type.ToLowerInvariant())
-        {
-            case "resistor":
-                return Path($"M{N(l)} {y}H{N(cx - 24)}l4 -9l8 18l8 -18l8 18l8 -18l8 18l4 -9H{N(r)}");
-            case "capacitor":
-                return Path($"M{N(l)} {y}H{N(cx - 5)}M{N(cx - 5)} {y - 15}v30M{N(cx + 5)} {y - 15}v30M{N(cx + 5)} {y}H{N(r)}");
-            case "inductor":
-                return Path($"M{N(l)} {y}H{N(cx - 28)}" + string.Concat(Enumerable.Repeat("a7 7 0 0 1 14 0", 4)) + $"H{N(r)}");
-            case "diode" or "schottky" or "zener":
-                return Path($"M{N(l)} {y}H{N(cx - 10)}l0 -11l18 11l-18 11v-11M{N(cx + 8)} {y - 11}v22M{N(cx + 8)} {y}H{N(r)}");
-            case "vdc" or "vac" or "pwm":
-                var mark = p.Type.ToLowerInvariant() switch
-                {
-                    "vac" => Path($"M{N(cx - 11)} {y}q5.5 -14 11 0t11 0"),
-                    "pwm" => Path($"M{N(cx - 11)} {y + 6}v-12h11v12h11v-12"),
-                    _ => Path($"M{N(cx - 14)} {y}h10m-5 -5v10M{N(cx + 4)} {y}h10"),
-                };
-                return $"<circle cx=\"{N(cx)}\" cy=\"{y}\" r=\"20\" fill=\"none\" stroke=\"#222\" stroke-width=\"1.6\"/>\n" +
-                       Path($"M{N(l)} {y}H{N(cx - 20)}M{N(cx + 20)} {y}H{N(r)}") + mark;
-            case "transformer":
-                return Coil(y - 28, cx - 12, 1) + Coil(y - 28, cx + 12, 0) + Path($"M{N(cx - 2)} {y - 30}v60M{N(cx + 2)} {y - 30}v60" +
-                    $"M{N(l)} {y}V{y - 28}H{N(cx - 12)}M{N(l + spread / 3)} {y}V{y + 28}H{N(cx - 12)}" +
-                    $"M{N(r - spread / 3)} {y}V{y - 28}H{N(cx + 12)}M{N(r)} {y}V{y + 28}H{N(cx + 12)}");
-            default:
-                // Modules, bridge and mosfet: a box with its name, the pins written under it.
-                return $"<rect x=\"{N(l - 10)}\" y=\"{y - 28}\" width=\"{N(spread + 20)}\" height=\"56\" rx=\"4\" fill=\"#f4f4f4\" stroke=\"#222\"/>\n" +
-                       $"<text x=\"{N(cx)}\" y=\"{y + 5}\" text-anchor=\"middle\">{E(p.Type)}</text>\n";
-        }
-    }
+    private static string Text(double x, double y, string text, int size, string fill, string anchor, bool bold = false, bool halo = false) =>
+        $"<text x=\"{N(x)}\" y=\"{N(y)}\" font-size=\"{size}\" fill=\"{fill}\" text-anchor=\"{anchor}\"" + (bold ? " font-weight=\"bold\"" : "") +
+        (halo ? " stroke=\"#ffffff\" stroke-width=\"4\" paint-order=\"stroke\"" : "") + $">{E(text)}</text>\n";
 
     private static string N(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
     private static string E(string s) => SecurityElement.Escape(new string(s.Where(c => !char.IsControl(c)).Take(160).ToArray()))!;

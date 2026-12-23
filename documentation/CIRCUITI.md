@@ -95,6 +95,13 @@ Set-Content "$env:LOCALAPPDATA\PcControlCenter\velxio.txt" "https://nome-pc.nome
 Qui Docker non serve più. Per tornare al simulatore locale cancella il file. Spegnere il simulatore si fa sul secondo
 PC (`sudo docker stop velxio`).
 
+## Anteprima e modifiche
+
+Quando il circuito è pronto, l'app sul telefono ne apre l'anteprima: lo schema (tutto intero; si ingrandisce e si
+trascina con le dita) e, nell'altra scheda, montaggio e lista della spesa. Tocca **Va bene**, oppure scrivi che cosa
+cambiare e tocca **Cambia**; si può anche dire ad Aurora, per esempio «usa il pin 12 invece del 13». La versione di
+prima resta nella cartella.
+
 ## Trasformatori, alimentatori e convertitori DC-DC
 
 Velxio non li ha: questi circuiti li simula **ngspice** direttamente, senza Docker, e lo schema è un disegno

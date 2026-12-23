@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class CircuitsTest {
     private val api = object : CircuitsApi {
@@ -32,5 +33,14 @@ class CircuitsTest {
         val c = CircuitsController({ null })
         c.load()
         assertEquals(CircuitsController.NO_PC, c.state.value.error)
+    }
+
+    @Test
+    fun `the drawing alone fits the screen`() {
+        val page = CircuitPage("a", "A", "<html><h2>Schema</h2><svg viewBox=\"0 0 10 20\"><rect/></svg><ol></ol></html>")
+        val schema = page.schema()!!
+        assertTrue("<svg viewBox=\"0 0 10 20\"><rect/></svg></body>" in schema)
+        assertTrue("<ol>" !in schema)
+        assertNull(CircuitPage("a", "A", "<html></html>").schema())
     }
 }

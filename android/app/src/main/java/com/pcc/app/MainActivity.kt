@@ -222,6 +222,9 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     LaunchedEffect(Unit) {
         container.jarvis.briefingEvents.collect { if (nav.currentDestination?.route != "briefing") nav.navigate("briefing") { launchSingleTop = true } }
     }
+    // A circuit just made by Aurora: its preview opens wherever you are.
+    LaunchedEffect(Unit) { container.jarvis.circuitEvents.collect { container.circuits.preview(it) } }
+    com.pcc.app.features.auroraos.CircuitPreview()
     LaunchedEffect(pairingLink) {
         if (pairingLink != null) { nav.navigate("pair?link=" + Uri.encode(pairingLink.toString())); onPairingHandled() }
     }

@@ -43,7 +43,7 @@ public static class Assembly
     /// <summary>Chips that straddle the middle gap; their pins are listed in the order they have on the chip.</summary>
     private static bool Chip(string type) => type.StartsWith("ic-74") || type is "74hc595" or "motor-driver-l293d";
 
-    private static string Kind(CircuitPart p)
+    internal static string Kind(CircuitPart p)
     {
         if (Names.TryGetValue(p.Type, out var n)) return n;
         var model = p.Type[(p.Type.IndexOf('-') + 1)..].ToUpperInvariant();
@@ -222,7 +222,7 @@ public static class Assembly
         var s = new StringBuilder("<!doctype html><html lang=\"it\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
             $"<meta name=\"aurora-esito\" content=\"{(notChecked is null ? outcomes.Count(o => o.Passed) : 0)}/{(notChecked is null ? outcomes.Count : 0)}\">" +
             $"<title>{E(d.Name)}: montaggio</title><style>body{{font:17px/1.5 system-ui,sans-serif;max-width:720px;margin:24px auto;padding:0 16px}}" +
-            "li{margin:6px 0}label{cursor:pointer}input:checked+span{opacity:.4;text-decoration:line-through}.warn{color:#b00020;font-weight:bold}.schema{overflow-x:auto;border:1px solid #ddd;border-radius:8px;background:#fff}</style></head><body>\n");
+            "li{margin:6px 0}label{cursor:pointer}input:checked+span{opacity:.4;text-decoration:line-through}.warn{color:#b00020;font-weight:bold}.schema{border:1px solid #ddd;border-radius:8px;background:#fff}.schema svg{display:block;max-width:100%;height:auto}</style></head><body>\n");
         s.Append($"<h1>{E(d.Name)}</h1>\n");
         if (notChecked is not null) s.Append($"<p class=\"warn\">Attenzione: la simulazione non è stata controllata ({E(notChecked)}).</p>\n");
         else if (outcomes.Any(o => !o.Passed)) s.Append("<p class=\"warn\">Attenzione: la simulazione NON dà tutti i risultati attesi. Non comprare e non montare prima di averlo corretto.</p>\n");
@@ -230,7 +230,7 @@ public static class Assembly
         if (notChecked is null && outcomes.Count > 0)
             s.Append("<h2>Risultato della simulazione</h2>\n<ul>\n").Append(string.Concat(outcomes.Select(o =>
                 $"<li{(o.Passed ? "" : " class=\"warn\"")}>{(o.Passed ? "OK" : "NO")}: {E(o.Description)} ({E(o.Observed)})</li>\n"))).Append("</ul>\n");
-        // The drawing keeps its size and scrolls sideways; the outcomes are already written above.
+        // The drawing fits the page (the app shows it alone, to zoom and drag); the outcomes are already written above.
         s.Append("<h2>Schema</h2>\n<div class=\"schema\">\n").Append(d.Board == Power.Board ? Schematic.Svg(d, Array.Empty<CheckOutcome>()) : Schematic.Wired(d)).Append("</div>\n");
         s.Append("<h2>Lista della spesa</h2>\n").Append(List(plan.Shopping.Select(i => $"{i.Count} × {i.Name}")));
         if (plan.NoSteps is not null) s.Append($"<p class=\"warn\">{E(plan.NoSteps)}</p>\n");

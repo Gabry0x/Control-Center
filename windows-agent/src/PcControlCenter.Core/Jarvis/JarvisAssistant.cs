@@ -1481,6 +1481,9 @@ public sealed class JarvisAssistant
         var status = result.Status.ToString().ToLowerInvariant();
         Emit("action", new JsonObject { ["tool"] = def.Name, ["status"] = status, ["message"] = result.Message, ["durationMs"] = Math.Round(sw.Elapsed.TotalMilliseconds) });
         Trace(def.Name, Redacted(def.ActionType, args), status, result.Message, sw.Elapsed.TotalMilliseconds, origin);
+        // The phone shows the new circuit at once, to approve it or ask for changes.
+        if (def.ActionType == "circuits.design" && result.IsSuccess && result.Data?["id"]?.ToString() is { Length: > 0 } circuit)
+            Emit("circuit", new JsonObject { ["id"] = circuit });
         Diagnostics.Stage("tool", sw.Elapsed.TotalMilliseconds, result.IsSuccess);
         return result;
     }

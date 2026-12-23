@@ -8,7 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
-| [4.6.2](#462---2026-12-23) | 2026-12-23 | Dei circuiti resta solo il tentativo migliore |
+| [4.6.2](#462---2026-12-23) | 2026-12-23 | Schema dei circuiti più chiaro, zoom sul telefono, anteprima e modifiche |
 | [4.6.1](#461---2026-12-23) | 2026-12-23 | Il simulatore dei circuiti anche su un secondo PC |
 | [4.6.0](#460---2026-12-22) | 2026-12-22 | Aurora progetta e simula circuiti, lavori pesanti su Kaggle |
 | [4.5.2](#452---2026-12-22) | 2026-12-22 | Il widget Note non è più vuoto |
@@ -80,7 +80,14 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 ## [4.6.2] - 2026-12-23
 
-Aggiornare l'agent sul PC (e l'app, che ha lo stesso numero di versione).
+Aggiornare sia l'agent sul PC sia l'app.
+
+### Aggiunto
+
+- Circuiti: schema nuovo, con la scheda e i componenti disegnati, i valori scritti (Ω, µF) e le fasce di colore delle
+  resistenze, un filo di colore diverso per ogni collegamento con l'indicazione di dove va.
+- App: lo schema si vede tutto intero e si ingrandisce e trascina con le dita.
+- Appena un circuito è pronto l'app ne mostra l'anteprima: «Va bene» oppure «Cambia», anche a voce.
 
 ### Corretto
 

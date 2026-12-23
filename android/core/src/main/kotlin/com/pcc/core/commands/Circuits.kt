@@ -30,7 +30,21 @@ data class CircuitList(val items: List<CircuitEntry> = emptyList())
 
 /** The page of one circuit: drawing, outcome, shopping list and steps (plain HTML, no scripts). */
 @Serializable
-data class CircuitPage(val id: String, val name: String, val html: String)
+data class CircuitPage(val id: String, val name: String, val html: String) {
+    /**
+     * The drawing alone, as a page that shows the whole circuit on the screen (then pinch and drag); null when the
+     * page has none. The SVG keeps its proportions inside whatever size the screen has.
+     */
+    fun schema(): String? {
+        val from = html.indexOf("<svg")
+        val to = html.indexOf("</svg>", from.coerceAtLeast(0))
+        if (from < 0 || to < 0) return null
+        return "<!doctype html><html><head><meta charset=\"utf-8\">" +
+            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=12\">" +
+            "<style>html,body{margin:0;padding:0;background:#fff}svg{display:block;width:100vw;height:100vh}</style></head><body>" +
+            html.substring(from, to + 6) + "</body></html>"
+    }
+}
 
 /** The PC's saved circuits as the app reaches them. */
 interface CircuitsApi {
@@ -41,6 +55,8 @@ interface CircuitsApi {
 data class CircuitsUiState(
     val items: List<CircuitEntry> = emptyList(),
     val open: CircuitPage? = null,
+    /** [open] was just made by Aurora: it is shown over any screen, to approve or change. */
+    val preview: Boolean = false,
     val busy: Boolean = false,
     val loaded: Boolean = false,
     val error: String? = null,
@@ -52,9 +68,11 @@ class CircuitsController(private val api: () -> CircuitsApi?) {
 
     suspend fun load() = call({ it.list() }) { s, l -> s.copy(items = l.items, loaded = true) }
 
-    suspend fun open(id: String) = call({ it.page(id) }) { s, p -> s.copy(open = p) }
+    suspend fun open(id: String) = call({ it.page(id) }) { s, p -> s.copy(open = p, preview = false) }
 
-    fun close() = _state.update { it.copy(open = null) }
+    suspend fun preview(id: String) = call({ it.page(id) }) { s, p -> s.copy(open = p, preview = true) }
+
+    fun close() = _state.update { it.copy(open = null, preview = false) }
 
     private suspend fun <T> call(ask: suspend (CircuitsApi) -> T, done: (CircuitsUiState, T) -> CircuitsUiState) {
         val a = api() ?: return _state.update { it.copy(busy = false, error = NO_PC) }

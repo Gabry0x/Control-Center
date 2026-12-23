@@ -40,13 +40,25 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
         "Ogni LED ha una resistenza in serie. I transistor e i mosfet hanno i pin nell'ordine scritto; ogni bobina o relè pilotato da un transistor ha un diodo in antiparallelo; i motori passo-passo si pilotano con a4988 o motor-driver-l293d. Altre impostazioni vanno in \"props\":{\"waveform\":\"square\"}. Valori come \"220\", \"4.7k\", \"100n\", \"10u\". Senza scheda usa power-supply o " +
         "signal-generator e non scrivere lo sketch. Lo sketch è Arduino C++: usa librerie (Servo, Wire, LiquidCrystal…) solo se servono.";
 
-    public async Task<CircuitResult> DesignAsync(string request, CancellationToken ct)
+    /// <summary>The last circuit given to the user (what was asked, the model's answer), for the changes asked next.</summary>
+    private (string Request, string Answer)? _last;
+
+    public async Task<CircuitResult> DesignAsync(string request, CancellationToken ct, bool change = false)
     {
         if (!await _one.WaitAsync(0, ct)) throw new InvalidOperationException("Sto già progettando un circuito");
         CircuitResult? best = null, kept = null;
+        string? bestAnswer = null;
+        var wanted = request;
         try
         {
-            var ask = request;
+            var first = request;
+            if (change)
+            {
+                if (_last is not { } last) throw new InvalidOperationException("Non ho un circuito da cambiare: dimmi di nuovo tutto quello che deve fare");
+                wanted = $"{last.Request}\nPoi ha chiesto di cambiare: {request}";
+                first = $"{wanted}\n\nIl circuito attuale:\n{last.Answer}\n\nApplica la modifica e rispondi con il JSON completo aggiornato, con i checks adatti a tutta la richiesta.";
+            }
+            var ask = first;
             for (var attempt = 1; ; attempt++)
             {
                 CircuitDesign? design = null;
@@ -64,16 +76,23 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
                 if (problem.Length == 0)
                 {
                     var (result, wrong) = await TryAsync(design!, ct);
-                    if (wrong is null) return kept = result;
+                    if (wrong is null)
+                    {
+                        _last = (wanted, answer);
+                        return kept = result;
+                    }
                     // Of the tries that fell short, keep the one that got furthest.
-                    if (best is null || Score(result) >= Score(best)) best = result;
+                    if (best is null || Score(result) >= Score(best)) (best, bestAnswer) = (result, answer);
                     problem = wrong;
                     // The simulator leaves memory before the model is loaded again.
                     if (attempt < Attempts) await velxio.StopAsync(ct);
                 }
                 if (attempt >= Attempts)
+                {
+                    if (bestAnswer is not null) _last = (wanted, bestAnswer);
                     return best ?? throw new InvalidOperationException("Non sono riuscita a fare un circuito corretto: " + Short(problem));
-                ask = $"{request}\n\nIl tuo tentativo precedente:\n{answer}\n\nErrori da correggere: {problem}\nRispondi con il JSON completo corretto. " +
+                }
+                ask = $"{first}\n\nIl tuo tentativo precedente:\n{answer}\n\nErrori da correggere: {problem}\nRispondi con il JSON completo corretto. " +
                     "Cambia i checks solo se non corrispondono alla richiesta.";
             }
         }
