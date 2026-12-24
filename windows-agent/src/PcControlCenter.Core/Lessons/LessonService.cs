@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using PcControlCenter.Core.Documents;
 
 namespace PcControlCenter.Core.Lessons;
@@ -141,7 +142,7 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
         var from = answer.IndexOf('{');
         var to = answer.LastIndexOf('}');
         if (from >= 0 && to > from)
-            try { if (JsonNode.Parse(answer[from..(to + 1)]) is JsonObject o) return o; } catch (JsonException) { }
+            try { if (JsonNode.Parse(EscapeLatex(answer[from..(to + 1)])) is JsonObject o) return o; } catch (JsonException) { }
         throw new InvalidOperationException("Il modello non ha scritto una lezione leggibile: riprova");
     }
 
@@ -183,7 +184,7 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
         "Non inventare: se non sei sicuro di un dato, lascialo fuori. ";
     private const int QuizQuestions = 8;
     private const string QuizShape =
-        "Rispondi solo con un oggetto JSON: {\"quiz\":[{\"question\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"],\"answer\":0,\"why\":\"…\"}]}. " +
+        "Le espressioni matematiche in LaTeX tra $ e $, con la barra inversa raddoppiata nel JSON. Rispondi solo con un oggetto JSON: {\"quiz\":[{\"question\":\"…\",\"options\":[\"…\",\"…\",\"…\",\"…\"],\"answer\":0,\"why\":\"…\"}]}. " +
         "answer è la posizione (da 0) della risposta giusta tra le 4 options, why spiega il ragionamento.";
 
     private static string Guard(bool fromDocument) => fromDocument
@@ -192,7 +193,7 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
     private static string CardShape(bool mate) =>
         "La diapositiva è un oggetto JSON {\"title\":\"…\",\"points\":[\"…\"],\"formula\":null,\"flow\":[],\"speech\":\"…\"" +
         (mate ? ",\"mate\":\"…\",\"reply\":\"…\"" : "") + "}: 3-5 punti densi e brevi; speech è la spiegazione a voce (6-10 frasi scorrevoli, con l'esempio, senza simboli né formattazione); " +
-        "formula solo se serve, come testo semplice con simboli Unicode; flow solo per passaggi in catena (2-4 blocchi di una o due parole), altrimenti vuoto." +
+        "formula solo se serve, in LaTeX senza simboli di dollaro (una sola equazione); nei points le espressioni matematiche in LaTeX tra $ e $; nel JSON ogni barra inversa va raddoppiata (\\\\frac); speech invece senza LaTeX, le formule dette a parole; flow solo per passaggi in catena (2-4 blocchi di una o due parole), altrimenti vuoto." +
         (mate ? " mate è un'obiezione o domanda acuta di un compagno di corso, reply la tua risposta in due o tre frasi." : "");
 
     /// <summary>The single request, used online.</summary>
@@ -208,7 +209,7 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
         var from = answer.IndexOf('{');
         var to = answer.LastIndexOf('}');
         if (from >= 0 && to > from)
-            try { o = JsonNode.Parse(answer[from..(to + 1)]) as JsonObject; } catch (JsonException) { }
+            try { o = JsonNode.Parse(EscapeLatex(answer[from..(to + 1)])) as JsonObject; } catch (JsonException) { }
         if (o is null) throw new InvalidOperationException("Il modello non ha scritto una lezione leggibile: riprova");
 
         lesson.Cards = (o["cards"] as JsonArray)?.OfType<JsonObject>().Select(c => ReadCard(c, classmate))
@@ -237,6 +238,20 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
         if (Text(o["title"], 80) is { Length: > 0 } title) lesson.Title = title;
     }
 
+    /// <summary>
+    /// Models often write LaTeX in JSON with one backslash: <c>\frac</c> would be read as a form feed and <c>\,</c> would
+    /// break the whole answer. Doubles those, leaving the real escapes (quotes, newlines, <c>\uXXXX</c>) alone.
+    /// </summary>
+    public static string EscapeLatex(string json) => Regex.Replace(json, @"\\(\\|u[0-9a-fA-F]{4}|[a-zA-Z]+|.)", m =>
+    {
+        var after = m.Groups[1].Value;
+        if (after is "\\" or "\"" or "/" || after.Length == 5 && after[0] == 'u') return m.Value;
+        // A newline or tab followed by ordinary words, not a command such as \nu or \theta.
+        if (after.Length == 1 && "bfnrt".Contains(after[0])) return m.Value;
+        if (after[0] == 'n' && after is not ("nu" or "nabla" or "neq" or "ne" or "not")) return m.Value;
+        return "\\" + m.Value;
+    });
+
     private static string Text(JsonNode? n, int max)
     {
         var s = n is JsonValue v && v.TryGetValue<string>(out var t) ? t.Trim() : "";
@@ -252,14 +267,14 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
 
     private static LessonCard ReadCard(JsonObject c, bool classmate) => new()
     {
-        Title = Text(c["title"], 90), Points = List(c["points"], 5, 240), Formula = Optional(c["formula"], 200),
+        Title = Text(c["title"], 90), Points = List(c["points"], 5, 240), Formula = Optional(c["formula"], 300)?.Trim('$', ' '),
         Flow = List(c["flow"], 4, 30), Speech = Text(c["speech"], 2200),
         Mate = classmate ? Optional(c["mate"], 240) : null, Reply = classmate ? Optional(c["reply"], 400) : null,
     };
 
     private static string NoteText(Lesson l)
     {
-        var text = string.Join("\n\n", l.Cards.Select(c => $"## {c.Title}\n" + string.Join("\n", c.Points.Select(p => "- " + p)) + (c.Formula is null ? "" : "\n" + c.Formula)));
+        var text = string.Join("\n\n", l.Cards.Select(c => $"## {c.Title}\n" + string.Join("\n", c.Points.Select(p => "- " + p)) + (c.Formula is null ? "" : "\n$$" + c.Formula + "$$")));
         return text.Length > 3900 ? text[..3900] + "…" : text;
     }
 }

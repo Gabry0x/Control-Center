@@ -117,6 +117,17 @@ public class LessonTests : IDisposable
     }
 
     [Fact]
+    public void Latex_written_with_one_backslash_is_still_read()
+    {
+        var lesson = new Lesson();
+        LessonService.Fill(lesson, """{"cards":[{"title":"t","points":["$\nu \theta$"],"formula":"$\frac{a}{b}\,\\sqrt{c}$","speech":"riga\nnuova"}]}""", 5, false);
+        var card = lesson.Cards[0];
+        Assert.Equal(@"\frac{a}{b}\,\sqrt{c}", card.Formula);
+        Assert.Equal(@"$\nu \theta$", card.Points[0]);
+        Assert.Equal("riga\nnuova", card.Speech);
+    }
+
+    [Fact]
     public void Half_written_lessons_are_marked_failed()
     {
         var store = Store();
