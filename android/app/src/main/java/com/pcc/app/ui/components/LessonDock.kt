@@ -13,6 +13,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +49,8 @@ fun LessonDock(mode: AuroraMode, sentence: String, script: String, level: () -> 
         }
     }
     // A sheet that comes up from the bottom; pulled down (or a tap outside, or Back) it closes.
-    if (whole && script.isNotEmpty()) ModalBottomSheet(onDismissRequest = { whole = false }) {
+    if (whole && script.isNotEmpty()) ModalBottomSheet(onDismissRequest = { whole = false },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Text(
             buildAnnotatedString {
                 script.split('\n').forEach { line ->
