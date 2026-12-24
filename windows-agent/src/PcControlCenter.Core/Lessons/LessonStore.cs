@@ -1,6 +1,7 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Globalization;
 using System.Text.Json.Nodes;
-using PcControlCenter.Core.Storage;
 
 namespace PcControlCenter.Core.Lessons;
 
@@ -77,53 +78,81 @@ public sealed class Lesson
 public sealed record LessonReview(string LessonId, string LessonTitle, int Index, LessonQuestion Question);
 
 /// <summary>
-/// Lessons about a topic live in Aurora's memory folder (<c>lezioni/lezioni.json</c>, so every device sees them); the ones
-/// made from a document stay in the PC's data folder, because the memory folder may be synced to Google Drive.
+/// One file per lesson, with no limit on how many: a lesson goes only when the user deletes it. Lessons about a topic
+/// live in Aurora's memory folder (<c>lezioni/&lt;id&gt;.json</c>, so every device sees them); the private ones (from a
+/// document or a personal picture) stay in the PC's data folder, because the memory folder may be synced to Google Drive.
 /// </summary>
-public sealed class LessonStore
+public sealed partial class LessonStore
 {
     public const string Folder = "lezioni";
-    public const string FileName = "lezioni.json";
-    public const int MaxLessons = 100;
     /// <summary>Days after a wrong answer, then after each right one.</summary>
     public static readonly int[] ReviewDays = { 1, 3, 7 };
 
-    private sealed class Doc { public List<Lesson> Lessons { get; set; } = new(); }
-
     private readonly Func<string> _memoryFolder;
-    private readonly string _localFile;
+    private readonly string _localFolder;
     private readonly TimeProvider _time;
     private readonly object _lock = new();
 
-    public LessonStore(Func<string> memoryFolder, string localFile, TimeProvider? time = null)
+    public LessonStore(Func<string> memoryFolder, string localFolder, TimeProvider? time = null)
     {
         _memoryFolder = memoryFolder;
-        _localFile = localFile;
+        _localFolder = localFolder;
         _time = time ?? TimeProvider.System;
     }
 
     public DateOnly Today => DateOnly.FromDateTime(_time.GetLocalNow().DateTime);
-    private string SharedFile => Path.Combine(_memoryFolder(), Folder, FileName);
+    private string Where(bool local) => local ? _localFolder : Path.Combine(_memoryFolder(), Folder);
 
-    private VersionedJsonFile File(bool local) => new(local ? _localFile : SharedFile, currentVersion: 1, time: _time);
-    private List<Lesson> Read(bool local) => File(local).Load<Doc>()?.Lessons ?? new();
-    private void Write(bool local, List<Lesson> lessons) => File(local).Save(new Doc { Lessons = lessons });
+    /// <summary>Only these become file names: an id from a request cannot reach anything else.</summary>
+    [GeneratedRegex("^[A-Za-z0-9-]{1,40}$")]
+    private static partial Regex ValidId();
+
+    private static Lesson? Load(string file)
+    {
+        try
+        {
+            var lesson = JsonSerializer.Deserialize<Lesson>(System.IO.File.ReadAllText(file), Actions.JsonOptions.Default);
+            return lesson is not null && ValidId().IsMatch(lesson.Id) ? lesson : null;
+        }
+        // Half-synced or damaged: left where it is, skipped.
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { return null; }
+    }
 
     public IReadOnlyList<Lesson> All()
     {
-        lock (_lock) return Read(false).Concat(Read(true)).OrderByDescending(l => l.Created).ToList();
+        lock (_lock)
+            return new[] { false, true }.Select(Where).Where(Directory.Exists)
+                .SelectMany(d => Directory.EnumerateFiles(d, "*.json")).Select(Load).OfType<Lesson>()
+                .OrderByDescending(l => l.Created).ToList();
     }
 
-    public Lesson? Get(string id) => All().FirstOrDefault(l => l.Id == id);
+    public Lesson? Get(string id)
+    {
+        if (!ValidId().IsMatch(id)) return null;
+        lock (_lock)
+        {
+            foreach (var local in new[] { false, true })
+            {
+                var file = Path.Combine(Where(local), id + ".json");
+                if (System.IO.File.Exists(file)) return Load(file);
+            }
+            return null;
+        }
+    }
 
     public void Put(Lesson lesson)
     {
+        if (!ValidId().IsMatch(lesson.Id)) throw new ArgumentException("Lezione non valida");
         lock (_lock)
         {
-            var list = Read(lesson.Private);
-            var i = list.FindIndex(l => l.Id == lesson.Id);
-            if (i < 0) list.Insert(0, lesson); else list[i] = lesson;
-            Write(lesson.Private, list.OrderByDescending(l => l.Created).Take(MaxLessons).ToList());
+            var folder = Where(lesson.Private);
+            Directory.CreateDirectory(folder);
+            var file = Path.Combine(folder, lesson.Id + ".json");
+            System.IO.File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(lesson, Actions.JsonOptions.Default));
+            System.IO.File.Move(file + ".tmp", file, overwrite: true);
+            // It changed place (a picture turned out not to be personal): one copy only.
+            var other = Path.Combine(Where(!lesson.Private), lesson.Id + ".json");
+            if (System.IO.File.Exists(other)) System.IO.File.Delete(other);
         }
     }
 
@@ -140,11 +169,12 @@ public sealed class LessonStore
         }
     }
 
-    private string PictureFile(string id) => Path.Combine(Path.GetDirectoryName(_localFile)!, "pictures", id + ".jpg");
+    private string PictureFile(string id) => Path.Combine(_localFolder, "pictures", id + ".jpg");
 
-    /// <summary>The picture a circuit lesson was made from: only on this PC, never in the memory folder.</summary>
+    /// <summary>The picture a lesson was made from: only on this PC, never in the memory folder.</summary>
     public void SavePicture(string id, byte[] jpeg)
     {
+        if (!ValidId().IsMatch(id)) throw new ArgumentException("Lezione non valida");
         Directory.CreateDirectory(Path.GetDirectoryName(PictureFile(id))!);
         System.IO.File.WriteAllBytes(PictureFile(id), jpeg);
     }
@@ -156,17 +186,10 @@ public sealed class LessonStore
     {
         lock (_lock)
         {
-            // Only ids of lessons become file names.
-            if (Get(id) is { HasPicture: true })
-                try { System.IO.File.Delete(PictureFile(id)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-            foreach (var local in new[] { false, true })
-            {
-                var list = Read(local);
-                if (list.RemoveAll(l => l.Id == id) == 0) continue;
-                Write(local, list);
-                return true;
-            }
-            return false;
+            if (Get(id) is not { } lesson) return false;
+            foreach (var file in new[] { Path.Combine(Where(false), id + ".json"), Path.Combine(Where(true), id + ".json"), lesson.HasPicture ? PictureFile(id) : null })
+                if (file is not null && System.IO.File.Exists(file)) System.IO.File.Delete(file);
+            return true;
         }
     }
 

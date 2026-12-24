@@ -27,7 +27,7 @@ public class LessonTests : IDisposable
         public Task<string> ChatAsync(string system, string user, bool json, CancellationToken ct) => Task.FromResult(answer);
     }
 
-    private LessonStore Store(TimeProvider? time = null) => new(() => _dir, Path.Combine(_dir, "local", "private.json"), time);
+    private LessonStore Store(TimeProvider? time = null) => new(() => _dir, Path.Combine(_dir, "local"), time);
 
     private LessonService Service(LessonStore store, string answer = Json) => new(store,
         new OllamaTextModel(() => new DocumentSettings()) { Strata = new StrataEngine(() => new DocumentSettings(), new NoStrata()) }, () => new Fake(answer));
@@ -102,7 +102,7 @@ public class LessonTests : IDisposable
         var id = service.Start(new LessonRequest("x", 5, true, doc)).Id;
         await service.Work;
         Assert.True(store.Get(id)!.Private);
-        Assert.False(File.Exists(Path.Combine(_dir, LessonStore.Folder, LessonStore.FileName)));
+        Assert.False(Directory.Exists(Path.Combine(_dir, LessonStore.Folder)));
     }
 
     [Fact]

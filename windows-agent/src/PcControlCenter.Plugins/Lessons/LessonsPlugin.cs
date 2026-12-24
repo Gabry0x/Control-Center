@@ -24,7 +24,7 @@ public sealed class LessonsPlugin(LessonService service, DocumentService documen
             Type = "lessons.create", Title = "Prepare a lesson", Category = "lessons",
             Description = "Prepares a university-level lesson (slides, voice, quiz) on a subject, written by the model on the PC; the user opens it in Aurora OS → Lezioni. " +
                           "Only when the user asks for a lesson or to be taught or quizzed on a subject: do not write it yourself. " +
-                          "For a document, or to explain a circuit in a photo or screenshot, pass its id from search_files.",
+                          "To explain a document, a photo or a screenshot, pass its id from search_files.",
             RequiredPermissions = new[] { P.Lessons }, AiToolName = "create_lesson",
             Parameters = new[]
             {
@@ -45,7 +45,7 @@ public sealed class LessonsPlugin(LessonService service, DocumentService documen
                     if (doc is null) return Task.FromResult(ActionResult.Fail("Non riesco a leggere quel file: rifai la ricerca"));
                 }
                 var lesson = service.Start(new LessonRequest(ctx.RequireString("topic"), ctx.GetInt("cards") ?? LessonService.DefaultCards,
-                    !ctx.Action.Parameters.ContainsKey("classmate") || ctx.GetBool("classmate"), doc) { CircuitPicture = picture });
+                    !ctx.Action.Parameters.ContainsKey("classmate") || ctx.GetBool("classmate"), doc) { Picture = picture });
                 return Task.FromResult(ActionResult.Ok($"Preparo la lezione con {lesson.Model} sul PC. È di livello universitario e ci vuole un bel po': la trovi in Aurora OS → Lezioni.",
                     new JsonObject { ["id"] = lesson.Id }));
             }

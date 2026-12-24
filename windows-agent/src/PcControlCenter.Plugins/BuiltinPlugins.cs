@@ -111,7 +111,7 @@ public static class BuiltinPlugins
             p.Spice ?? new PcControlCenter.Core.Circuits.NgSpiceCli(),
             circuitsFolder, p.Time);
         var lessons = new PcControlCenter.Core.Lessons.LessonService(
-            p.Lessons ?? new PcControlCenter.Core.Lessons.LessonStore(() => Path.Combine(dataDirectory, "memoria"), Path.Combine(dataDirectory, "lessons", "private.json"), p.Time),
+            p.Lessons ?? new PcControlCenter.Core.Lessons.LessonStore(() => Path.Combine(dataDirectory, "memoria"), Path.Combine(dataDirectory, "lessons"), p.Time),
             ollama, () => (p.CloudModel ?? (() => null))() is { } c ? new PcControlCenter.Core.Documents.CloudTextModel(c.Client, c.Name) : null, p.Time)
         {
             SaveNote = (title, text) => p.Memory?.Invoke()?.Save(title, text),

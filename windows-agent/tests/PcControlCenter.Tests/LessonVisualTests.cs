@@ -74,11 +74,11 @@ public class LessonVisualTests : IDisposable
     [Fact]
     public void A_circuit_photo_stays_on_the_pc_and_goes_with_its_lesson()
     {
-        var store = new LessonStore(() => _dir, Path.Combine(_dir, "local", "private.json"));
+        var store = new LessonStore(() => _dir, Path.Combine(_dir, "local"));
         var service = new LessonService(store, new OllamaTextModel(() => new DocumentSettings()), () => null);
         var jpeg = new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 };
-        Assert.Throws<ArgumentException>(() => service.Start(new LessonRequest("", 5, true) { CircuitPicture = new byte[] { 1, 2, 3, 4 } }));
-        Assert.Throws<ArgumentException>(() => service.Start(new LessonRequest("", 5, true, Cloud: true) { CircuitPicture = jpeg }));
+        Assert.Throws<ArgumentException>(() => service.Start(new LessonRequest("", 5, true) { Picture = new byte[] { 1, 2, 3, 4 } }));
+        Assert.Throws<ArgumentException>(() => service.Start(new LessonRequest("", 5, true, Cloud: true) { Picture = jpeg }));
         store.Put(new Lesson { Id = "p", HasPicture = true, State = Lesson.Ready });
         store.SavePicture("p", jpeg);
         Assert.Equal(jpeg, store.Picture("p"));
@@ -103,8 +103,8 @@ public class LessonVisualTests : IDisposable
             Asked.Add(body);
             var system = JsonNode.Parse(body)!["messages"]![0]!["content"]!.ToString();
             const string circuit = """{"parts":[{"id":"V1","type":"vdc","value":"10"},{"id":"R1","type":"resistor","value":"1k"},{"id":"G","type":"ground"}],"wires":[["V1.+","R1.1"],["R1.2","G.G"],["V1.-","G.G"]]}""";
-            var content = system.StartsWith("Leggi il circuito", StringComparison.Ordinal)
-                    ? $$"""{"found":true,"name":"Carico resistivo","description":"un generatore e una resistenza","uncertain":["il valore di R1"],"circuit":{{circuit}}}"""
+            var content = system.StartsWith("Guarda l'immagine", StringComparison.Ordinal)
+                    ? $$"""{"found":true,"kind":"circuit","name":"Carico resistivo","description":"un generatore e una resistenza","uncertain":["il valore di R1"],"circuit":{{circuit}}}"""
                 : system.Contains("scaletta di una lezione") ? """{"title":"Carico","cards":[{"title":"Lo schema","goal":"g"}]}"""
                 : system.Contains("quiz d'esame") ? """{"quiz":[]}"""
                 : """{"title":"Lo schema","points":["p"],"steps":[{"say":"Questa resistenza.","part":"R1"}]}""";
@@ -117,9 +117,9 @@ public class LessonVisualTests : IDisposable
     {
         var qwen = new Qwen();
         var settings = () => new DocumentSettings { LocalModel = StrataEngine.Model };
-        var store = new LessonStore(() => _dir, Path.Combine(_dir, "local", "private.json"));
+        var store = new LessonStore(() => _dir, Path.Combine(_dir, "local"));
         var service = new LessonService(store, new OllamaTextModel(settings) { Strata = new StrataEngine(settings, qwen, qwen) }, () => null);
-        var id = service.Start(new LessonRequest("", 3, false) { CircuitPicture = new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 } }).Id;
+        var id = service.Start(new LessonRequest("", 3, false) { Picture = new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 } }).Id;
         await service.Work;
         var lesson = store.Get(id)!;
         Assert.Equal(Lesson.Ready, lesson.State);
@@ -132,13 +132,35 @@ public class LessonVisualTests : IDisposable
     [Fact]
     public async Task An_answer_points_at_the_schematic_the_lesson_already_has()
     {
-        var store = new LessonStore(() => _dir, Path.Combine(_dir, "private.json"));
+        var store = new LessonStore(() => _dir, Path.Combine(_dir, "local"));
         store.Put(new Lesson { Id = "s", State = Lesson.Ready, Cards = { new LessonCard { Title = "Schema", Schematic = "<svg><g data-part=\"R1\"></g></svg>" } } });
         var service = new LessonService(store, new OllamaTextModel(() => new DocumentSettings()), () => new Answer());
         var slide = await service.AskAsync("s", 0, "a cosa serve?", online: true, CancellationToken.None);
         Assert.Contains("data-part=\"R1\"", slide.Schematic);
         Assert.Equal("R1", Assert.Single(slide.Steps).Part);
         Assert.Single(slide.Chart!.Series);
+    }
+
+    [Fact]
+    public void Lessons_have_no_limit_and_an_id_cannot_reach_other_files()
+    {
+        var store = new LessonStore(() => _dir, Path.Combine(_dir, "local"));
+        for (var i = 0; i < 130; i++) store.Put(new Lesson { Id = "l" + i });
+        Assert.Equal(130, store.All().Count);
+        Assert.Null(store.Get("../l1"));
+        var moved = store.Get("l1")!;
+        moved.Private = true;
+        store.Put(moved);
+        Assert.Equal(130, store.All().Count);
+        Assert.False(File.Exists(Path.Combine(_dir, LessonStore.Folder, "l1.json")));
+    }
+
+    [Fact]
+    public void An_uploaded_text_file_is_read_and_anything_else_refused()
+    {
+        var doc = PcControlCenter.Agent.Api.LessonEndpoints.FromUpload("../appunti.txt", System.Text.Encoding.UTF8.GetBytes("La legge di Ohm"));
+        Assert.Equal(("appunti.txt", "La legge di Ohm"), (doc.Name, doc.Text.Trim()));
+        Assert.Throws<ArgumentException>(() => PcControlCenter.Agent.Api.LessonEndpoints.FromUpload("virus.exe", new byte[] { 1 }));
     }
 
     private sealed class Answer : ITextModel
@@ -163,7 +185,7 @@ public class LessonVisualTests : IDisposable
     [Fact]
     public async Task Web_pages_reach_the_model_and_are_shown_as_sources_but_never_for_documents()
     {
-        var store = new LessonStore(() => _dir, Path.Combine(_dir, "private.json"));
+        var store = new LessonStore(() => _dir, Path.Combine(_dir, "local"));
         store.Put(new Lesson { Id = "c", Topic = "Luce", State = Lesson.Ready, Cards = { new LessonCard { Title = "La luce" } } });
         store.Put(new Lesson { Id = "d", Topic = "Luce", Private = true, State = Lesson.Ready, Cards = { new LessonCard { Title = "La luce" } } });
         var asked = new List<string>();

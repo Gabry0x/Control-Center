@@ -58,7 +58,7 @@ var projectStore = new PcControlCenter.Core.Projects.ProjectStore(() => memoryFo
 var fridgeStore = new PcControlCenter.Core.Fridge.FridgeStore(() => memoryFolder?.Invoke() ?? Path.Combine(options.DataDirectory, "jarvis", "notes"));
 // Lessons in the same memory folder (lezioni/lezioni.json); the ones made from documents stay on this PC.
 var lessonStore = new PcControlCenter.Core.Lessons.LessonStore(() => memoryFolder?.Invoke() ?? Path.Combine(options.DataDirectory, "jarvis", "notes"),
-    Path.Combine(options.DataDirectory, "lessons", "private.json"));
+    Path.Combine(options.DataDirectory, "lessons"));
 var productLookup = new PcControlCenter.Plugins.Fridge.OpenFoodFactsLookup(cachePath: Path.Combine(options.DataDirectory, "fridge", "products.json"));
 platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions,
     CloudModel = () => documentsCloud?.Invoke(), ScreenCloud = () => screenCloud, Memory = () => auroraNotes, Projects = projectStore, Fridge = fridgeStore, Lessons = lessonStore };
