@@ -42,11 +42,24 @@ public static class Checks
             "angle" => $"{c.Part} è tra {Value(c.Min)}° e {Value(c.Max)}°",
             "moves" => $"{c.Part} si muove",
             "display" => $"sul display {c.Part} compare «{c.Text}»",
+            "gain" => $"{c.Part}: guadagno {Range(c, "volte")}",
+            "thd" => $"{c.Part}: distorsione {Range(c, "%")}",
+            "lowcut" => $"{c.Part}: la banda parte da (-3 dB) {Range(c, "Hz")}",
+            "highcut" => $"{c.Part}: la banda arriva a (-3 dB) {Range(c, "Hz")}",
+            "frequency" => $"{c.Part}: oscilla {Range(c, "Hz")}",
+            "duty" => $"{c.Part}: alto per {Range(c, "% del periodo")}",
             "current" => $"{c.Part}: corrente tra {Value(c.Min)} e {Value(c.Max)} A",
             _ => $"{c.Part}: tensione {c.Quantity ?? "dc"} tra {Value(c.Min)} e {Value(c.Max)} V",
         };
         return c.Press is null ? what : $"premendo {c.Press}, {what}";
     }
+
+    private static string Range(CircuitCheck c, string unit) => (c.Min, c.Max) switch
+    {
+        (not null, not null) => $"tra {Value(c.Min)} e {Value(c.Max)} {unit}",
+        (not null, null) => $"almeno {Value(c.Min)} {unit}",
+        _ => $"al massimo {Value(c.Max)} {unit}",
+    };
 
     private static string Value(double? d) => d?.ToString("0.###", CultureInfo.InvariantCulture) ?? "?";
 

@@ -78,6 +78,14 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## Non ancora rilasciata
+
+### Aggiunto
+
+- Circuiti: amplificatori, filtri, oscillatori e timer 555, regolatori, relè, motori DC e fotoaccoppiatori, simulati
+  con ngspice, con guadagno, banda, distorsione e frequenza controllati. Elenco in
+  [CIRCUITI.md](documentation/CIRCUITI.md).
+
 ## [4.6.2] - 2026-12-23
 
 Aggiornare sia l'agent sul PC sia l'app.

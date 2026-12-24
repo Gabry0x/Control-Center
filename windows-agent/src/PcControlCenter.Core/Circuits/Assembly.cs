@@ -20,7 +20,9 @@ public static class Assembly
         ["inductor"] = "Induttanza", ["led"] = "LED", ["rgb-led"] = "LED RGB", ["diode"] = "Diodo", ["schottky"] = "Diodo Schottky",
         ["zener"] = "Diodo zener", ["pushbutton"] = "Pulsante", ["pushbutton-6mm"] = "Pulsante 6 mm", ["potentiometer"] = "Potenziometro",
         ["buzzer"] = "Buzzer", ["servo"] = "Servomotore", ["stepper-motor"] = "Motore passo-passo", ["slide-switch"] = "Interruttore a slitta",
-        ["nmos"] = "MOSFET a canale N", ["bridge"] = "Ponte raddrizzatore", ["transformer"] = "Trasformatore", ["buck"] = "Modulo DC-DC riduttore (buck)",
+        ["nmos"] = "MOSFET a canale N", ["npn"] = "Transistor NPN", ["pnp"] = "Transistor PNP", ["opamp"] = "Operazionale", ["speaker"] = "Altoparlante",
+        ["pmos"] = "MOSFET a canale P", ["njf"] = "JFET a canale N", ["regulator"] = "Regolatore", ["regulator-adj"] = "Regolatore regolabile",
+        ["ne555"] = "Integrato NE555", ["idc"] = "Generatore di corrente", ["dcmotor"] = "Motore DC", ["optocoupler"] = "Fotoaccoppiatore", ["bridge"] = "Ponte raddrizzatore", ["transformer"] = "Trasformatore", ["buck"] = "Modulo DC-DC riduttore (buck)",
         ["boost"] = "Modulo DC-DC elevatore (boost)", ["buckboost"] = "Modulo DC-DC buck-boost", ["vdc"] = "Alimentatore o batteria",
         ["vac"] = "Sorgente alternata", ["pwm"] = "Generatore di onda quadra", ["power-supply"] = "Alimentatore da banco",
         ["signal-generator"] = "Generatore di segnali", ["instr-voltmeter"] = "Voltmetro (o multimetro)", ["instr-ammeter"] = "Amperometro (o multimetro)",
@@ -38,10 +40,10 @@ public static class Assembly
     /// <summary>Parts whose legs go straight into the breadboard.</summary>
     private static bool Plugs(string type) => type is "resistor" or "capacitor" or "capacitor-electrolytic" or "inductor" or "led" or "rgb-led"
         or "schottky" or "zener" or "potentiometer" or "buzzer" or "slide-switch" or "nmos" || type.StartsWith("diode") || type.StartsWith("zener-")
-        || type.StartsWith("bjt-") || type.StartsWith("mosfet-") || type.StartsWith("reg-") || type.StartsWith("pushbutton");
+        || type.StartsWith("bjt-") || type.StartsWith("mosfet-") || type.StartsWith("reg-") || type.StartsWith("pushbutton") || type is "npn" or "pnp" or "pmos" or "njf" or "regulator" or "regulator-adj";
 
     /// <summary>Chips that straddle the middle gap; their pins are listed in the order they have on the chip.</summary>
-    private static bool Chip(string type) => type.StartsWith("ic-74") || type is "74hc595" or "motor-driver-l293d";
+    private static bool Chip(string type) => type.StartsWith("ic-74") || type is "74hc595" or "motor-driver-l293d" or "opamp" or "ne555";
 
     internal static string Kind(CircuitPart p)
     {
@@ -64,9 +66,14 @@ public static class Assembly
         var v = p.Value?.Trim() ?? "";
         var unit = p.Type switch
         {
-            "resistor" => "Ω", "capacitor" or "capacitor-electrolytic" => "F", "inductor" => "H", "vdc" or "zener" => " V",
+            "resistor" or "speaker" or "potentiometer" or "relay" => "Ω", "idc" => " A", "capacitor" or "capacitor-electrolytic" => "F", "inductor" => "H", "vdc" or "zener" => " V",
             "vac" => " V", "pwm" => " Hz", "buck" or "boost" or "buckboost" => " V in uscita", _ => "",
         };
+        if (p.Type is "regulator" or "regulator-adj") return $"{Kind(p)} {SpiceParts.Regulator(p.Value)}";
+        if (p.Type == "dcmotor") return $"{Kind(p)} {Schematic.Quantity(v, "V")}";
+        if (p.Type is "npn" or "pnp" or "opamp") return $"{Kind(p)} {Amplifiers.Model(p.Type, p.Value)}";
+        // A small alternating source is the signal to amplify, not something to buy as a supply.
+        if (p.Type == "vac" && Power.Number(v) is <= 2) return $"Segnale d'ingresso {Schematic.Quantity(v, "V")} (telefono, microfono o generatore)";
         if (p.Type == "led") return $"{Kind(p)} {Color(v)}".TrimEnd();
         if (p.Type == "transformer") return $"{Kind(p)} (rapporto 1 : {v})";
         return v.Length == 0 || unit.Length == 0 ? Kind(p) : $"{Kind(p)} {v.TrimEnd('V', 'F', 'H', 'Ω')}{unit}";
@@ -96,7 +103,7 @@ public static class Assembly
         "capacitor-electrolytic" => " La striscia sul corpo segna il «−».",
         "resistor" when Power.Number(p.Value) is { } ohm && ColorCode(ohm) is { } bands => $" Fasce: {bands}.",
         _ when p.Type is "schottky" or "zener" || p.Type.StartsWith("diode") || p.Type.StartsWith("zener-") => " La fascia sul corpo è il catodo (C).",
-        _ when p.Type.StartsWith("bjt-") || p.Type.StartsWith("mosfet-") || p.Type == "nmos" || p.Type.StartsWith("reg-") =>
+        _ when p.Type.StartsWith("bjt-") || p.Type.StartsWith("mosfet-") || p.Type is "npn" or "pnp" or "nmos" or "pmos" or "njf" or "regulator" or "regulator-adj" || p.Type.StartsWith("reg-") =>
             " L'ordine delle gambe cambia da un modello all'altro: controlla il datasheet prima di infilarlo.",
         _ => "",
     };
@@ -167,7 +174,13 @@ public static class Assembly
     private static string To(string e) => e.StartsWith("il ", StringComparison.Ordinal) ? "al " + e[3..] : "a " + e;
 
     private static string[] Pins(CircuitDesign d, CircuitPart p) =>
-        d.Board == Power.Board ? Power.Kinds[p.Type].Pins : Circuit.PinsOf(p.Type);
+        d.Board != Power.Board ? Circuit.PinsOf(p.Type)
+        // An op-amp is an 8-pin chip: the pins in the order of the datasheet (the dual ones use their first half).
+        : p.Type.Equals("opamp", StringComparison.OrdinalIgnoreCase)
+            ? Amplifiers.Model(p.Type, p.Value) == "LM741"
+                ? new[] { "n.c.1", "IN-", "IN+", "V-", "n.c.5", "OUT", "V+", "n.c.8" }
+                : new[] { "OUT", "IN-", "IN+", "V-", "n.c.5", "n.c.6", "n.c.7", "V+" }
+        : Power.Kinds[p.Type].Pins;
 
     private static bool IsBoardPin(string end, string? board, string prefix) =>
         board is not null && end.StartsWith(board + ".", StringComparison.OrdinalIgnoreCase) && end[(board.Length + 1)..].StartsWith(prefix, StringComparison.OrdinalIgnoreCase);

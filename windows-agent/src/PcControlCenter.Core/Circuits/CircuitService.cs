@@ -34,10 +34,14 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
         "Con \"press\":\"B1\" il controllo vale tenendo premuto il pulsante B1.\n" +
         "Usa solo questi componenti, con i pin tra parentesi quadre: " + Circuit.PartList + ".\n" +
         "Schede (board) e pin: " + Circuit.BoardList + ".\n" +
-        "Per trasformatori, raddrizzatori, alimentatori e convertitori DC-DC usa \"board\":\"spice\", senza sketch e solo con questi componenti: " +
+        "Per elettronica analogica (amplificatori, filtri, oscillatori, timer 555, transistor, trasformatori, raddrizzatori, alimentatori, regolatori, convertitori DC-DC) senza microcontrollore usa \"board\":\"spice\", senza sketch e solo con questi componenti: " +
         Power.PartList + ". Lì serve un componente ground, i checks sono voltage (su un componente; per trasformatori, ponti e moduli misura l'uscita) " +
         "o current (su una resistenza), con quantity dc|rms|pp e min o max.\n" +
-        "Ogni LED ha una resistenza in serie. I transistor e i mosfet hanno i pin nell'ordine scritto; ogni bobina o relè pilotato da un transistor ha un diodo in antiparallelo; i motori passo-passo si pilotano con a4988 o motor-driver-l293d. Altre impostazioni vanno in \"props\":{\"waveform\":\"square\"}. Valori come \"220\", \"4.7k\", \"100n\", \"10u\". Senza scheda usa power-supply o " +
+        "Amplificatori: il segnale d'ingresso è un vac (value=volt efficaci, es. \"10m\", props frequency \"1k\"), l'alimentazione un vdc; " +
+        "i condensatori di accoppiamento isolano ingresso e uscita. Checks sull'uscita (la resistenza o l'altoparlante di carico): " +
+        "gain (volte, min e max), thd (distorsione in %, max), lowcut (max in Hz) e highcut (min in Hz). Un operazionale o un BC547 non pilotano un altoparlante da soli: serve uno stadio finale. " +
+        "Filtri: un vac in ingresso e gli stessi checks. Oscillatori e 555: frequency (Hz, min e max) e duty (% del tempo alto) sulla resistenza di uscita.\n" +
+        "Ogni LED ha una resistenza in serie. I transistor e i mosfet hanno i pin nell'ordine scritto; ogni bobina o relè pilotato da un transistor ha un diodo in antiparallelo; i motori passo-passo si pilotano con a4988 o motor-driver-l293d. Altre impostazioni vanno in \"props\":{\"waveform\":\"square\"}. Valori come \"220\", \"4.7k\", \"100n\", \"10u\". Per soli circuiti logici senza scheda usa power-supply o " +
         "signal-generator e non scrivere lo sketch. Lo sketch è Arduino C++: usa librerie (Servo, Wire, LiquidCrystal…) solo se servono.";
 
     /// <summary>The last circuit given to the user (what was asked, the model's answer), for the changes asked next.</summary>
@@ -155,7 +159,11 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
         string? notChecked = null, wrong = null;
         try
         {
-            outcomes = Power.Evaluate(design, nodes, await spice.TransientAsync(netlist, Power.Vectors(design, nodes), ct));
+            var rows = await spice.TransientAsync(netlist, Power.Vectors(design, nodes), ct);
+            // The frequency response is a second run of the same circuit.
+            var sweep = Power.Sweep(design) is { } source
+                ? await spice.TransientAsync(Power.Netlist(design, source).Netlist, Power.SweepVectors(nodes), ct) : null;
+            outcomes = Power.Evaluate(design, nodes, rows, sweep);
             var failed = outcomes.Where(o => !o.Passed).ToList();
             if (failed.Count > 0) wrong = "La simulazione non dà i risultati attesi: " + string.Join("; ", failed.Select(o => $"{o.Description} → invece {o.Observed}"));
         }

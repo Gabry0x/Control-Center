@@ -102,11 +102,25 @@ trascina con le dita) e, nell'altra scheda, montaggio e lista della spesa. Tocca
 cambiare e tocca **Cambia**; si può anche dire ad Aurora, per esempio «usa il pin 12 invece del 13». La versione di
 prima resta nella cartella.
 
-## Trasformatori, alimentatori e convertitori DC-DC
+## Elettronica analogica: amplificatori, filtri, oscillatori, alimentatori
 
-Velxio non li ha: questi circuiti li simula **ngspice** direttamente, senza Docker, e lo schema è un disegno
-`.svg` che si apre nel browser (accanto ci sono la netlist `.cir` e il riepilogo `.md`). Esempio: «progettami un
-alimentatore 230 V → 5 V con trasformatore e ponte».
+Questi circuiti, senza microcontrollore, li simula **ngspice** direttamente, senza Docker. Lo schema è un disegno
+`.svg` che si apre nel browser (accanto ci sono la netlist `.cir` e il riepilogo `.md`).
+
+| Famiglia | Cosa c'è | Cosa controlla | Esempio di richiesta |
+| --- | --- | --- | --- |
+| Amplificatori | NPN e PNP (2N2222, BC547, 2N3904, 2N3055, 2N3906, BC557, 2N2907), JFET, operazionali (LM358, TL072, LM741), altoparlante | guadagno, distorsione, banda | «un amplificatore per un altoparlante da 8 Ω, guadagno 10» |
+| Filtri | resistenze, condensatori, induttanze, operazionali | guadagno e frequenze di taglio | «un passa-basso a 1 kHz» |
+| Oscillatori e timer | 555, multivibratore, ponte di Wien | frequenza e tempo alto | «un 555 che oscilla a 1 kHz» |
+| Alimentatori | trasformatore, ponte, diodi, zener, 7805/7809/7812, LM317, buck, boost, buck-boost | tensione e corrente | «un alimentatore 230 V → 5 V» |
+| Potenza e carichi | MOSFET N e P, PWM, motore DC, relè, fotoaccoppiatore, LED, potenziometro | tensione e corrente | «un relè da 5 V pilotato da un transistor» |
+
+Con scheda (Arduino, ESP32, Pico) resta Velxio: logica digitale, sensori, display, servo e motori passo-passo.
+
+**Non ancora coperto:** radio e alte frequenze, SCR e triac, IGBT, quarzi, amplificatori integrati specifici
+(per esempio LM386), caricabatterie, trifase e motori brushless, analisi di rumore e temperatura, disegno del
+circuito stampato. I modelli dei componenti sono semplificati: la simulazione dice se l'idea funziona, non le
+prestazioni esatte del circuito vero.
 
 Installa ngspice una volta: scarica il pacchetto Windows a 64 bit da
 [ngspice.sourceforge.io](https://ngspice.sourceforge.io/download.html) ed estrai la cartella `Spice64` in `C:\`.

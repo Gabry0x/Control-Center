@@ -292,6 +292,13 @@ public static partial class Schematic
         else if (type == "hc-sr04") { Circle(cx - 18, cy, 17, "#9ca3af"); Circle(cx + 20, cy, 17, "#9ca3af"); }
         else if (type.StartsWith("lcd", StringComparison.Ordinal) || type.StartsWith("ssd", StringComparison.Ordinal) || type.StartsWith("epaper", StringComparison.Ordinal) || type == "ili9341")
             s.Append($"<rect x=\"{N(x + 52)}\" y=\"{N(y + 8)}\" width=\"{N(w - 60)}\" height=\"{N(h - 16)}\" rx=\"4\" fill=\"#a3e635\" stroke=\"#14532d\"/>\n");
+        else if (type == "opamp")
+            s.Append($"<path d=\"M{N(cx - 22)} {N(cy - 26)}L{N(cx + 26)} {N(cy)}L{N(cx - 22)} {N(cy + 26)}Z\" fill=\"#f9fafb\" stroke=\"#9ca3af\" stroke-width=\"2\"/>\n");
+        else if (type is "npn" or "pnp")
+            s.Append($"<path d=\"M{N(cx - 18)} {N(cy + 6)}a18 20 0 0 1 36 0v8h-36z\" fill=\"#030712\" stroke=\"#9ca3af\" stroke-width=\"2\"/>\n" +
+                     $"<path d=\"M{N(cx - 10)} {N(cy + 14)}v14M{N(cx)} {N(cy + 14)}v14M{N(cx + 10)} {N(cy + 14)}v14\" stroke=\"#9ca3af\" stroke-width=\"3\"/>\n");
+        else if (type == "dcmotor") { Circle(cx, cy, 26, "#e5e7eb"); s.Append(Text(cx, cy + 7, "M", 20, "#111827", "middle", bold: true)); }
+        else if (type == "speaker") { Circle(cx, cy, 26, "#e5e7eb"); Circle(cx, cy, 10, "#374151"); }
         else if (type == "transformer")
             for (var i = -18; i <= 18; i += 12) { Circle(cx - 14, cy + i, 7, "none", "#b45309"); Circle(cx + 14, cy + i, 7, "none", "#b45309"); }
         return s.ToString();
@@ -316,13 +323,18 @@ public static partial class Schematic
         var kind = Assembly.Kind(p);
         return p.Type.ToLowerInvariant() switch
         {
-            "resistor" => $"{kind} {Quantity(v, "Ω")}",
+            "resistor" or "speaker" => $"{kind} {Quantity(v, "Ω")}",
+            "npn" or "pnp" or "opamp" => $"{kind} {Amplifiers.Model(p.Type, p.Value)}",
+            "regulator" or "regulator-adj" => SpiceParts.Regulator(p.Value) ?? v,
+            "relay" => $"{kind}, bobina {Quantity(v, "Ω")}",
+            "dcmotor" => $"{kind} {Quantity(v, "V")}",
+            "idc" => Quantity(v, "A"),
             "capacitor" => $"{kind} {Quantity(v, "F")}",
             "capacitor-electrolytic" => $"Elettrolitico {Quantity(v, "F")}",
             "inductor" => $"{kind} {Quantity(v, "H")}",
             "potentiometer" => $"{kind} {Quantity(v, "Ω")}",
             "vdc" => v + " V",
-            "vac" => $"{v} V~ {(p.Props.TryGetValue("frequency", out var f) ? f : "50")} Hz",
+            "vac" => $"{Quantity(v, "V")}~ {Quantity(p.Props.TryGetValue("frequency", out var f) ? f : "50", "Hz")}",
             "pwm" => $"PWM {v} Hz",
             "transformer" => $"{kind} 1 : {v}",
             "buck" or "boost" or "buckboost" => $"{p.Type} → {v} V",
