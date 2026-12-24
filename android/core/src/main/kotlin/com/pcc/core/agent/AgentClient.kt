@@ -243,7 +243,13 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     /** The lessons of the PC (/lessons…); the screen that shows them reads the JSON itself. [path] is "" or "/id/…". */
     suspend fun lessons(method: String, path: String, body: String? = null, timeoutMs: Long = 60_000): JsonElement {
         require(method in setOf("GET", "POST", "DELETE") && LESSON_PATH.matches(path)) { "Richiesta non valida" }
-        return call(method, "/lessons$path", JsonElement.serializer(), body, timeoutMs = timeoutMs)
+        return try {
+            call(method, "/lessons$path", JsonElement.serializer(), body, timeoutMs = timeoutMs)
+        } catch (e: HttpException) {
+            // A 404 with no message of its own: this agent has no lessons at all, it is older than 4.7.0.
+            if (e.status == 404 && e.message == "Agent error 404") throw HttpException(404, OLD_AGENT_NO_LESSONS)
+            throw e
+        }
     }
 
     suspend fun jarvisState(): JsonElement = jarvis("GET", "/state")
@@ -459,3 +465,5 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */
     val apkUrl: String get() = baseUrl.trimEnd('/') + "/api/v1/update/apk"
 }
+
+const val OLD_AGENT_NO_LESSONS = "L'agent sul PC è vecchio: aggiorna l'agent alla 4.7.0 o successiva, poi riapri le lezioni."

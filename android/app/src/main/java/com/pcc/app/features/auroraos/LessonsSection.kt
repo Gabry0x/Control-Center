@@ -70,10 +70,13 @@ import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-/** Lezioni in the Aurora OS tab: university lessons written by the model on the PC, told by Aurora on the phone. */
+/**
+ * The page of Lezioni, seen only when the PC is not connected: with the PC there, the tile opens [LessonsScreen]
+ * (university lessons written by the model on the PC, told by Aurora on the phone) directly.
+ */
 @Composable
 fun LessonsSection(online: Boolean) {
-    var open by rememberSaveable { mutableStateOf(online) }
+    var open by rememberSaveable { mutableStateOf(false) }
     PccCard(Modifier.fillMaxWidth()) {
         Column {
             Text(if (online) "Chiedi una lezione, o dammi una foto o un documento da spiegare." else "Le lezioni stanno sul PC: collegalo per aprirle.",
@@ -97,7 +100,7 @@ private const val PAGE = "file:///android_asset/lessons/index.html"
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun LessonsScreen(close: () -> Unit) {
+internal fun LessonsScreen(close: () -> Unit) {
     val container = LocalContainer.current
     val voice = container.jarvis.voice
     val context = LocalContext.current

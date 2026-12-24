@@ -81,6 +81,15 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+Aggiornare l'app.
+
+### Corretto
+
+- Lezioni: il riquadro le apre subito, senza la schermata con «Apri le lezioni» in mezzo.
+- Lezioni: se l'agent sul PC è vecchio, invece di «Agent error 404» l'app dice di aggiornarlo.
+
 ## [4.7.0] - 2026-12-24
 
 Aggiornare sia l'agent sul PC sia l'app.

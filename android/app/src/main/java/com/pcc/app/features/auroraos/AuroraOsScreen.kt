@@ -58,6 +58,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -158,7 +159,10 @@ fun AuroraOsScreen() {
         if (toReview > 0) add(OsToday(count(toReview, "cosa imparata da Aurora", "cose imparate da Aurora"), "da rivedere", Tokens.violetLight, OsModule.MEMORIA))
     }
 
-    val open: (Int) -> Unit = { module = it }
+    // Lezioni is a screen of its own: its tile opens it straight away, over the hub, with no page in between.
+    var lessonsOpen by rememberSaveable { mutableStateOf(false) }
+    val open: (Int) -> Unit = { if (it == OsModule.LEZIONI.index && online) lessonsOpen = true else module = it }
+    if (lessonsOpen) LessonsScreen { lessonsOpen = false }
     // Declared before the pages, so a page's own back (an open note, an editor) wins over it.
     BackHandler(enabled = module != 0) { module = 0 }
 
