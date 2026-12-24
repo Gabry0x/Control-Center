@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.8.1](#481---2026-12-24) | 2026-12-24 | Le Lezioni non si fermano più dopo 15 minuti |
 | [4.8.0](#480---2026-12-24) | 2026-12-24 | Codici sconto e offerte chiesti ad Aurora |
 | [4.7.3](#473---2026-12-24) | 2026-12-24 | Frigo: dalla fotocamera si torna alla lista |
 | [4.7.2](#472---2026-12-24) | 2026-12-24 | Frigo: le «/» della data di scadenza si mettono da sole |
@@ -85,7 +86,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Non rilasciato]
+## [4.8.1] - 2026-12-24
 
 Aggiornare sia l'agent sul PC sia l'app.
 
@@ -1509,6 +1510,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.8.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.8.1
 [4.8.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.8.0
 [4.7.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.7.3
 [4.7.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.7.2
