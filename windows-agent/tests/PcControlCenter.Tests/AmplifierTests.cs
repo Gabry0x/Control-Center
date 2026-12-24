@@ -97,6 +97,18 @@ public sealed class AmplifierTests
     }
 
     [Fact]
+    public void A_board_with_many_pins_in_use_names_the_connections_instead_of_drawing_long_wires()
+    {
+        var leds = Enumerable.Range(2, 12).ToList();
+        var parts = string.Join(",", leds.Select(i => $$"""{"id":"R{{i}}","type":"resistor","value":"220"},{"id":"D{{i}}","type":"led"}"""));
+        var wires = string.Join(",", leds.Select(i => $$"""["mega.{{i}}","R{{i}}.1"],["R{{i}}.2","D{{i}}.A"],["D{{i}}.C","mega.GND"]"""));
+        var svg = System.Xml.Linq.XDocument.Parse(Schematic.Plain(Circuit.Parse($$"""{"board":"mega","parts":[{{parts}}],"wires":[{{wires}}]}""")));
+        var texts = svg.Descendants().Where(e => e.Name.LocalName == "text").Select(e => e.Value).ToList();
+        // Once at the board and once at the resistor it goes to.
+        Assert.Equal(2, texts.Count(t => t == "pin 13"));
+    }
+
+    [Fact]
     public void Only_the_listed_models_reach_ngspice()
     {
         var d = Circuit.Parse(Examples["operazionale"].Replace("LM358", "x\\n.control"));
