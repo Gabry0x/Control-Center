@@ -8,7 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
-| [4.7.0](#470---2026-12-24) | 2026-12-24 | Circuiti: modifiche a voce, libreria e allenatore di montaggio |
+| [4.7.0](#470---2026-12-24) | 2026-12-24 | Lezioni universitarie spiegate da Aurora; circuiti modificabili a voce, libreria e allenatore di montaggio |
 | [4.6.4](#464---2026-12-24) | 2026-12-24 | Sul telefono la scheda «Schema» dei circuiti non è più bianca |
 | [4.6.3](#463---2026-12-24) | 2026-12-24 | Amplificatori, filtri, oscillatori e altra elettronica analogica |
 | [4.6.2](#462---2026-12-23) | 2026-12-23 | Schema dei circuiti più chiaro, zoom sul telefono, anteprima e modifiche |
@@ -94,6 +94,13 @@ Aggiornare sia l'agent sul PC sia l'app.
   componente. Vale per i circuiti creati da questa versione.
 - App, Circuiti: ricerca per nome o per cosa fa, rinomina, e i pulsanti «Montiamolo» (passo passo con lo schema sotto) e
   «Cambia» nel circuito aperto.
+- Lezioni (Aurora OS → Lezioni): lezioni di livello universitario scritte dal modello sul PC, a diapositive, con
+  formule, grafici, schemi elettrici e fonti cercate sul web. Aurora le racconta con il suo ologramma accanto al testo
+  e mentre parla indica il componente, il punto del grafico o la riga di cui parla; c'è anche un compagno di corso.
+- Lezioni: domande a voce o scritte, con risposta in una diapositiva nuova; quiz alla fine e ripasso dopo 1, 3 e 7
+  giorni.
+- Lezioni, «Spiegami qualcosa»: una foto, una schermata, un PDF o un documento diventano una lezione. Quelle che
+  contengono cose personali restano solo sul PC.
 
 ## [4.6.4] - 2026-12-24
 

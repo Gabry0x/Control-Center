@@ -224,6 +224,21 @@ The circuits Aurora designed (action `circuits.design`).
 | GET | `/circuits/{id}/steps` | `{steps:[{text, title, body, why?}]}`: the trainer's steps; 404 also for circuits saved before their design was kept |
 | GET | `/circuits/{id}` | `{id, name, html}`: drawing, simulation outcome, shopping list and steps (no scripts); 404 |
 
+## Lezioni (`/lessons`, module `com.pcc.lessons`)
+
+Lessons written by the local model (action `lessons.create`), one file each.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/lessons` | `{items:[{id, title, state: preparing\|ready\|failed, error, model, done, total, private, created, cards, questions, score}], due:[{lessonId, lessonTitle, index, question}]}` |
+| POST | `/lessons` `{topic, cards?, classmate?, fileId?, image?, file?, name?, cloud?}` | `{id}`; `image`: base64 JPEG up to 700 KB; `file` with `name`: base64 document up to 8 MB; 400, 503 |
+| GET | `/lessons/{id}` | the lesson: `cards` (title, points, formula, flow, chart, schematic SVG, sources, steps, speech, mate, reply), `quiz`, `asked`, `warning`, `hasPicture`; 404 |
+| GET | `/lessons/{id}/picture` | `{jpeg}`: the photo it explains, base64; 404 |
+| POST | `/lessons/{id}/ask` `{card, question}` | `{slide}`: the answer as a new slide; it takes minutes; 400, 503 |
+| POST | `/lessons/{id}/quiz` `{answers:[{question, choice}]}` | `{right}`; wrong ones come back for review |
+| POST | `/lessons/warm` | keeps the model loaded while a lesson is open |
+| DELETE | `/lessons/{id}` | 404 |
+
 ## Frigo (`/fridge`, module `com.pcc.fridge`)
 
 Expiry dates of the food in the fridge, in Aurora's memory folder (`frigo/frigo.json`). The date is read on the phone
