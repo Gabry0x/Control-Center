@@ -116,6 +116,7 @@ public static class BuiltinPlugins
         {
             SaveNote = (title, text) => p.Memory?.Invoke()?.Save(title, text),
         };
+        if (p.WebSearch is { } webSearch && p.PageReader is { } pageReader) lessons.Research = new Lessons.LessonResearch(webSearch, pageReader).FindAsync;
         var googleContext = p.GoogleContext ?? new Google.GoogleContext(p.Time);
         return new IPlugin[]
     {

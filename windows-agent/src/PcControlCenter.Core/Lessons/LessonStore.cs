@@ -12,6 +12,11 @@ public sealed class LessonCard
     public string? Formula { get; set; }
     /// <summary>A simple drawing: blocks linked left to right.</summary>
     public List<string> Flow { get; set; } = new();
+    public LessonChart? Chart { get; set; }
+    /// <summary>A circuit schematic as SVG, drawn on the PC.</summary>
+    public string? Schematic { get; set; }
+    /// <summary>The web pages the slide was written from.</summary>
+    public List<LessonSource> Sources { get; set; } = new();
     public string Speech { get; set; } = "";
     /// <summary>A question or objection of the classmate, said in a second voice.</summary>
     public string? Mate { get; set; }

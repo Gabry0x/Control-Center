@@ -252,7 +252,7 @@ public sealed class WebPlugin(IShellOpener shell, IApplicationService? apps = nu
     public static TimeSpan ResearchPageTimeout { get; set; } = TimeSpan.FromSeconds(7);
 
     /// <summary>Sites whose pages have no readable text for a question (videos, social networks) or are not HTML.</summary>
-    private static bool Unreadable(string url) =>
+    internal static bool Unreadable(string url) =>
         !Uri.TryCreate(url, UriKind.Absolute, out var u) || u.AbsolutePath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)
         || new[] { "youtube.com", "youtu.be", "facebook.com", "instagram.com", "tiktok.com", "x.com", "twitter.com", "linkedin.com", "pinterest." }
             .Any(h => u.Host.Contains(h, StringComparison.OrdinalIgnoreCase));
