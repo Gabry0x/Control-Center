@@ -37,6 +37,12 @@ public sealed partial class OllamaTextModel
         using var turn = await OnlyAsync("", chat: false, background: false, ct);
     }
 
+    /// <summary>
+    /// Like <see cref="FreeAsync"/>, but keeps the turn until disposed: the other heavy program works alone, and whatever
+    /// wants a model meanwhile waits in line instead of stopping it.
+    /// </summary>
+    public Task<IDisposable> HoldAsync(CancellationToken ct) => OnlyAsync("", chat: false, background: false, ct);
+
     /// <summary>The documents model is reading a document, or did a moment ago and is still loaded.</summary>
     public bool DocumentsBusy => Volatile.Read(ref _chatsActive) > 0 ||
                                  Time.GetUtcNow().UtcTicks - Interlocked.Read(ref _lastChatTicks) < KeepAliveSpan.Ticks;

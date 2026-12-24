@@ -118,6 +118,21 @@ public sealed class CircuitTests : IDisposable
     }
 
     [Fact]
+    public async Task The_simulation_keeps_the_turn_until_it_is_over()
+    {
+        var log = new List<string>();
+        var service = Service(new Model(log, Blink), new Docker(log), log);
+        service.Hold = _ => { log.Add("hold"); return Task.FromResult<IDisposable>(new Release(log)); };
+        await service.DesignAsync("led che lampeggia", default);
+        Assert.Equal(new[] { "model", "hold", "info", "start velxio", "release" }, log);
+    }
+
+    private sealed class Release(List<string> log) : IDisposable
+    {
+        public void Dispose() => log.Add("release");
+    }
+
+    [Fact]
     public async Task A_simulator_left_on_by_a_restart_is_stopped_before_the_model_loads()
     {
         var docker = new RecordingDocker();

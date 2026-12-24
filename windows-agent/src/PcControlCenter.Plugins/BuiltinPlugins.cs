@@ -110,6 +110,7 @@ public static class BuiltinPlugins
         var circuits = new PcControlCenter.Core.Circuits.CircuitService(ollama, ollama.FreeAsync, velxio, p.CircuitProbe ?? new PcControlCenter.Core.Circuits.VelxioProbe { Address = () => velxio.Address },
             p.Spice ?? new PcControlCenter.Core.Circuits.NgSpiceCli(),
             circuitsFolder, p.Time);
+        circuits.Hold = ollama.HoldAsync;
         var lessons = new PcControlCenter.Core.Lessons.LessonService(
             p.Lessons ?? new PcControlCenter.Core.Lessons.LessonStore(() => Path.Combine(dataDirectory, "memoria"), Path.Combine(dataDirectory, "lessons"), p.Time),
             ollama, () => (p.CloudModel ?? (() => null))() is { } c ? new PcControlCenter.Core.Documents.CloudTextModel(c.Client, c.Name) : null, p.Time)

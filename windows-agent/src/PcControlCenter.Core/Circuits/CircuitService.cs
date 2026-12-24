@@ -22,6 +22,8 @@ public sealed record CircuitResult(CircuitDesign Design, string File, bool Compi
 public sealed class CircuitService(ITextModel model, Func<CancellationToken, Task> freeModel, VelxioSimulator velxio, ICircuitProbe probe, ISpiceRunner spice, Func<string> folder, TimeProvider time)
 {
     public const int Attempts = 3;
+    /// <summary>Frees the models and keeps the heavy work to the simulator alone until disposed.</summary>
+    public Func<CancellationToken, Task<IDisposable>>? Hold { get; set; }
     private readonly SemaphoreSlim _one = new(1, 1);
     /// <summary>The files (without extension) written by the request in progress: only the one returned stays.</summary>
     private readonly List<string> _tries = new();
@@ -158,7 +160,9 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
     {
         if (design.Board == Power.Board) return await SimulatePowerAsync(design, ct);
         // On another PC the simulator takes no memory from the model.
-        if (!velxio.Remote) await freeModel(ct);
+        // Here it takes its turn until the simulation is over, so no lesson or document stops it halfway.
+        using var turn = velxio.Remote || Hold is null ? null : await Hold(ct);
+        if (!velxio.Remote && Hold is null) await freeModel(ct);
         await velxio.StartAsync(ct);
         var compiled = false;
         if (Circuit.Fqbn(design) is { } fqbn)

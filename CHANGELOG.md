@@ -86,6 +86,15 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+Aggiornare l'agent sul PC.
+
+### Corretto
+
+- Qwen: mentre prova un circuito nel simulatore, le altre richieste (lezioni, documenti) aspettano il loro turno invece
+  di spegnergli il simulatore a metà.
+
 ## [4.8.1] - 2026-12-24
 
 Aggiornare sia l'agent sul PC sia l'app.
