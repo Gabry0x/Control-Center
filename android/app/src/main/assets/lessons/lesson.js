@@ -144,6 +144,15 @@ function point(k, s, box) {
   }
   box.querySelectorAll('.pt').forEach(e => { if (want.has(e.dataset.id)) want.delete(e.dataset.id); else e.remove(); });
   want.forEach(draw => draw());
+  follow(c, box, part, svg);
+}
+/** On a small screen a slide is taller than the window: it scrolls to what is being said. */
+function follow(c, box, part, svg) {
+  const target = part || (svg && (c.from != null || c.level != null || c.axis) ? svg : null)
+    || (c.formula && box.querySelector('.f')) || (c.point && box.querySelectorAll('li')[c.point - 1]);
+  if (!target) return;
+  const r = target.getBoundingClientRect();
+  if (r.top < 8 || r.bottom > innerHeight - 8) target.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 // Points only ever appear: hidden once, before a slide that starts speaking by itself.
 const hide = box => box.querySelectorAll('li').forEach(e => e.classList.add('wait'));

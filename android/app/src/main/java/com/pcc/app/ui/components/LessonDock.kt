@@ -17,9 +17,9 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun LessonDock(mode: AuroraMode, sentence: String, level: () -> Float, modifier: Modifier = Modifier) {
     Row(modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        AuroraHologram(mode, level, Modifier.size(128.dp))
+        AuroraHologram(mode, level, Modifier.size(104.dp))
         Text(sentence.ifEmpty { if (mode == AuroraMode.LISTENING) "Ti ascolto" else if (mode == AuroraMode.THINKING) "Sto preparando la risposta" else "" },
             style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f).padding(start = 8.dp).heightIn(max = 112.dp).verticalScroll(rememberScrollState()))
+            modifier = Modifier.weight(1f).padding(start = 8.dp).heightIn(max = 96.dp).verticalScroll(rememberScrollState()))
     }
 }
