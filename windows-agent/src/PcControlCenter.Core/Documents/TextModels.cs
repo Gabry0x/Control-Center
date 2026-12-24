@@ -254,11 +254,11 @@ public sealed partial class OllamaTextModel : ITextModel
     }
 
     /// <summary>One answer from Qwen4 (in Strata), for work that always uses it (the lessons), with room for a long answer.</summary>
-    public async Task<string> QwenAsync(string system, string user, bool json, int maxTokens, TimeSpan wait, CancellationToken ct)
+    public async Task<string> QwenAsync(string system, string user, bool json, int maxTokens, TimeSpan wait, CancellationToken ct, byte[]? jpeg = null)
     {
         if (Strata is null) throw new InvalidOperationException("Strata non è disponibile su questo PC");
         using var alone = await OnlyAsync(StrataEngine.Model, chat: true, background: false, ct);
-        return await Strata.ChatAsync(system, user, null, json, ct, maxTokens, wait);
+        return await Strata.ChatAsync(system, user, jpeg, json, ct, maxTokens, wait);
     }
 
     /// <summary>What to tell the user when the local model gave no answer.</summary>

@@ -24,7 +24,7 @@ public sealed class LessonsPlugin(LessonService service, DocumentService documen
             Type = "lessons.create", Title = "Prepare a lesson", Category = "lessons",
             Description = "Prepares a university-level lesson (slides, voice, quiz) on a subject, written by the model on the PC; the user opens it in Aurora OS → Lezioni. " +
                           "Only when the user asks for a lesson or to be taught or quizzed on a subject: do not write it yourself. " +
-                          "For a document, pass its id from search_files.",
+                          "For a document, or to explain a circuit in a photo or screenshot, pass its id from search_files.",
             RequiredPermissions = new[] { P.Lessons }, AiToolName = "create_lesson",
             Parameters = new[]
             {
@@ -38,13 +38,14 @@ public sealed class LessonsPlugin(LessonService service, DocumentService documen
             try
             {
                 DocumentText? doc = null;
-                if (ctx.GetInt("id") is { } file)
+                byte[]? picture = null;
+                if (ctx.GetInt("id") is { } file && (picture = documents.ReadPicture(file)?.Picture) is null)
                 {
                     doc = documents.Read(file);
                     if (doc is null) return Task.FromResult(ActionResult.Fail("Non riesco a leggere quel file: rifai la ricerca"));
                 }
                 var lesson = service.Start(new LessonRequest(ctx.RequireString("topic"), ctx.GetInt("cards") ?? LessonService.DefaultCards,
-                    !ctx.Action.Parameters.ContainsKey("classmate") || ctx.GetBool("classmate"), doc));
+                    !ctx.Action.Parameters.ContainsKey("classmate") || ctx.GetBool("classmate"), doc) { CircuitPicture = picture });
                 return Task.FromResult(ActionResult.Ok($"Preparo la lezione con {lesson.Model} sul PC. È di livello universitario e ci vuole un bel po': la trovi in Aurora OS → Lezioni.",
                     new JsonObject { ["id"] = lesson.Id }));
             }

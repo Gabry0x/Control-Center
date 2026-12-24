@@ -6,7 +6,7 @@ namespace PcControlCenter.Agent.Api;
 /// <summary>"Lezioni" for the app: list, make, read, ask a doubt, answer the quiz, keep the model warm, delete.</summary>
 public static class LessonEndpoints
 {
-    public sealed record NewLesson(string? Topic, int? Cards, bool? Classmate, long? FileId, bool Cloud = false);
+    public sealed record NewLesson(string? Topic, int? Cards, bool? Classmate, long? FileId, bool Cloud = false, string? Image = null, bool Circuit = false);
     public sealed record Doubt(int Card, string? Question, bool Cloud = false);
     public sealed record QuizAnswer(int Question, int Choice);
     public sealed record QuizAnswers(List<QuizAnswer>? Answers);
@@ -22,12 +22,23 @@ public static class LessonEndpoints
             lessons.Service.Store.Get(id) is { } l ? Results.Ok(lessons.Service.Settle(l)) : Gone()));
         secured.MapPost("/lessons", (NewLesson body, LessonsPlugin lessons) => Run(() =>
         {
-            var doc = body.FileId is { } file ? lessons.Documents.Read(file) : null;
-            if (body.FileId is not null && doc is null) return Results.BadRequest(new { error = "Non riesco a leggere quel file" });
+            // A circuit to explain: a photo sent by the app, or a picture already on the PC.
+            byte[]? picture = null;
+            if (body.Image is { Length: > 0 } image)
+            {
+                try { picture = Convert.FromBase64String(image); }
+                catch (FormatException) { return Results.BadRequest(new { error = "Foto non valida" }); }
+            }
+            else if (body.Circuit && body.FileId is { } photo)
+                picture = lessons.Documents.ReadPicture(photo)?.Picture ?? throw new ArgumentException("Quel file non è una foto che posso leggere");
+            var doc = picture is null && body.FileId is { } file ? lessons.Documents.Read(file) : null;
+            if (picture is null && body.FileId is not null && doc is null) return Results.BadRequest(new { error = "Non riesco a leggere quel file" });
             var topic = string.IsNullOrWhiteSpace(body.Topic) ? doc?.Name ?? "" : body.Topic;
-            var l = lessons.Service.Start(new LessonRequest(topic, body.Cards ?? LessonService.DefaultCards, body.Classmate ?? true, doc, body.Cloud));
+            var l = lessons.Service.Start(new LessonRequest(topic, body.Cards ?? LessonService.DefaultCards, body.Classmate ?? true, doc, body.Cloud) { CircuitPicture = picture });
             return Results.Ok(new { l.Id });
         }));
+        secured.MapGet("/lessons/{id}/picture", (string id, LessonsPlugin lessons) => Run(() =>
+            lessons.Service.Store.Picture(id) is { } jpeg ? Results.Ok(new { jpeg = Convert.ToBase64String(jpeg) }) : Gone()));
         secured.MapPost("/lessons/{id}/ask", async (string id, Doubt body, LessonsPlugin lessons, CancellationToken ct) =>
         {
             try { return Results.Ok(new { slide = await lessons.Service.AskAsync(id, body.Card, body.Question ?? "", body.Cloud, ct) }); }

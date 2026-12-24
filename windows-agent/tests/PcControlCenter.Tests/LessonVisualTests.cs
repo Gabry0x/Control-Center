@@ -71,6 +71,64 @@ public class LessonVisualTests : IDisposable
         Assert.Equal((2.0, 10.0, "y"), (card.Steps[1].From, card.Steps[1].To, card.Steps[1].Axis));
     }
 
+    [Fact]
+    public void A_circuit_photo_stays_on_the_pc_and_goes_with_its_lesson()
+    {
+        var store = new LessonStore(() => _dir, Path.Combine(_dir, "local", "private.json"));
+        var service = new LessonService(store, new OllamaTextModel(() => new DocumentSettings()), () => null);
+        var jpeg = new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 };
+        Assert.Throws<ArgumentException>(() => service.Start(new LessonRequest("", 5, true) { CircuitPicture = new byte[] { 1, 2, 3, 4 } }));
+        Assert.Throws<ArgumentException>(() => service.Start(new LessonRequest("", 5, true, Cloud: true) { CircuitPicture = jpeg }));
+        store.Put(new Lesson { Id = "p", HasPicture = true, State = Lesson.Ready });
+        store.SavePicture("p", jpeg);
+        Assert.Equal(jpeg, store.Picture("p"));
+        Assert.Null(store.Picture("../p"));
+        Assert.True(store.Delete("p"));
+        Assert.False(File.Exists(Path.Combine(_dir, "local", "pictures", "p.jpg")));
+    }
+
+    /// <summary>Strata already running: looks at the picture, then writes outline, slides and quiz.</summary>
+    private sealed class Qwen : HttpMessageHandler, IStrataTerminal
+    {
+        public List<string> Asked { get; } = new();
+        public bool Installed => true;
+        public Task<(int ExitCode, string Output)> RunAsync(IReadOnlyList<string> args, CancellationToken ct) =>
+            Task.FromResult((0, "{\"ok\":true,\"plan\":{\"download\":{\"gb\":0}}}\n"));
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            static HttpResponseMessage Reply(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json) };
+            if (request.RequestUri!.AbsolutePath == "/health") return Reply("{\"service\":\"strata\",\"family\":\"qwen4\",\"images\":true}");
+            var body = await request.Content!.ReadAsStringAsync(ct);
+            Asked.Add(body);
+            var system = JsonNode.Parse(body)!["messages"]![0]!["content"]!.ToString();
+            const string circuit = """{"parts":[{"id":"V1","type":"vdc","value":"10"},{"id":"R1","type":"resistor","value":"1k"},{"id":"G","type":"ground"}],"wires":[["V1.+","R1.1"],["R1.2","G.G"],["V1.-","G.G"]]}""";
+            var content = system.StartsWith("Leggi il circuito", StringComparison.Ordinal)
+                    ? $$"""{"found":true,"name":"Carico resistivo","description":"un generatore e una resistenza","uncertain":["il valore di R1"],"circuit":{{circuit}}}"""
+                : system.Contains("scaletta di una lezione") ? """{"title":"Carico","cards":[{"title":"Lo schema","goal":"g"}]}"""
+                : system.Contains("quiz d'esame") ? """{"quiz":[]}"""
+                : """{"title":"Lo schema","points":["p"],"steps":[{"say":"Questa resistenza.","part":"R1"}]}""";
+            return Reply(new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["message"] = new JsonObject { ["content"] = content } }) }.ToJsonString());
+        }
+    }
+
+    [Fact]
+    public async Task A_photo_of_a_circuit_becomes_a_lesson_that_points_at_its_parts()
+    {
+        var qwen = new Qwen();
+        var settings = () => new DocumentSettings { LocalModel = StrataEngine.Model };
+        var store = new LessonStore(() => _dir, Path.Combine(_dir, "local", "private.json"));
+        var service = new LessonService(store, new OllamaTextModel(settings) { Strata = new StrataEngine(settings, qwen, qwen) }, () => null);
+        var id = service.Start(new LessonRequest("", 3, false) { CircuitPicture = new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 } }).Id;
+        await service.Work;
+        var lesson = store.Get(id)!;
+        Assert.Equal(Lesson.Ready, lesson.State);
+        Assert.Equal("R1", Assert.Single(lesson.Cards).Steps[0].Part);
+        Assert.Contains("il valore di R1", lesson.Warning);
+        Assert.Contains("image_url", qwen.Asked[0]);
+        Assert.DoesNotContain("image_url", qwen.Asked[1]);
+    }
+
     private sealed class Model(List<string> asked) : ITextModel
     {
         public string Name => "finto";

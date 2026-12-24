@@ -57,6 +57,11 @@ public sealed class Lesson
     public string Model { get; set; } = "";
     /// <summary>Made from a document: kept only on this PC, never sent online (not even to the neural voice).</summary>
     public bool Private { get; set; }
+    /// <summary>A lesson on a circuit the user gave a picture of: the circuit read from it (JSON), the picture kept on this PC.</summary>
+    public string? Circuit { get; set; }
+    public bool HasPicture { get; set; }
+    /// <summary>What the user should check: the schematic was redrawn from a picture.</summary>
+    public string? Warning { get; set; }
     public DateTime Created { get; set; }
     public List<LessonCard> Cards { get; set; } = new();
     public List<LessonQuestion> Quiz { get; set; } = new();
@@ -135,10 +140,25 @@ public sealed class LessonStore
         }
     }
 
+    private string PictureFile(string id) => Path.Combine(Path.GetDirectoryName(_localFile)!, "pictures", id + ".jpg");
+
+    /// <summary>The picture a circuit lesson was made from: only on this PC, never in the memory folder.</summary>
+    public void SavePicture(string id, byte[] jpeg)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(PictureFile(id))!);
+        System.IO.File.WriteAllBytes(PictureFile(id), jpeg);
+    }
+
+    public byte[]? Picture(string id) =>
+        Get(id) is { HasPicture: true } && System.IO.File.Exists(PictureFile(id)) ? System.IO.File.ReadAllBytes(PictureFile(id)) : null;
+
     public bool Delete(string id)
     {
         lock (_lock)
         {
+            // Only ids of lessons become file names.
+            if (Get(id) is { HasPicture: true })
+                try { System.IO.File.Delete(PictureFile(id)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             foreach (var local in new[] { false, true })
             {
                 var list = Read(local);
