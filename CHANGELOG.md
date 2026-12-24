@@ -96,8 +96,8 @@ Aggiornare l'agent sul PC e l'app.
 
 - Lezioni: con una lezione aperta sul telefono o sul tablet, Qwen restava caricato sul PC. Ora esce dalla memoria dopo
   2 minuti senza richieste; una domanda fatta più tardi aspetta che si ricarichi.
-- Lezioni: con le voci del telefono poteva leggere con una voce diversa da quella delle risposte di Aurora. Ora usa la
-  stessa (per questa serve aggiornare l'app).
+- Lezioni: ora leggono con la voce scelta nell'app, come le risposte di Aurora, anche se sul telefono c'è una voce
+  offline (per questa serve aggiornare l'app).
 
 ## [4.8.2] - 2026-12-24
 

@@ -296,9 +296,9 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
     }
 
     /**
-     * One sentence of a lesson, read whatever [speakReplies] says (the lesson has its own switch). The phone's own
-     * Italian voice when it has one that works offline, otherwise Elsa from the PC; [second] is the classmate, with a
-     * different voice. [upNext] is asked to the PC meanwhile, so there is no pause between sentences.
+     * One sentence of a lesson, read whatever [speakReplies] says (the lesson has its own switch), with the voice
+     * chosen in the app, like Aurora's answers: Elsa or another voice from the PC, or a voice of the phone. [second] is
+     * the classmate, with a different voice. [upNext] is asked to the PC meanwhile, so there is no pause between sentences.
      */
     fun speakLesson(text: String, second: Boolean, upNext: String?, onDone: () -> Unit) {
         stop()
@@ -310,28 +310,26 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         _speaking.value = true
         callbacks[id] = onDone
         spokenMaps[id] = spoken
+        val chosen = _cloudPreset.value
+        if (chosen != null && cloudActive()) {
+            val preset = if (!second) chosen else CloudPreset.byId(if (chosen.id == "isabella") "elsa" else "isabella") ?: chosen
+            cloudSay(spoken.text, id, flush = true, preset = preset)
+            upNext?.let { SpeechText.prepare(it).text }?.takeIf { it.isNotEmpty() }?.let { prefetch(preset, it) }
+            return
+        }
+        // A voice of the phone, chosen or because the PC's one is not answering.
         val engine = tts ?: newEngine()
         val go: () -> Unit = {
-            val own = offlineVoices(engine)
-            val preset = if (second) CloudPreset.byId("isabella") else CloudPreset.ELSA_DECISA
-            // Elsa even when another voice was chosen for Aurora: this is the rule for lessons.
-            if (own.isEmpty() && preset != null && cloudFetch != null && System.currentTimeMillis() >= cloudDownUntil) {
-                cloudSay(spoken.text, id, flush = true, preset = preset)
-                upNext?.let { SpeechText.prepare(it).text }?.takeIf { it.isNotEmpty() }?.let { prefetch(preset, it) }
-            } else {
-                // The same voice as Aurora's answers: the one picked in the app, else the one picked in the phone's
-                // settings (what applyVoice gets). Only when that one needs the network, another offline voice.
-                applyVoice(engine)
-                val current = runCatching { engine.voice?.name }.getOrNull()
-                val main = own.firstOrNull { it.name == current } ?: own.firstOrNull()
-                val voice = if (second) own.firstOrNull { it.name != main?.name } ?: main else main
-                if (voice == null || runCatching { engine.setVoice(voice) }.getOrDefault(TextToSpeech.ERROR) != TextToSpeech.SUCCESS) applyVoice(engine)
+            applyVoice(engine)
+            if (second) {
+                val main = runCatching { engine.voice?.name }.getOrNull()
+                val other = offlineVoices(engine).firstOrNull { it.name != main }
                 // Only one voice on the phone: the classmate speaks higher.
-                if (second && own.size < 2) engine.setPitch(1.3f)
-                say(engine, spoken.text, id)
-                engine.setPitch(1f)
-                applyVoice(engine)
+                if (other == null || runCatching { engine.setVoice(other) }.getOrDefault(TextToSpeech.ERROR) != TextToSpeech.SUCCESS) engine.setPitch(1.3f)
             }
+            say(engine, spoken.text, id)
+            engine.setPitch(1f)
+            applyVoice(engine)
         }
         if (ready) go() else whenReady = go
     }

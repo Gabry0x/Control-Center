@@ -5,8 +5,8 @@ Aurora OS → Lezioni: lezioni di livello universitario a diapositive, raccontat
 ## Cosa serve
 
 - Il PC acceso e collegato, con il modello Qwen locale (le lezioni non usano le API gratuite).
-- Per la voce: se il telefono ha una voce italiana che funziona senza rete usa quella, altrimenti Elsa (edge-tts sul
-  PC: `pip install edge-tts`).
+- La voce è quella scelta nelle impostazioni di Aurora, come per le risposte. Elsa e le altre voci dal PC richiedono
+  edge-tts (`pip install edge-tts`); se il PC non risponde legge la voce del telefono.
 - Per gli schemi elettrici basta il disegnatore dei circuiti di Aurora (vedi [CIRCUITI.md](CIRCUITI.md)).
 
 ## Come si usa
