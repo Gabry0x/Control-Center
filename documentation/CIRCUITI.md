@@ -102,6 +102,17 @@ trascina con le dita) e, nell'altra scheda, montaggio e lista della spesa. Tocca
 cambiare e tocca **Cambia**; si può anche dire ad Aurora, per esempio «usa il pin 12 invece del 13». La versione di
 prima resta nella cartella.
 
+## Modificare, ritrovare, montare
+
+- **Modifiche:** «cambia il pin del LED» vale per l'ultimo circuito fatto o aperto; «nel circuito del semaforo…» per uno
+  salvato. Il circuito tiene il suo nome.
+- **Libreria:** «che circuiti ho?», «apri il circuito della cucina», «rinomina il circuito della cucina in Luce». La
+  ricerca guarda il nome e quello che avevi chiesto.
+- **Allenatore:** «montiamolo», poi «prossimo passo», «ripeti», «passo precedente», «a che serve R1?».
+
+Valgono per i circuiti creati da questa versione in poi: accanto a ognuno c'è un file `.progetto.json` con la richiesta e
+il progetto. Quelli di prima si possono aprire e rinominare.
+
 ## Lo schema
 
 Lo schema elettrico usa i simboli dei libri (resistenze a zigzag, generatori, transistor, operazionali), con i fili ad

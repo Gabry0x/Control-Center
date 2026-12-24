@@ -57,11 +57,14 @@ public sealed partial class Uploader(IArduinoCli cli, Func<string> folder)
     private static partial Regex PortName();
 
     /// <summary>The newest project with a program; null when there is none.</summary>
-    public SavedSketch? Latest()
+    public SavedSketch? Latest(string? id = null)
     {
         var dir = folder();
         if (!Directory.Exists(dir)) return null;
-        foreach (var file in new DirectoryInfo(dir).GetFiles("*.vlx").OrderByDescending(f => f.LastWriteTimeUtc).Take(1))
+        var chosen = id is null ? null : new FileInfo(Path.Combine(dir, Path.GetFileName(id) + ".vlx"));
+        var files = chosen is { Exists: true } ? new[] { chosen }
+            : new DirectoryInfo(dir).GetFiles("*.vlx").OrderByDescending(f => f.LastWriteTimeUtc).Take(1).ToArray();
+        foreach (var file in files)
         {
             try
             {

@@ -80,7 +80,7 @@ public static class ToolSelector
         (Rx(@"luc[ei]|lampad|led|stris|presa|prese|smart|tapo|condizionator|clima|telecomando|tv\b|televis|accend|spegn|colore|luminosit|termostat|riscald|caldaia|gradi|in casa|umidit|sensor|tapparell|tend[ae]\b|scenari|deumidific|stufa|broadlink"), new[] { "smarthome" }, Array.Empty<string>()),
         // Circuits: "progettami un circuito con arduino", "fammi lo schema di un filtro".
         (Rx(@"\bkaggle\b"), new[] { "kaggle", "files" }, Array.Empty<string>()),
-        (Rx(@"circuit|arduino|esp32|schema elettric|resistenz|condensator|induttan|microcontroll|breadboard|simulator|trasformator|dc ?dc|convertitor|raddrizzator|alimentator|\bbuck\b|\bboost\b|sketch|amplificator|preamplificat|operazionale|transistor|mosfet|oscillator|\b555\b|passa[ -]?(?:basso|alto|banda)|\brel[èe]\b.*circuit|sulla scheda|carica\w* .*(?:programma|scheda)"), new[] { "circuits" }, Array.Empty<string>()),
+        (Rx(@"circuit|arduino|esp32|schema elettric|resistenz|condensator|induttan|microcontroll|breadboard|simulator|trasformator|dc ?dc|convertitor|raddrizzator|alimentator|\bbuck\b|\bboost\b|sketch|amplificator|preamplificat|operazionale|transistor|mosfet|oscillator|\b555\b|passa[ -]?(?:basso|alto|banda)|\brel[èe]\b.*circuit|sulla scheda|carica\w* .*(?:programma|scheda)|montiamo|(?:prossimo|precedente) passo|passo (?:successivo|precedente)|allenatore|ricomincia il montaggio|a (?:che|cosa) serve [a-z]{1,3} ?\d"), new[] { "circuits" }, Array.Empty<string>()),
         (Rx(@"\b(?:schermo|schermata|screenshot|errore|monitor)\b"), Array.Empty<string>(), new[] { "look_at_screen" }),
     };
 

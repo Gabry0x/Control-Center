@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using PcControlCenter.Core.Documents;
 
 namespace PcControlCenter.Core.Circuits;
@@ -44,21 +46,41 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
         "Ogni LED ha una resistenza in serie. I transistor e i mosfet hanno i pin nell'ordine scritto; ogni bobina o relè pilotato da un transistor ha un diodo in antiparallelo; i motori passo-passo si pilotano con a4988 o motor-driver-l293d. Altre impostazioni vanno in \"props\":{\"waveform\":\"square\"}. Valori come \"220\", \"4.7k\", \"100n\", \"10u\". Per soli circuiti logici senza scheda usa power-supply o " +
         "signal-generator e non scrivere lo sketch. Lo sketch è Arduino C++: usa librerie (Servo, Wire, LiquidCrystal…) solo se servono.";
 
-    /// <summary>The last circuit given to the user (what was asked, the model's answer), for the changes asked next.</summary>
-    private (string Request, string Answer)? _last;
+    /// <summary>What was asked and the model's answer are saved beside each circuit, to change it or explain it later.</summary>
+    public const string ProjectSuffix = ".progetto.json";
 
-    public async Task<CircuitResult> DesignAsync(string request, CancellationToken ct, bool change = false)
+    /// <summary>The circuit made or opened last (its id in the library): "cambialo", "carica sulla scheda" mean this one.</summary>
+    public string? Current { get; set; }
+
+    /// <summary>Request and design of a saved circuit; null for the ones saved before they were kept.</summary>
+    public (string Request, CircuitDesign Design, string Answer)? Project(string id)
+    {
+        try
+        {
+            var o = JsonNode.Parse(System.IO.File.ReadAllText(Path.Combine(folder(), Path.GetFileName(id) + ProjectSuffix)));
+            var (request, answer) = (o?["request"]?.ToString(), o?["answer"]?.ToString());
+            return request is null || answer is null ? null : (request, Circuit.Parse(answer), answer);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or FormatException) { return null; }
+    }
+
+    /// <param name="of">With change: the id of the saved circuit to change; null = the current one.</param>
+    public async Task<CircuitResult> DesignAsync(string request, CancellationToken ct, bool change = false, string? of = null)
     {
         if (!await _one.WaitAsync(0, ct)) throw new InvalidOperationException("Sto già progettando un circuito");
         CircuitResult? best = null, kept = null;
         string? bestAnswer = null;
         var wanted = request;
+        string? keepName = null;
         try
         {
             var first = request;
             if (change)
             {
-                if (_last is not { } last) throw new InvalidOperationException("Non ho un circuito da cambiare: dimmi di nuovo tutto quello che deve fare");
+                if ((of ?? Current) is not { } id) throw new InvalidOperationException("Non ho un circuito da cambiare: dimmi il nome di uno salvato, o tutto quello che deve fare");
+                if (Project(id) is not { } last) throw new InvalidOperationException("Questo circuito è stato salvato prima che potessi modificarlo: ridimmi tutto quello che deve fare");
+                // The changed circuit stays under the same name in the library.
+                keepName = CircuitLibrary.Name(id);
                 wanted = $"{last.Request}\nPoi ha chiesto di cambiare: {request}";
                 first = $"{wanted}\n\nIl circuito attuale:\n{last.Answer}\n\nApplica la modifica e rispondi con il JSON completo aggiornato, con i checks adatti a tutta la richiesta.";
             }
@@ -71,6 +93,7 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
                 try
                 {
                     design = Circuit.Parse(answer);
+                    if (keepName is not null) design = design with { Name = keepName };
                     var errors = Circuit.Check(design).ToList();
                     if (errors.Count == 0 && design.Checks.Count == 0) errors.Add("Mancano i controlli (checks) dei risultati attesi");
                     problem = string.Join("; ", errors);
@@ -82,7 +105,7 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
                     var (result, wrong) = await TryAsync(design!, ct);
                     if (wrong is null)
                     {
-                        _last = (wanted, answer);
+                        Keep(result, wanted, answer);
                         return kept = result;
                     }
                     // Of the tries that fell short, keep the one that got furthest.
@@ -93,7 +116,7 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
                 }
                 if (attempt >= Attempts)
                 {
-                    if (bestAnswer is not null) _last = (wanted, bestAnswer);
+                    if (best is not null && bestAnswer is not null) Keep(best, wanted, bestAnswer);
                     return best ?? throw new InvalidOperationException("Non sono riuscita a fare un circuito corretto: " + Short(problem));
                 }
                 ask = $"{first}\n\nIl tuo tentativo precedente:\n{answer}\n\nErrori da correggere: {problem}\nRispondi con il JSON completo corretto. " +
@@ -108,11 +131,21 @@ public sealed class CircuitService(ITextModel model, Func<CancellationToken, Tas
         }
     }
 
+    private void Keep(CircuitResult result, string request, string answer)
+    {
+        var stem = Path.ChangeExtension(result.File, null);
+        // The name may have been taken over from the circuit that was changed.
+        var saved = JsonNode.Parse(answer)?.AsObject() is { } o ? o : new JsonObject();
+        saved["name"] = result.Design.Name;
+        System.IO.File.WriteAllText(stem + ProjectSuffix, new JsonObject { ["request"] = request, ["answer"] = saved.ToJsonString() }.ToJsonString());
+        Current = Path.GetFileName(stem);
+    }
+
     private void RemoveOtherTries(string? keep)
     {
         var stays = Path.ChangeExtension(keep, null);
         foreach (var name in _tries.Where(n => n != stays))
-            foreach (var end in new[] { ".vlx", ".svg", ".cir", ".md", " montaggio.html" })
+            foreach (var end in new[] { ".vlx", ".svg", ".cir", ".md", " montaggio.html", ProjectSuffix })
                 try { System.IO.File.Delete(name + end); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         _tries.Clear();

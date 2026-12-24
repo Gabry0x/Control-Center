@@ -80,6 +80,16 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+### Aggiunto
+
+- Circuiti: si possono modificare a voce anche quelli già salvati («nel circuito del semaforo metti una resistenza più
+  grande»).
+- Circuiti: libreria a voce. «Che circuiti ho?», «apri quello della cucina», «rinominalo Luce cucina».
+- Circuiti: allenatore di montaggio. «Montiamolo» e poi «prossimo passo»: un passo alla volta, con a cosa serve ogni
+  componente. Vale per i circuiti creati da questa versione.
+
 ## [4.6.4] - 2026-12-24
 
 Aggiornare sia l'agent sul PC sia l'app.

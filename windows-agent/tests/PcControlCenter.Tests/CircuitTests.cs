@@ -173,7 +173,7 @@ public sealed class CircuitTests : IDisposable
         var r = await Service(new Model(log, Blink, Blink, Blink), new Docker(log), log, probe).DesignAsync("led", default);
         Assert.Equal(lastPasses, r.Outcomes.All(o => o.Passed));
         var name = Path.GetFileNameWithoutExtension(r.File);
-        Assert.Equal(new[] { name + " montaggio.html", name + ".md", name + ".vlx" },
+        Assert.Equal(new[] { name + " montaggio.html", name + ".md", name + ".progetto.json", name + ".vlx" },
             Directory.GetFiles(_dir).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal));
     }
 
@@ -296,5 +296,44 @@ public sealed class CircuitTests : IDisposable
         var service = Service(new Model(log, "non so"), new Docker(log), log);
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.DesignAsync("led", default));
         Assert.Equal(new[] { "model", "model", "model" }, log);
+    }
+
+    [Fact]
+    public async Task A_saved_circuit_is_found_renamed_and_changed_also_after_a_restart()
+    {
+        var log = new List<string>();
+        var made = await Service(new Model(log, Blink), new Docker(log), log).DesignAsync("led che lampeggia in cucina", default);
+        var library = new CircuitLibrary(() => _dir);
+        var found = Assert.Single(library.Search("il circuito della cucìna"));
+        Assert.Empty(library.Search("semaforo"));
+
+        var id = library.Rename(found.Id, "Luce cucina");
+        Assert.Equal("Luce cucina", Assert.Single(library.Search("cucina")).Name);
+        Assert.Contains("<h1>Luce cucina</h1>", library.Get(id)!.Html);
+        Assert.False(File.Exists(made.File));
+
+        // A new service, as after a restart: the request and the design come from the disk.
+        var model = new Model(log, Blink);
+        var changed = await Service(model, new Docker(log), log).DesignAsync("resistenza da 330", default, change: true, of: id);
+        Assert.Equal("Luce cucina", changed.Design.Name);
+        Assert.Contains("led che lampeggia in cucina", model.Asked[0]);
+        Assert.Contains("resistenza da 330", model.Asked[0]);
+        Assert.Single(library.Search("cucina"));
+    }
+
+    [Fact]
+    public void The_trainer_goes_step_by_step_and_says_what_each_part_is_for()
+    {
+        var d = Circuit.Parse(Blink);
+        var steps = Coach.Steps(d, "un led che lampeggia");
+        Assert.Contains("un led che lampeggia", steps[0].Text);
+        Assert.Contains(steps, s => s.Part == "R1" && s.Text.Contains("limita la corrente di D1"));
+        var session = new CoachSession();
+        Assert.StartsWith("Passo 1 di", session.Say("a", steps, "start"));
+        Assert.StartsWith("Passo 2 di", session.Say("a", steps, "next"));
+        Assert.StartsWith("Passo 2 di", session.Say("a", steps, "repeat"));
+        Assert.StartsWith("Passo 1 di", session.Say("a", steps, "previous"));
+        for (var i = 1; i < steps.Count; i++) session.Say("a", steps, "next");
+        Assert.StartsWith("Era l'ultimo passo", session.Say("a", steps, "next"));
     }
 }
