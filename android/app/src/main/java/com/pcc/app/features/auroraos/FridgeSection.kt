@@ -56,8 +56,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -195,6 +197,23 @@ fun FridgeScanDialog(onClosed: (String?) -> Unit) {
     }
 }
 
+/** The expiry date written by hand on the number keyboard: the «/» go in by themselves, the cursor stays at the end. */
+@Composable
+private fun DateField(value: String, onChange: (String) -> Unit) {
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
+    OutlinedTextField(
+        field,
+        { new ->
+            val text = FridgeController.formatTyping(field.text, new.text)
+            field = if (text == new.text) new else TextFieldValue(text, TextRange(text.length))
+            if (text != value) onChange(text)
+        },
+        label = { Text("Scade il (gg/mm/aaaa)") }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+    )
+}
+
 @Composable
 private fun ScanCard() {
     val fc = LocalContainer.current.fridge
@@ -226,8 +245,7 @@ private fun ScanCard() {
             placeholder = { Text("es. latte, mozzarella") }, modifier = Modifier.fillMaxWidth())
 
         if (d.manualDate) {
-            OutlinedTextField(typed, { typed = it }, label = { Text("Scade il (gg/mm/aaaa)") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            DateField(typed) { typed = it }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { fc.setScanDate(typed) }, enabled = typed.isNotBlank()) { Text("Usa questa data") }
                 TextButton(onClick = { fc.retryDate(manual = false) }) { Text("Torna alla fotocamera") }
@@ -328,8 +346,7 @@ private fun EditDialog() {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(e.name, { v -> fc.updateEdit { it.copy(name = v) } }, label = { Text("Cos'è") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(e.date, { v -> fc.updateEdit { it.copy(date = v) } }, label = { Text("Scade il (gg/mm/aaaa)") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                DateField(e.date) { v -> fc.updateEdit { it.copy(date = v) } }
                 FridgeKind.entries.forEach { k ->
                     FilterChip(selected = e.kind == k, onClick = { fc.updateEdit { it.copy(kind = k) } }, label = { Text(k.label) })
                 }

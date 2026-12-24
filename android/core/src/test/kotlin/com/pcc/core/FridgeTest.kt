@@ -74,6 +74,20 @@ class FridgeTest {
         assertNull(FridgeController.parseTyped("domani", today))
     }
 
+    @Test
+    fun slashesAppearWhileTypingOnTheNumberKeyboard() {
+        fun type(keys: String) = keys.fold("") { text, key -> FridgeController.formatTyping(text, text + key) }
+        assertEquals("28/", type("28"))
+        assertEquals("28/12/2026", type("28122026"))
+        assertEquals("28/12/2026", type("28/12/2026"))
+        assertEquals("3/1/27", type("3.1-27"))
+        assertEquals("28/12/2026", type("28122026999"))
+        assertEquals("28", FridgeController.formatTyping("28/", "28"))
+        assertEquals("2/12/2026", FridgeController.formatTyping("28/12/2026", "2/12/2026"))
+        assertEquals("2026-12-28", FridgeController.formatTyping("", "2026-12-28"))
+        assertEquals(LocalDate.of(2026, 12, 28), FridgeController.parseTyped(type("2812"), today))
+    }
+
     private class FakeFridge : FridgeApi {
         val added = mutableListOf<FridgeRequest>()
         override suspend fun list() = FridgeList(added.mapIndexed { i, r -> FridgeItemInfo("$i", r.name!!, r.expires!!, r.kind!!) })

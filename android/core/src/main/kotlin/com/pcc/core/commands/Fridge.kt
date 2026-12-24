@@ -354,7 +354,7 @@ class FridgeController(private val api: () -> FridgeApi?, private val today: () 
 
         /** "28/12/2026", "28/12/26", "28/12" (next such day), "28.12.2026", "2026-12-28". */
         fun parseTyped(s: String, today: LocalDate): LocalDate? {
-            val t = s.trim()
+            val t = s.trim().trimEnd('/', '.', '-').trim()
             if (t.isEmpty()) return null
             runCatching { return LocalDate.parse(t) }
             val m = Regex("^(\\d{1,2})\\s*[./-]\\s*(\\d{1,2})(?:\\s*[./-]\\s*(\\d{2}|\\d{4}))?$").find(t) ?: return null
@@ -365,6 +365,32 @@ class FridgeController(private val api: () -> FridgeApi?, private val today: () 
                 if (y.isEmpty()) LocalDate.of(today.year, month, day).let { if (it < today.minusDays(30)) it.plusYears(1) else it }
                 else LocalDate.of(if (y.length == 2) 2000 + y.toInt() else y.toInt(), month, day)
             }.getOrNull()
+        }
+
+        /**
+         * The date field while it is being written: the number keyboard of many phones has no «/», so it appears by
+         * itself after day and month («28122026» → «28/12/2026»). A «.», «-», «,» or space closes a part early
+         * («3.1.» → «3/1/»). Only what is added at the end is touched: deleting and fixing in the middle stay as typed.
+         */
+        fun formatTyping(before: String, after: String): String {
+            if (after.length <= before.length || !after.startsWith(before)) return after
+            if (runCatching { LocalDate.parse(after) }.isSuccess) return after // a pasted 2026-12-28
+            val out = StringBuilder()
+            var part = 0
+            var digits = 0
+            for (c in after) {
+                if (c.isDigit()) {
+                    if (part == 2 && digits == 4) continue
+                    out.append(c)
+                    digits++
+                    if (part < 2 && digits == 2) { out.append('/'); part++; digits = 0 }
+                } else if (c in "/.-, " && part < 2 && digits > 0) {
+                    out.append('/')
+                    part++
+                    digits = 0
+                }
+            }
+            return out.toString()
         }
 
         /** "scade domani", "scade il 26 dicembre" (before saving, as the PC will say it). */
