@@ -30,7 +30,7 @@ public static class LessonEndpoints
         }));
         secured.MapPost("/lessons/{id}/ask", async (string id, Doubt body, LessonsPlugin lessons, CancellationToken ct) =>
         {
-            try { return Results.Ok(new { answer = await lessons.Service.AskAsync(id, body.Card, body.Question ?? "", body.Cloud, ct) }); }
+            try { return Results.Ok(new { slide = await lessons.Service.AskAsync(id, body.Card, body.Question ?? "", body.Cloud, ct) }); }
             catch (ArgumentException e) { return Results.BadRequest(new { error = e.Message }); }
             catch (InvalidOperationException e) { return Results.Json(new { error = e.Message }, statusCode: 503); }
             catch (Exception e) when (e is HttpRequestException or OperationCanceledException or PcControlCenter.Core.Jarvis.LlmException)

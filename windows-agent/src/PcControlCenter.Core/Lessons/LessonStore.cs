@@ -31,6 +31,13 @@ public sealed class LessonQuestion
     public string? Due { get; set; }
 }
 
+/// <summary>A doubt asked during the lesson and the slide that answered it.</summary>
+public sealed class LessonDoubt
+{
+    public string Question { get; set; } = "";
+    public LessonCard Slide { get; set; } = new();
+}
+
 public sealed class Lesson
 {
     public const string Preparing = "preparing", Ready = "ready", Failed = "failed";
@@ -46,6 +53,8 @@ public sealed class Lesson
     public DateTime Created { get; set; }
     public List<LessonCard> Cards { get; set; } = new();
     public List<LessonQuestion> Quiz { get; set; } = new();
+    /// <summary>Slides made to answer the user's doubts, oldest first.</summary>
+    public List<LessonDoubt> Asked { get; set; } = new();
     public int? Score { get; set; }
     /// <summary>While preparing on the PC: steps finished and in total (0 = not known).</summary>
     public int Done { get; set; }
@@ -103,6 +112,19 @@ public sealed class LessonStore
             var i = list.FindIndex(l => l.Id == lesson.Id);
             if (i < 0) list.Insert(0, lesson); else list[i] = lesson;
             Write(lesson.Private, list.OrderByDescending(l => l.Created).Take(MaxLessons).ToList());
+        }
+    }
+
+    public const int MaxAsked = 30;
+
+    public void AddAsked(string id, string question, LessonCard slide)
+    {
+        lock (_lock)
+        {
+            if (Get(id) is not { } lesson) return;
+            lesson.Asked.Add(new LessonDoubt { Question = question, Slide = slide });
+            if (lesson.Asked.Count > MaxAsked) lesson.Asked.RemoveRange(0, lesson.Asked.Count - MaxAsked);
+            Put(lesson);
         }
     }
 

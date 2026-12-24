@@ -106,6 +106,17 @@ public class LessonTests : IDisposable
     }
 
     [Fact]
+    public async Task A_doubt_is_answered_with_a_slide_kept_in_the_lesson()
+    {
+        var store = Store();
+        store.Put(new Lesson { Id = "c", State = Lesson.Ready, Cards = { new LessonCard { Title = "La luce" } } });
+        var service = Service(store, """{"title":"Perché verde","points":["La clorofilla riflette il verde"],"speech":"Riflette il verde."}""");
+        var slide = await service.AskAsync("c", 0, "perché sono verdi?", online: true, CancellationToken.None);
+        Assert.Equal("Perché verde", slide.Title);
+        Assert.Equal("perché sono verdi?", Assert.Single(store.Get("c")!.Asked).Question);
+    }
+
+    [Fact]
     public void Half_written_lessons_are_marked_failed()
     {
         var store = Store();
