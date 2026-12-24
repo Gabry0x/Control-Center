@@ -244,6 +244,23 @@ public sealed partial class OllamaTextModel : ITextModel
     public Task<string> ChatAsync(string system, string user, bool json, CancellationToken ct) => AnswerAsync(system, user, null, json, ct);
     public Task<string> LookAsync(string system, string user, byte[] jpeg, bool json, CancellationToken ct) => AnswerAsync(system, user, jpeg, json, ct);
 
+    /// <summary>Is Qwen4 (in Strata) on this PC? Whatever model is picked for the documents. Null detail when ready.</summary>
+    public async Task<string?> QwenProblemAsync(CancellationToken ct)
+    {
+        if (Strata is null) return "Strata non è disponibile su questo PC";
+        var check = await Strata.CheckAsync(TimeSpan.FromMinutes(2), ct);
+        return check is { State: LocalModelState.Ready } ? null
+            : check?.Detail ?? (check?.State == LocalModelState.NotInstalled ? "Strata non è installata su questo PC" : "Strata non risponde ancora: riprova tra poco");
+    }
+
+    /// <summary>One answer from Qwen4 (in Strata), for work that always uses it (the lessons), with room for a long answer.</summary>
+    public async Task<string> QwenAsync(string system, string user, bool json, int maxTokens, TimeSpan wait, CancellationToken ct)
+    {
+        if (Strata is null) throw new InvalidOperationException("Strata non è disponibile su questo PC");
+        using var alone = await OnlyAsync(StrataEngine.Model, chat: true, background: false, ct);
+        return await Strata.ChatAsync(system, user, null, json, ct, maxTokens, wait);
+    }
+
     /// <summary>What to tell the user when the local model gave no answer.</summary>
     public string Explain(Exception e) =>
         e is TaskCanceledException ? "Il modello locale ci ha messo troppo. Un documento lungo conviene aprirlo da Aurora OS → Documenti, che aspetta di più"

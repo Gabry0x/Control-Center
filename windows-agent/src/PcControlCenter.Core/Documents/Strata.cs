@@ -286,18 +286,35 @@ public sealed partial class StrataEngine
     private Task<HttpResponseMessage> PostAsync(string path, JsonObject body, CancellationToken ct) =>
         _http.PostAsync(Url(path), new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"), ct);
 
+    /// <summary>
+    /// Restarts the two minutes before the model leaves memory, with the smallest possible request. Does nothing when
+    /// Aurora's server is not running: it never starts it or loads anything by itself.
+    /// </summary>
+    public async Task KeepWarmAsync(CancellationToken ct)
+    {
+        if (_up != true || await ServerAsync(ct) != Server.Ours) return;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromMinutes(1));
+        var body = new JsonObject
+        {
+            ["stream"] = false, ["max_tokens"] = 1, ["reasoning_effort"] = "off",
+            ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = "ok" }),
+        };
+        using var resp = await PostAsync("/v1/chat/completions", body, timeout.Token);
+    }
+
     /// <summary>One answer; Strata loads the model first when it had unloaded it.</summary>
-    public async Task<string> ChatAsync(string system, string user, byte[]? jpeg, bool json, CancellationToken ct)
+    public async Task<string> ChatAsync(string system, string user, byte[]? jpeg, bool json, CancellationToken ct, int maxTokens = 3000, TimeSpan? wait = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(AnswerWait);
+        timeout.CancelAfter(wait ?? AnswerWait);
         await EnsureUpAsync(timeout.Token);
         if (jpeg is not null && !_seesPictures) throw new InvalidOperationException("Strata è partita senza il lettore di immagini: aggiornala dalla sua app");
         var body = new JsonObject
         {
             ["stream"] = false,
             ["temperature"] = 0.2,
-            ["max_tokens"] = 3000,
+            ["max_tokens"] = maxTokens,
             // Straight to the answer: thinking first would take minutes on this PC and is thrown away anyway.
             ["reasoning_effort"] = "off",
             ["messages"] = new JsonArray(

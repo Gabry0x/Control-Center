@@ -13,12 +13,17 @@ namespace PcControlCenter.Agent.Services;
 /// at all while Firebase is not configured or no phone is registered.
 /// </summary>
 public sealed class NotificationLoop(PushService push, ReminderStore reminders, PcControlCenter.Core.Fridge.FridgeStore fridge, GoogleAccount google, JarvisAssistant assistant,
-    JarvisConfirmations confirmations, string dataDirectory, ILogger<NotificationLoop> log, PcControlCenter.Core.Kaggle.KaggleJobs? kaggle = null) : BackgroundService
+    JarvisConfirmations confirmations, string dataDirectory, ILogger<NotificationLoop> log, PcControlCenter.Core.Kaggle.KaggleJobs? kaggle = null,
+    PcControlCenter.Core.Lessons.LessonService? lessons = null) : BackgroundService
 {
     public static readonly TimeSpan Tick = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan MailEvery = TimeSpan.FromMinutes(3), CalendarEvery = TimeSpan.FromMinutes(2);
     /// <summary>A briefing more than this late (PC switched on later) is skipped for the day.</summary>
     public static readonly TimeSpan BriefingWindow = TimeSpan.FromHours(2);
+
+    /// <summary>When the quiz review reminder goes out, and how late it may still go.</summary>
+    public static readonly TimeSpan ReviewAt = TimeSpan.FromHours(18), ReviewWindow = TimeSpan.FromHours(4);
+    private string ReviewStatePath => Path.Combine(dataDirectory, "push", "review-last.txt");
 
     private readonly GoogleAlerts _alerts = new(new GoogleApi(google), TimeProvider.System);
     private readonly HashSet<string> _researchNotified = new();
@@ -33,6 +38,7 @@ public sealed class NotificationLoop(PushService push, ReminderStore reminders, 
         confirmations.Requested += OnQuestion;
         if (assistant.Tasks is { } tasks) tasks.Changed += OnTask;
         if (kaggle is not null) kaggle.Changed += OnKaggle;
+        if (lessons is not null) lessons.Finished += OnLesson;
         try
         {
             using var timer = new PeriodicTimer(Tick);
@@ -49,6 +55,7 @@ public sealed class NotificationLoop(PushService push, ReminderStore reminders, 
             confirmations.Requested -= OnQuestion;
             if (assistant.Tasks is { } t) t.Changed -= OnTask;
             if (kaggle is not null) kaggle.Changed -= OnKaggle;
+            if (lessons is not null) lessons.Finished -= OnLesson;
         }
     }
 
@@ -76,6 +83,17 @@ public sealed class NotificationLoop(PushService push, ReminderStore reminders, 
             SaveDay(FridgeStatePath, now.Date);
             if (fridge.Alert(o.FridgeDays) is { } m)
                 await push.NotifyAsync(PushKind.Fridge, m.Title, m.Body, "fridge:" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture), TimeSpan.FromHours(12), ct);
+        }
+
+        // Quiz questions to review: once a day, in the evening.
+        if (lessons is not null && now.TimeOfDay >= ReviewAt && now.TimeOfDay < ReviewAt + ReviewWindow
+            && LastDay(ReviewStatePath) != now.Date && !o.InQuietHours(now.TimeOfDay))
+        {
+            SaveDay(ReviewStatePath, now.Date);
+            var due = lessons.Store.Due().Count;
+            if (due > 0)
+                await push.NotifyAsync(PushKind.Reminder, "Ripasso", due == 1 ? "Hai una domanda da ripassare in Aurora OS → Lezioni." : $"Hai {due} domande da ripassare in Aurora OS → Lezioni.",
+                    "review:" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture), TimeSpan.FromHours(6), ct);
         }
 
         if (!google.IsConnected) return;
@@ -116,6 +134,16 @@ public sealed class NotificationLoop(PushService push, ReminderStore reminders, 
         var done = job.Status == PcControlCenter.Core.Kaggle.KaggleJob.Done;
         _ = push.NotifyAsync(PushKind.Research, done ? "Lavoro Kaggle pronto" : "Lavoro Kaggle non riuscito",
             job.Title + (done ? ". Chiedi ad Aurora com'è andato." : ". Chiedi ad Aurora perché."), "kaggle:" + job.Slug, TimeSpan.FromDays(1));
+    }
+
+    private void OnLesson(PcControlCenter.Core.Lessons.Lesson lesson)
+    {
+        if (!Ready) return;
+        var ok = lesson.State == PcControlCenter.Core.Lessons.Lesson.Ready;
+        // The title of a lesson made from a document stays out of the notification.
+        _ = push.NotifyAsync(PushKind.Note, ok ? "Lezione pronta" : "Lezione non riuscita",
+            (lesson.Private ? "La lezione dal documento" : "«" + lesson.Title + "»") + (ok ? " è pronta in Aurora OS → Lezioni." : " non è riuscita: aprila per sapere perché."),
+            "lesson:" + lesson.Id, TimeSpan.FromDays(1));
     }
 
     private void OnTask(BackgroundTask t)

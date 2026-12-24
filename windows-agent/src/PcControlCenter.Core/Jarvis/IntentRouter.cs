@@ -17,6 +17,7 @@ public enum IntentKind
     /// <summary>"che temperatura c'è in casa?": the temperatures read from the Smart Life account.</summary>
     HomeTemperature,
     /// <summary>"cosa scade prima?", "cosa c'è nel frigo?", "cosa sta per scadere?" (slot days when limited).</summary>
+    Lesson,
     FridgeList,
     /// <summary>"ho finito il latte", "le uova sono finite", "togli lo yogurt dal frigo" (slot item).</summary>
     FridgeRemove,
@@ -89,7 +90,7 @@ public static partial class IntentRouter
         // Email and calendar requests ("cerca l'ultima email di…", "apri l'appuntamento di domani") go to the AI and its
         // Gmail/Calendar tools: the local search, open-app and WhatsApp patterns would misread them.
         if (ToolSelector.IsMailRequest(t) || ToolSelector.IsCalendarRequest(t)) return null;
-        var plan = Fridge(t) ?? Messaging(t) ?? Volume(t) ?? Media(t) ?? TimeAndDate(t) ?? SmartHome(t);
+        var plan = Lesson(t) ?? Fridge(t) ?? Messaging(t) ?? Volume(t) ?? Media(t) ?? TimeAndDate(t) ?? SmartHome(t);
         if (plan is not null) return plan;
         // "metti Blinding Lights", "fammi sentire qualcosa di rilassante": the AI picks the music (spotify_play_music).
         if (IsPlayMusic(t)) return null;
@@ -283,6 +284,17 @@ public static partial class IntentRouter
     // ------------------------------------------------------------------ fridge
 
     private const string Art = @"(?:(?:il|lo|la|i|gli|le|l|un|uno|una|del|dello|della|dei|degli|delle|quel|quella|quei|quelle|quello)\s+)?";
+
+    /// <summary>"Fammi una lezione sulla fotosintesi": straight to the model on the PC, no online AI.</summary>
+    private static IntentPlan? Lesson(string t)
+    {
+        var m = Regex.Match(t, @"^(?:fammi|preparami|prepara|fai|crea|creami)\s+una\s+lezione\s+(?:(?:su|sul|sullo|sulla|sui|sugli|sulle|di)\s+|sull'\s*)(?<s>[^,;]{2,200})$", O);
+        if (!m.Success) return null;
+        var topic = m.Groups["s"].Value.Trim();
+        // "su questo PDF", "sul documento del mutuo": the file has to be found first.
+        if (Regex.IsMatch(Norm(topic), @"\b(?:quest[oaie]|document\w*|pdf|file)\b")) return null;
+        return new(IntentKind.Lesson, [new("create_lesson", A(("topic", topic)))], S(("topic", topic)));
+    }
 
     private static IntentPlan? Fridge(string t)
     {

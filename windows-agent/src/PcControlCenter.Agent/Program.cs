@@ -56,9 +56,12 @@ Func<string>? memoryFolder = null;
 var projectStore = new PcControlCenter.Core.Projects.ProjectStore(() => memoryFolder?.Invoke() ?? Path.Combine(options.DataDirectory, "jarvis", "notes"));
 // Fridge expiry dates, in the same memory folder (frigo/frigo.json) so phone and tablet see the same list.
 var fridgeStore = new PcControlCenter.Core.Fridge.FridgeStore(() => memoryFolder?.Invoke() ?? Path.Combine(options.DataDirectory, "jarvis", "notes"));
+// Lessons in the same memory folder (lezioni/lezioni.json); the ones made from documents stay on this PC.
+var lessonStore = new PcControlCenter.Core.Lessons.LessonStore(() => memoryFolder?.Invoke() ?? Path.Combine(options.DataDirectory, "jarvis", "notes"),
+    Path.Combine(options.DataDirectory, "lessons", "private.json"));
 var productLookup = new PcControlCenter.Plugins.Fridge.OpenFoodFactsLookup(cachePath: Path.Combine(options.DataDirectory, "fridge", "products.json"));
 platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions,
-    CloudModel = () => documentsCloud?.Invoke(), ScreenCloud = () => screenCloud, Memory = () => auroraNotes, Projects = projectStore, Fridge = fridgeStore };
+    CloudModel = () => documentsCloud?.Invoke(), ScreenCloud = () => screenCloud, Memory = () => auroraNotes, Projects = projectStore, Fridge = fridgeStore, Lessons = lessonStore };
 // Notifications on the phone (Firebase Cloud Messaging of the user's own project, content encrypted per phone) and
 // the reminders and timers Aurora sets, which arrive as notifications.
 var push = new PcControlCenter.Plugins.Notifications.PushService(new ProtectedSecretVault(Path.Combine(options.DataDirectory, "push", "secrets.bin")),
@@ -173,6 +176,7 @@ documentsCloud = () => (llmClient, chatGptAccount.SignedIn ? "ChatGPT" : jarvisS
 var documentsPlugin = builtins.OfType<PcControlCenter.Plugins.Documents.DocumentsPlugin>().Single();
 builder.Services.AddSingleton(documentsPlugin);
 builder.Services.AddSingleton(builtins.OfType<PcControlCenter.Plugins.Circuits.CircuitsPlugin>().Single());
+builder.Services.AddSingleton(builtins.OfType<PcControlCenter.Plugins.Lessons.LessonsPlugin>().Single());
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.ILlmClient>(llmClient);
 builder.Services.AddSingleton<PcControlCenter.Core.Jarvis.JarvisDiagnostics>();
 // Universal command center: typed or spoken commands → a plan of real actions, shown, then run by the Action Engine.
@@ -222,7 +226,8 @@ builder.Services.AddSingleton(reminders);
 builder.Services.AddSingleton(fridgeStore);
 builder.Services.AddSingleton<PcControlCenter.Plugins.Fridge.IProductLookup>(productLookup);
 builder.Services.AddHostedService(sp => new NotificationLoop(push, reminders, fridgeStore, google, sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisAssistant>(),
-    jarvisConfirmations, options.DataDirectory, sp.GetRequiredService<ILogger<NotificationLoop>>(), kaggle));
+    jarvisConfirmations, options.DataDirectory, sp.GetRequiredService<ILogger<NotificationLoop>>(), kaggle,
+    sp.GetRequiredService<PcControlCenter.Plugins.Lessons.LessonsPlugin>().Service));
 builder.Services.AddSingleton<HardwareHub>();
 builder.Services.AddSingleton<ProcessMetrics>();
 builder.Services.AddSingleton<UpdateService>();

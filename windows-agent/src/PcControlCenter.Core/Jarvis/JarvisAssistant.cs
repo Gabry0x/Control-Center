@@ -880,7 +880,7 @@ public sealed class JarvisAssistant
                 var said = HomeTemperatures(Find("read_smart_life")?.Data);
                 return (said ?? "Non trovo sensori di temperatura nell'account Smart Life.", said is not null);
             }
-            case IntentKind.FridgeList or IntentKind.FridgeRemove:
+            case IntentKind.Lesson or IntentKind.FridgeList or IntentKind.FridgeRemove:
             {
                 // The plugin's own sentence: "Scade prima il latte, domani…", "Tolto Latte dalle scadenze".
                 var said = outcomes.LastOrDefault()?.Message?.Trim();

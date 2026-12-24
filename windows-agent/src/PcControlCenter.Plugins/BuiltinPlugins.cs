@@ -45,6 +45,8 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public Func<PcControlCenter.Core.Jarvis.AuroraNotes?>? Memory { get; init; }
     /// <summary>Projects in the memory folder (shared with the REST API); null = one in the data folder (tests).</summary>
     public PcControlCenter.Core.Projects.ProjectStore? Projects { get; init; }
+    /// <summary>Lessons, shared with the REST API; null = one in the data folder (tests).</summary>
+    public PcControlCenter.Core.Lessons.LessonStore? Lessons { get; init; }
     /// <summary>Fridge expiry dates in the memory folder (shared with the REST API); null = one in the data folder (tests).</summary>
     public PcControlCenter.Core.Fridge.FridgeStore? Fridge { get; init; }
     /// <summary>Keyboard input (WhatsApp send after confirmation).</summary>
@@ -108,6 +110,12 @@ public static class BuiltinPlugins
         var circuits = new PcControlCenter.Core.Circuits.CircuitService(ollama, ollama.FreeAsync, velxio, p.CircuitProbe ?? new PcControlCenter.Core.Circuits.VelxioProbe { Address = () => velxio.Address },
             p.Spice ?? new PcControlCenter.Core.Circuits.NgSpiceCli(),
             circuitsFolder, p.Time);
+        var lessons = new PcControlCenter.Core.Lessons.LessonService(
+            p.Lessons ?? new PcControlCenter.Core.Lessons.LessonStore(() => Path.Combine(dataDirectory, "memoria"), Path.Combine(dataDirectory, "lessons", "private.json"), p.Time),
+            ollama, () => (p.CloudModel ?? (() => null))() is { } c ? new PcControlCenter.Core.Documents.CloudTextModel(c.Client, c.Name) : null, p.Time)
+        {
+            SaveNote = (title, text) => p.Memory?.Invoke()?.Save(title, text),
+        };
         var googleContext = p.GoogleContext ?? new Google.GoogleContext(p.Time);
         return new IPlugin[]
     {
@@ -121,6 +129,7 @@ public static class BuiltinPlugins
         new Documents.DocumentsPlugin(documents,
             ollama, p.CloudModel ?? (() => null)) { Settings = docSettings, Memory = p.Memory ?? (() => null), Projects = projects },
         new Projects.ProjectsPlugin(projects),
+        new Lessons.LessonsPlugin(lessons, documents),
         new Fridge.FridgePlugin(p.Fridge ?? new PcControlCenter.Core.Fridge.FridgeStore(() => Path.Combine(dataDirectory, "memoria"), p.Time)),
         new Workspaces.WorkspacesPlugin(p.Ambienti ?? new PcControlCenter.Core.Workspaces.AmbienteStore(Path.Combine(dataDirectory, "workspaces", "ambienti.json"), p.Time),
             p.Displays, p.Windows, p.Apps),
