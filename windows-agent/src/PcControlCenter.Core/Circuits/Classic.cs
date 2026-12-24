@@ -212,7 +212,18 @@ public static partial class Schematic
         }
 
         // ---- wires
-        var wires = new StringBuilder();
+        // With a board there are many wires: each gets its own colour and says which pin it comes from.
+        var coloured = elements.Any(e => e.Shape == "board");
+        var pinOf = new string?[rows.Count];
+        var colours = new string[rows.Count];
+        var next = 0;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            pinOf[i] = elements.Where(e => e.Shape == "board").SelectMany(e => e.Pins).FirstOrDefault(t => t.Net == rows[i])?.Pin;
+            var supply = pinOf[i] is "5V" or "5V.1" or "5V.2" or "3.3V" or "3V3" or "3V3.1" or "3V3.2" or "VBUS" or "VIN" or "VCC";
+            colours[i] = !coloured || grounds.Contains(rows[i]) ? Ink : supply ? "#dc2626" : Palette[next++ % Palette.Length];
+        }
+        var paths = rows.Select(_ => new StringBuilder()).ToArray();
         var symbols = new StringBuilder();
         var attach = rows.Select(_ => new List<double>()).ToList();
         foreach (var e in elements)
@@ -221,7 +232,7 @@ public static partial class Schematic
             {
                 var (px, py, line) = (e.X + t.Dx, e.Y + t.Dy, y[row[t.Net]]);
                 var at = t.At is At.Top or At.Bottom ? e.X : t.Track;
-                wires.Append(t.At is At.Top or At.Bottom ? $"M{N(px)} {N(py)}V{N(line)}" : $"M{N(px)} {N(py)}H{N(at)}V{N(line)}");
+                paths[row[t.Net]].Append(t.At is At.Top or At.Bottom ? $"M{N(px)} {N(py)}V{N(line)}" : $"M{N(px)} {N(py)}H{N(at)}V{N(line)}");
                 attach[row[t.Net]].Add(at);
             }
             symbols.Append(Symbol(d, e));
@@ -240,15 +251,17 @@ public static partial class Schematic
             if (ground)
             {
                 var gx = from - 26;
-                wires.Append($"M{N(gx)} {N(y[i])}H{N(from)}M{N(gx)} {N(y[i])}v14m-13 0h26m-21 6h16m-11 6h6");
+                paths[i].Append($"M{N(gx)} {N(y[i])}H{N(from)}M{N(gx)} {N(y[i])}v14m-13 0h26m-21 6h16m-11 6h6");
                 from = gx;
             }
-            if (to > from) wires.Append($"M{N(from)} {N(y[i])}H{N(to)}");
+            if (to > from) paths[i].Append($"M{N(from)} {N(y[i])}H{N(to)}");
+            if (!ground && pinOf[i] is { } pin && to - from > 80)
+                marks.Append(Text(to - 8, y[i] - 8, pin.Any(char.IsLetter) && !pin.StartsWith('A') ? $"da {PinName(pin)}" : $"da pin {PinName(pin)}", 14, colours[i], "end", bold: true, halo: true));
             // A dot where three or more wires meet.
             var joints = ends.GroupBy(v => Math.Round(v)).Where(g =>
                 (g.Key > Math.Round(from) ? 1 : 0) + (g.Key < Math.Round(to) ? 1 : 0) + g.Count() >= 3).Select(g => g.First()).ToList();
-            foreach (var j in joints) dots.Append($"<circle cx=\"{N(j)}\" cy=\"{N(y[i])}\" r=\"5\" fill=\"{Ink}\"/>\n");
-            if (!ground && joints.Count > 0 && letter < 26)
+            foreach (var j in joints) dots.Append($"<circle cx=\"{N(j)}\" cy=\"{N(y[i])}\" r=\"5\" fill=\"{colours[i]}\"/>\n");
+            if (!ground && !coloured && joints.Count > 0 && letter < 26)
             {
                 var (cx, cy) = (joints[0], y[i]);
                 marks.Append($"<path d=\"M{N(cx)} {N(cy)}l14 -16h12z\" fill=\"{Ink}\"/>\n" +
@@ -256,6 +269,13 @@ public static partial class Schematic
                              Text(cx + 23, cy - 22, ((char)('A' + letter++)).ToString(), 17, Ink, "middle", bold: true));
             }
         }
+
+        // A white edge under each wire: where two cross without touching, one is seen to pass over.
+        var wires = new StringBuilder();
+        for (var i = 0; i < rows.Count; i++)
+            if (paths[i].Length > 0)
+                wires.Append($"<path d=\"{paths[i]}\" stroke=\"#ffffff\" stroke-width=\"9\" fill=\"none\"/>\n" +
+                             $"<path d=\"{paths[i]}\" stroke=\"{colours[i]}\" stroke-width=\"{(coloured ? "3.2" : "2.6")}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/>\n");
 
         var floor = y[^1] + 40;
         if (rows.Count == 1) floor += elements.Max(e => e.Height) + 40;
@@ -277,8 +297,7 @@ public static partial class Schematic
                "<defs><pattern id=\"grid\" width=\"24\" height=\"24\" patternUnits=\"userSpaceOnUse\"><path d=\"M24 0H0V24\" fill=\"none\" stroke=\"#e5e7eb\"/></pattern></defs>\n" +
                $"<rect width=\"{N(width)}\" height=\"{N(high)}\" fill=\"#ffffff\"/>\n<rect width=\"{N(width)}\" height=\"{N(high)}\" fill=\"url(#grid)\"/>\n" +
                (title ? Text(Margin, 32, d.Name, 19, "#111827", "start", bold: true) : "") +
-               $"<path d=\"{wires}\" stroke=\"{Ink}\" stroke-width=\"2.6\" stroke-linecap=\"square\" fill=\"none\"/>\n" +
-               symbols + dots + marks + footer + "</svg>\n";
+               wires.ToString() + symbols + dots + marks + footer + "</svg>\n";
     }
 
     /// <summary>The parts of one side of a chain, from top to bottom, each with its upper pin.</summary>
@@ -401,7 +420,7 @@ public static partial class Schematic
             {
                 var sorted = e.Pins.OrderBy(t => row[t.Net]).ThenBy(t => t.Pin, StringComparer.Ordinal).ToList();
                 e.Height = sorted.Count * 24 + 40;
-                e.Half = Math.Max(44, Math.Max(p.Id.Length, p.Type.Length) * 4.5 + sorted.Max(t => t.Pin.Length) * 4 + 8);
+                e.Half = Math.Max(e.Shape == "board" ? 64 : 44, Math.Max(p.Id.Length, p.Type.Length) * 4.5 + sorted.Max(t => t.Pin.Length) * 4 + 8);
                 // Outputs leave on the right, like the pins of a board.
                 for (var i = 0; i < sorted.Count; i++)
                 {
@@ -427,6 +446,8 @@ public static partial class Schematic
             "vac" => $"{Quantity(v, "V")}~ {Quantity(p.Props.TryGetValue("frequency", out var f) ? f : "50", "Hz")}",
             "pwm" => Quantity(v, "Hz"),
             "idc" => Quantity(v, "A"),
+            "led" => v.ToLowerInvariant() switch { "green" => "LED verde", "yellow" => "LED giallo", "blue" => "LED blu", "white" => "LED bianco", _ => "LED rosso" },
+            "pushbutton" or "pushbutton-6mm" => "pulsante",
             "transformer" => "1 : " + v,
             "npn" or "pnp" or "opamp" => d.Board == Power.Board ? Amplifiers.Model(p.Type, p.Value) ?? "" : v,
             "regulator" or "regulator-adj" => SpiceParts.Regulator(p.Value) ?? v,
@@ -516,7 +537,12 @@ public static partial class Schematic
                 var p = e.Parts[0];
                 var top = cy - e.Height / 2;
                 s.Append($"<rect x=\"{N(cx - e.Half + 8)}\" y=\"{N(top)}\" width=\"{N(e.Half * 2 - 16)}\" height=\"{N(e.Height)}\" rx=\"6\" fill=\"#ffffff\" stroke=\"{Ink}\" stroke-width=\"2.6\"/>\n");
-                s.Append(Text(cx, top + 20, p.Id, 16, Ink, "middle", bold: true));
+                var label = e.Shape != "board" ? p.Id : p.Id.ToLowerInvariant() switch
+                {
+                    "uno" => "Arduino Uno", "nano" => "Arduino Nano", "mega" => "Arduino Mega", "pico" => "Pi Pico", "pico-w" => "Pi Pico W",
+                    _ => p.Id.ToUpperInvariant(),
+                };
+                s.Append(Text(cx, top + 20, label, 16, Ink, "middle", bold: true));
                 if (e.Shape != "board") s.Append(Text(cx, top + e.Height + 18, p.Type, 13, Ink, "middle", halo: true));
                 foreach (var t in e.Pins)
                 {
