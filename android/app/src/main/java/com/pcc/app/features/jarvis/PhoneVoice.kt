@@ -198,12 +198,9 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         val fetch = cloudFetch
         if (flush) stopCloud()
         if (preset == null || fetch == null) { phoneSay(text, id, if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD); return }
-        val audio = scope.async {
-            try { fetch(preset, text) } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                _cloudError.value = e.message ?: e.javaClass.simpleName
-                null
-            }
-        }
+        val ready = fetched?.takeIf { it.first == "${preset.id}|$text" && !it.second.isCancelled }?.second
+        if (ready != null) fetched = null
+        val audio = ready ?: download(preset, text)
         clips.addLast(Clip(id, text, audio, preview))
         if (playing == null) playNext()
     }
@@ -287,6 +284,72 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         if (ready) say(engine, spoken.text, id) else pending = id to spoken.text
     }
 
+    // ------------------------------------------------------------------ lessons
+
+    /** True while a lesson is being told: [speaking] stays on between one sentence and the next. */
+    private var hold = false
+    private var whenReady: (() -> Unit)? = null
+
+    fun holdSpeaking(on: Boolean) {
+        hold = on
+        if (!on && callbacks.isEmpty()) _speaking.value = false
+    }
+
+    /**
+     * One sentence of a lesson, read whatever [speakReplies] says (the lesson has its own switch). The phone's own
+     * Italian voice when it has one that works offline, otherwise Elsa from the PC; [second] is the classmate, with a
+     * different voice. [upNext] is asked to the PC meanwhile, so there is no pause between sentences.
+     */
+    fun speakLesson(text: String, second: Boolean, upNext: String?, onDone: () -> Unit) {
+        stop()
+        val spoken = SpeechText.prepare(text)
+        if (spoken.text.isEmpty()) { onDone(); return }
+        val n = ++next
+        val id = "aurora-$n"
+        _speech.value = AuroraSpeech(n, text)
+        _speaking.value = true
+        callbacks[id] = onDone
+        spokenMaps[id] = spoken
+        val engine = tts ?: newEngine()
+        val go: () -> Unit = {
+            val own = offlineVoices(engine)
+            val preset = if (second) CloudPreset.byId("isabella") else CloudPreset.ELSA_DECISA
+            // Elsa even when another voice was chosen for Aurora: this is the rule for lessons.
+            if (own.isEmpty() && preset != null && cloudFetch != null && System.currentTimeMillis() >= cloudDownUntil) {
+                cloudSay(spoken.text, id, flush = true, preset = preset)
+                upNext?.let { SpeechText.prepare(it).text }?.takeIf { it.isNotEmpty() }?.let { prefetch(preset, it) }
+            } else {
+                val main = own.firstOrNull { it.name == _voiceName.value } ?: own.firstOrNull()
+                val voice = if (second) own.firstOrNull { it.name != main?.name } ?: main else main
+                if (voice == null || runCatching { engine.setVoice(voice) }.getOrDefault(TextToSpeech.ERROR) != TextToSpeech.SUCCESS) applyVoice(engine)
+                // Only one voice on the phone: the classmate speaks higher.
+                if (second && own.size < 2) engine.setPitch(1.3f)
+                say(engine, spoken.text, id)
+                engine.setPitch(1f)
+                applyVoice(engine)
+            }
+        }
+        if (ready) go() else whenReady = go
+    }
+
+    private fun offlineVoices(engine: TextToSpeech): List<Voice> =
+        runCatching { engine.voices.orEmpty() }.getOrDefault(emptySet())
+            .filter { it.locale.language == "it" && !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
+            .sortedWith(compareBy<Voice>({ -it.quality }, { it.name }))
+
+    private var fetched: Pair<String, Deferred<ByteArray?>>? = null
+
+    private fun download(preset: CloudPreset, text: String): Deferred<ByteArray?> = scope.async {
+        try { cloudFetch?.invoke(preset, text) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            _cloudError.value = e.message ?: e.javaClass.simpleName
+            null
+        }
+    }
+
+    private fun prefetch(preset: CloudPreset, text: String) {
+        fetched = "${preset.id}|$text" to download(preset, text)
+    }
+
     private fun say(engine: TextToSpeech, text: String, id: String, mode: Int = TextToSpeech.QUEUE_FLUSH) {
         val params = Bundle()
         if (session != AudioManager.ERROR) params.putInt(TextToSpeech.Engine.KEY_PARAM_SESSION_ID, session)
@@ -360,7 +423,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
     override fun onInit(status: Int) {
         val engine = tts ?: return
         ready = status == TextToSpeech.SUCCESS
-        if (!ready) { _voices.value = emptyList(); pending = null; engine.shutdown(); tts = null; finished(null, run = true); return }
+        if (!ready) { _voices.value = emptyList(); pending = null; engine.shutdown(); tts = null; finished(null, run = true); whenReady?.let { whenReady = null; it() }; return }
         applyVoice(engine)
         _voices.value = listVoices(engine)
         _activeEngine.value = _engineName.value ?: runCatching { engine.defaultEngine }.getOrNull()
@@ -373,6 +436,7 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
             override fun onRangeStart(utteranceId: String?, start: Int, end: Int, frame: Int) { main.post { word(utteranceId, start, end) } }
         })
         pending?.let { (id, text) -> pending = null; say(engine, text, id) }
+        whenReady?.let { whenReady = null; it() }
         queued.forEach { (id, text) -> say(engine, text, id, TextToSpeech.QUEUE_ADD) }
         queued.clear()
     }
@@ -412,11 +476,11 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
         // The callback goes first: it may start listening for a reply before "speaking" turns off and the wake
         // word listener would start in its place.
         if (run) cb?.invoke()
-        if (callbacks.isEmpty()) { _speaking.value = false; stopMeter() }
+        if (callbacks.isEmpty()) { if (!hold) _speaking.value = false; stopMeter() }
     }
 
     fun stop() {
-        pending = null; callbacks.clear(); _speaking.value = false; tts?.stop(); stopCloud(); stopMeter()
+        pending = null; whenReady = null; callbacks.clear(); _speaking.value = false; tts?.stop(); stopCloud(); stopMeter()
         _speech.value?.let { if (!it.finished) _speech.value = it.stopped() }
         endStreamState()
     }

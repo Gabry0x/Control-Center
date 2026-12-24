@@ -1,0 +1,56 @@
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#06050B;color:#F8FAFC;font-family:Inter,Roboto,system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:16px}
+header{display:flex;align-items:center;gap:10px;min-height:40px;font-size:18px;font-weight:600}header .r{margin-left:auto;font-size:13px;color:#9AA3B8;font-weight:400}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid #2B3049;background:transparent;border-radius:22px;padding:11px 16px}
+button.p{background:#8555F2;border-color:#8555F2;font-weight:600}button:disabled{opacity:.4;cursor:default}
+.note{font-size:12px;color:#788196;text-align:center;margin:14px 0 0}
+.card{background:#10131F;border:1px solid #2B3049;border-radius:20px;padding:16px;margin-top:12px}
+input{width:100%;font:inherit;color:#fff;background:#181C2C;border:0;border-radius:12px;padding:12px}
+.s{color:#B8C0D0;font-size:14px;line-height:1.5}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}.row>.g{flex:1}
+.chip.on{background:#8555F233;border-color:#A78BFA}
+.bar{height:5px;border-radius:3px;background:#181C2C;margin:8px 0 12px}.bar div{height:5px;border-radius:3px;background:linear-gradient(90deg,#8555F2,#22D3EE);transition:width .3s}
+.stage{container-type:inline-size;background:#06050B}
+.sl{aspect-ratio:16/9;width:100%;border-radius:14px;position:relative;overflow:hidden;background:linear-gradient(135deg,#0d0f1c,#171233);border:1px solid #2B3049;padding:4.2cqw 5cqw 3cqw 6.5cqw}
+.sl:before{content:"";position:absolute;left:0;top:0;bottom:0;width:1.1cqw;background:linear-gradient(#8555F2,#22D3EE)}
+.sl h2{margin:0;font-size:4.1cqw}.sl .u{width:10cqw;height:.55cqw;background:#22D3EE;margin:1.4cqw 0 2.6cqw}
+.sl ul{list-style:none;margin:0;padding:0;font-size:2.45cqw;line-height:1.38;color:#D5DAE8}.sl li{position:relative;padding-left:3cqw;margin-bottom:1.5cqw}.sl li:before{content:"";position:absolute;left:0;top:1.2cqw;width:1.2cqw;height:1.2cqw;background:#8555F2;border-radius:.3cqw}
+.f .katex-display{margin:0}.f{display:inline-block;font-size:3cqw;font-weight:700;background:#22D3EE18;border:1px solid #22D3EE66;border-radius:1.6cqw;padding:1.2cqw 2.4cqw;margin-top:.5cqw}
+.flow{display:flex;gap:1.4cqw;margin:2cqw 0 3.4cqw}.flow b{flex:1;font-weight:400;font-size:2.2cqw;text-align:center;padding:2.6cqw 0;border-radius:1.6cqw;background:#1d2036;border:1px solid #3a4066}.flow b.on{background:#8555F244;border-color:#A78BFA}.flow i{align-self:center;color:#22D3EE;font-style:normal;font-size:2.8cqw}
+.cover{display:flex;flex-direction:column;justify-content:center}.cover h2{font-size:6cqw}.cover p{font-size:2.8cqw;color:#B8C0D0;margin:0}
+.num{position:absolute;right:2.4cqw;bottom:1.6cqw;font-size:1.8cqw;color:#9AA3B8}
+.mate{background:#0d1c22;border-color:#22D3EE55}
+.opt{display:block;width:100%;text-align:left;border-radius:12px;margin-top:8px;background:#181C2C}
+.opt.ok{border-color:#4ADE80;background:#10271c}.opt.no{border-color:#FB7185;background:#2a1520}
+.me{margin-left:auto;background:#8555F233;border-radius:14px;padding:10px 12px;max-width:85%;width:fit-content}
+.full{position:fixed;inset:0;z-index:9;background:#000;display:flex;align-items:center;justify-content:center;flex-direction:column;padding:8px}.full .stage{width:min(100vw - 16px,(100vh - 80px)*16/9)}
+.cols{display:flex;gap:2.4cqw;align-items:flex-start}.cols>.l{flex:1;min-width:0}.cols>.r{width:48%;flex:none}
+.cols ul{font-size:2.1cqw}.cols li{margin-bottom:1.1cqw}.cols .f{font-size:1.85cqw;padding:.8cqw 1.4cqw}
+.ch{background:#0b0d18;border:1px solid #2B3049;border-radius:1.6cqw;padding:1cqw}.ch svg{display:block;width:100%;height:auto}.ch text{fill:#9AA3B8;font-size:11px}
+.ch .ln{fill:none;stroke-width:2.2;stroke-dasharray:1;stroke-dashoffset:0}.anim .ch .ln{animation:draw 3.2s ease-out both}@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.sch{background:#fff;border-radius:1.6cqw;height:37cqw;overflow:hidden}.sch svg{display:block;width:100%;height:100%}
+.sl li{transition:opacity .5s,transform .5s}.sl li.wait{opacity:0;transform:translateX(-2cqw)}
+.src{font-size:12px;color:#788196;margin-top:6px}.src span{display:inline-block;border:1px solid #2B3049;border-radius:10px;padding:2px 8px;margin:0 4px 4px 0}
+.cols.mix>.l,.cols.mix>.r{width:50%;flex:none}.cols.mix{gap:1.6cqw}.cols.mix .sch{height:31cqw}
+.hl{fill:none;stroke:#F97316;stroke-width:5;stroke-linecap:round;stroke-dasharray:1;animation:draw .7s ease-out both}
+.ch .band{fill:#F59E0B;opacity:.22;animation:fade .4s both}.ch .mk{stroke:#F59E0B;stroke-width:2.5;fill:none;stroke-dasharray:6 4;animation:fade .4s both}.ch .ax{stroke:#F59E0B;stroke-width:4;stroke-dasharray:1;animation:draw .7s both}.ch text.mt{fill:#FBBF24;font-weight:700}@keyframes fade{from{opacity:0}}
+.sl li.now{color:#fff;background:#F59E0B26;border-radius:1cqw;box-shadow:0 0 0 .5cqw #F59E0B26}.sl li.now:before{background:#F59E0B}.sl .f.now{border-color:#F59E0B;box-shadow:0 0 2.4cqw #F59E0B88}
+.shot{display:block;max-width:100%;max-height:220px;margin:10px auto 0;border-radius:10px}
+/* The app: slides fit their text, and on a narrow phone they grow downwards with bigger letters. */
+.sl{--k:1;min-height:56.25cqw;aspect-ratio:auto}
+.sl h2{font-size:calc(4.1cqw*var(--k))}.sl ul{font-size:calc(2.45cqw*var(--k))}.sl .f{font-size:calc(3cqw*var(--k));max-width:100%;overflow-x:auto}
+.cols ul{font-size:calc(2.1cqw*var(--k))}.cols .f{font-size:calc(1.85cqw*var(--k))}
+.cover h2{font-size:calc(6cqw*var(--k))}.cover p{font-size:calc(2.8cqw*var(--k))}
+.sch{height:auto;padding:4px}.sch svg{height:auto;max-height:46cqw}.cols.mix .sch{height:auto}
+.src button{font-size:12px;padding:2px 10px;margin:0 4px 4px 0;color:#B8C0D0}
+.warn{border-color:#F59E0B66;font-size:13px}
+.item{display:flex;gap:8px;align-items:center;margin-top:8px}.item .open{flex:1;text-align:left;border-radius:12px}
+.err{color:#FB7185;font-size:14px;margin-top:8px}
+@container (max-width:560px){
+.sl{padding:18px 16px 26px 22px}.sl h2{font-size:21px}.sl .u{width:44px;height:3px;margin:6px 0 12px}
+.sl ul,.cols ul{font-size:15px}.sl li{padding-left:16px;margin-bottom:8px}.sl li:before{width:7px;height:7px;top:7px}
+.sl .f,.cols .f{font-size:15px;padding:8px 10px;border-radius:10px}
+.cols,.cols.mix{display:block}.cols>.r,.cols.mix>.l,.cols.mix>.r{width:100%;margin-top:10px}
+.sch svg{max-height:none}.flow{gap:4px;margin:8px 0 14px}.flow b{font-size:11px;padding:10px 2px;border-radius:8px}.flow i{font-size:14px}
+.cover h2{font-size:28px}.cover p{font-size:15px}.num{font-size:11px}}
+

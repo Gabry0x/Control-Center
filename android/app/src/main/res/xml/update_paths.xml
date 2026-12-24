@@ -2,4 +2,5 @@
 <!-- APKs downloaded from the agent for self-update (AppUpdater), shared only with the Android package installer. -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <cache-path name="lessons" path="lessons/" />
 </paths>

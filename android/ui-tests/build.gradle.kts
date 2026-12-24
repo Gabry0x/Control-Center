@@ -7,7 +7,7 @@ plugins {
 
 val app = file("../app/src/main/java/com/pcc/app").absolutePath
 /** App files that only use Compose (no Android APIs) and are compiled here as they are. */
-val shared = setOf("Theme.kt", "Dashboard.kt", "Components.kt", "Hud.kt", "DashboardGridView.kt", "WidgetLibrary.kt", "HoloMap.kt", "ClockCard.kt", "HudNav.kt","Meters.kt", "AuroraHologram.kt", "NoteGraphView.kt", "NotesView.kt", "BriefingView.kt", "SectionsKit.kt", "DayCards.kt", "MailDialogs.kt", "SmartHomeSetup.kt", "SettingsKit.kt", "WidgetGauges.kt")
+val shared = setOf("Theme.kt", "Dashboard.kt", "Components.kt", "Hud.kt", "DashboardGridView.kt", "WidgetLibrary.kt", "HoloMap.kt", "ClockCard.kt", "HudNav.kt","Meters.kt", "AuroraHologram.kt", "LessonDock.kt", "NoteGraphView.kt", "NotesView.kt", "BriefingView.kt", "SectionsKit.kt", "DayCards.kt", "MailDialogs.kt", "SmartHomeSetup.kt", "SettingsKit.kt", "WidgetGauges.kt")
 
 sourceSets {
     main {

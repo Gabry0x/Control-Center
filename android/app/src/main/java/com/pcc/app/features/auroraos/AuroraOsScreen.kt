@@ -109,8 +109,9 @@ fun AuroraOsScreen() {
                 Text("Aurora OS", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
                 StatusPill(if (online) "PC online" else "PC non collegato", if (online) Tokens.ok else Tokens.muted)
             }
-            ModuleSwitch(listOf("Comandi", "Ambienti", "File", "Documenti", "Memoria", "Progetti", "Frigo", "Circuiti"), module) { module = it }
-            if (module == 7) CircuitsSection(online)
+            ModuleSwitch(listOf("Comandi", "Ambienti", "File", "Documenti", "Memoria", "Progetti", "Frigo", "Circuiti", "Lezioni"), module) { module = it }
+            if (module == 8) LessonsSection(online)
+            else if (module == 7) CircuitsSection(online)
             else if (module == 6) FridgeSection(online)
             else if (module == 5) ProjectsSection(online, onNote = { id, title ->
                 scope.launch { if (id != null) c.memory.open(id) else c.memory.openTitle(title) }

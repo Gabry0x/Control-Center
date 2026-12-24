@@ -238,6 +238,14 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     private suspend fun jarvis(method: String, path: String, body: JsonObject? = null, timeoutMs: Long = 30_000): JsonElement =
         call(method, "/jarvis$path", JsonElement.serializer(), body?.toString() ?: if (method == "GET" || method == "DELETE") null else "{}", timeoutMs = timeoutMs)
 
+    private val LESSON_PATH = Regex("(/[A-Za-z0-9-]{1,40}){0,2}")
+
+    /** The lessons of the PC (/lessons…); the screen that shows them reads the JSON itself. [path] is "" or "/id/…". */
+    suspend fun lessons(method: String, path: String, body: String? = null, timeoutMs: Long = 60_000): JsonElement {
+        require(method in setOf("GET", "POST", "DELETE") && LESSON_PATH.matches(path)) { "Richiesta non valida" }
+        return call(method, "/lessons$path", JsonElement.serializer(), body, timeoutMs = timeoutMs)
+    }
+
     suspend fun jarvisState(): JsonElement = jarvis("GET", "/state")
     /** A typed or dictated request. Long timeout: the AI may chain several tools. */
     /** [place]: where the phone is (see Weather.auroraPlace), for the weather of the day's briefing. */
