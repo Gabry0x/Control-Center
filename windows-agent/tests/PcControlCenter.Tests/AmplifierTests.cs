@@ -80,6 +80,23 @@ public sealed class AmplifierTests
     }
 
     [Fact]
+    public void The_schematic_is_the_textbook_one_with_nodes_and_values()
+    {
+        var d = Circuit.Parse("""
+            {"board":"spice","parts":[{"id":"E1","type":"vdc","value":"50"},{"id":"R2","type":"resistor","value":"10"},{"id":"R3","type":"resistor","value":"60"},
+              {"id":"R4","type":"resistor","value":"20"},{"id":"E5","type":"vdc","value":"10"},{"id":"R5","type":"resistor","value":"5"},{"id":"G","type":"ground"}],
+             "wires":[["E1.+","R2.1"],["E1.+","E5.-"],["E5.+","R5.1"],["R5.2","G.G"],["R2.2","R3.1"],["R2.2","R4.1"],["R3.2","G.G"],["R4.2","G.G"],["E1.-","G.G"]]}
+            """);
+        var svg = System.Xml.Linq.XDocument.Parse(Schematic.Plain(d));
+        var texts = svg.Descendants().Where(e => e.Name.LocalName == "text").Select(e => e.Value).ToList();
+        // Two nodes get a letter (the node between E5 and R5 only joins two parts).
+        Assert.Contains("A", texts);
+        Assert.Contains("B", texts);
+        Assert.DoesNotContain("C", texts);
+        Assert.Contains("60 Ω", texts);
+    }
+
+    [Fact]
     public void Only_the_listed_models_reach_ngspice()
     {
         var d = Circuit.Parse(Examples["operazionale"].Replace("LM358", "x\\n.control"));

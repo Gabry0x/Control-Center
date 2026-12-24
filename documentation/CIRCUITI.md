@@ -102,6 +102,12 @@ trascina con le dita) e, nell'altra scheda, montaggio e lista della spesa. Tocca
 cambiare e tocca **Cambia**; si può anche dire ad Aurora, per esempio «usa il pin 12 invece del 13». La versione di
 prima resta nella cartella.
 
+## Lo schema
+
+Lo schema elettrico usa i simboli dei libri (resistenze a zigzag, generatori, transistor, operazionali), con i fili ad
+angolo retto, i pallini sulle giunzioni e le lettere sui nodi. Sotto, nella pagina del circuito, c'è anche il disegno
+«Come si collegano i pezzi», con i componenti come sono fatti, per montarli.
+
 ## Elettronica analogica: amplificatori, filtri, oscillatori, alimentatori
 
 Questi circuiti, senza microcontrollore, li simula **ngspice** direttamente, senza Docker. Lo schema è un disegno

@@ -6,16 +6,19 @@ using System.Text.RegularExpressions;
 namespace PcControlCenter.Core.Circuits;
 
 /// <summary>
-/// The drawing of a circuit (<c>Svg</c> for a <see cref="Power"/> one, <c>Wired</c> for one with a board): the board (or
-/// the sources) on the left, the parts drawn as they look on the right, and between them one coloured wire for each
-/// net. Every pin has its own height and every net its own vertical track, so two wires never lie on each other,
-/// whatever the circuit; at each end a label says where the wire goes.
+/// Two drawings of a circuit. <c>Svg</c> is the electrical schematic (standard symbols, see Classic.cs). <c>Wired</c> is
+/// for building it: the board (or the sources) on the left, the parts drawn as they look on the right, and between them
+/// one coloured wire for each net. Every pin has its own height and every net its own vertical track, so two wires never
+/// lie on each other, whatever the circuit; at each end a label says where the wire goes.
 /// </summary>
 public static partial class Schematic
 {
     private const int Row = 44, Track = 20, Labels = 92, Margin = 20, LeftWidth = 170, RightWidth = 210;
 
-    public static string Svg(CircuitDesign d, IReadOnlyList<CheckOutcome> outcomes) => Draw(d, outcomes, title: true);
+    public static string Svg(CircuitDesign d, IReadOnlyList<CheckOutcome> outcomes) => Electrical(d, outcomes, title: true);
+
+    /// <summary>The electrical schematic without title and outcomes, for a page that writes them itself.</summary>
+    public static string Plain(CircuitDesign d) => Electrical(d, Array.Empty<CheckOutcome>(), title: false);
 
     public static string Wired(CircuitDesign d) => Draw(d, Array.Empty<CheckOutcome>(), title: false);
 

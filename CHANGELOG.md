@@ -85,6 +85,8 @@ Aggiornare l'agent sul PC (e l'app, che ha lo stesso numero di versione).
 
 ### Aggiunto
 
+- Circuiti: schema elettrico con i simboli classici, i nodi A, B, C e i valori, come nei libri; il disegno dei pezzi
+  veri resta sotto, per il montaggio.
 - Circuiti: amplificatori, filtri, oscillatori e timer 555, regolatori, relè, motori DC e fotoaccoppiatori, simulati
   con ngspice, con guadagno, banda, distorsione e frequenza controllati. Elenco in
   [CIRCUITI.md](documentation/CIRCUITI.md).

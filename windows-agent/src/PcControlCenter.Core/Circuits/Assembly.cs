@@ -244,7 +244,8 @@ public static class Assembly
             s.Append("<h2>Risultato della simulazione</h2>\n<ul>\n").Append(string.Concat(outcomes.Select(o =>
                 $"<li{(o.Passed ? "" : " class=\"warn\"")}>{(o.Passed ? "OK" : "NO")}: {E(o.Description)} ({E(o.Observed)})</li>\n"))).Append("</ul>\n");
         // The drawing fits the page (the app shows it alone, to zoom and drag); the outcomes are already written above.
-        s.Append("<h2>Schema</h2>\n<div class=\"schema\">\n").Append(d.Board == Power.Board ? Schematic.Svg(d, Array.Empty<CheckOutcome>()) : Schematic.Wired(d)).Append("</div>\n");
+        s.Append("<h2>Schema</h2>\n<div class=\"schema\">\n").Append(Schematic.Plain(d)).Append("</div>\n");
+        s.Append("<h2>Come si collegano i pezzi</h2>\n<div class=\"schema\">\n").Append(Schematic.Wired(d)).Append("</div>\n");
         s.Append("<h2>Lista della spesa</h2>\n").Append(List(plan.Shopping.Select(i => $"{i.Count} × {i.Name}")));
         if (plan.NoSteps is not null) s.Append($"<p class=\"warn\">{E(plan.NoSteps)}</p>\n");
         if (plan.Place.Count > 0)
