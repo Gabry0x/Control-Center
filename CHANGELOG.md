@@ -90,12 +90,14 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 ## [4.8.3] - 2026-12-24
 
-Aggiornare l'agent sul PC.
+Aggiornare l'agent sul PC e l'app.
 
 ### Corretto
 
 - Lezioni: con una lezione aperta sul telefono o sul tablet, Qwen restava caricato sul PC. Ora esce dalla memoria dopo
   2 minuti senza richieste; una domanda fatta più tardi aspetta che si ricarichi.
+- Lezioni: con le voci del telefono poteva leggere con una voce diversa da quella delle risposte di Aurora. Ora usa la
+  stessa (per questa serve aggiornare l'app).
 
 ## [4.8.2] - 2026-12-24
 

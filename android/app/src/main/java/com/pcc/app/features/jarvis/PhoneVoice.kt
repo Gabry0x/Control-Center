@@ -319,7 +319,11 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
                 cloudSay(spoken.text, id, flush = true, preset = preset)
                 upNext?.let { SpeechText.prepare(it).text }?.takeIf { it.isNotEmpty() }?.let { prefetch(preset, it) }
             } else {
-                val main = own.firstOrNull { it.name == _voiceName.value } ?: own.firstOrNull()
+                // The same voice as Aurora's answers: the one picked in the app, else the one picked in the phone's
+                // settings (what applyVoice gets). Only when that one needs the network, another offline voice.
+                applyVoice(engine)
+                val current = runCatching { engine.voice?.name }.getOrNull()
+                val main = own.firstOrNull { it.name == current } ?: own.firstOrNull()
                 val voice = if (second) own.firstOrNull { it.name != main?.name } ?: main else main
                 if (voice == null || runCatching { engine.setVoice(voice) }.getOrDefault(TextToSpeech.ERROR) != TextToSpeech.SUCCESS) applyVoice(engine)
                 // Only one voice on the phone: the classmate speaks higher.
