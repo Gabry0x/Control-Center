@@ -147,10 +147,6 @@ public static partial class Schematic
         elements = elements.OrderBy(e => e.Shape == "board" ? 0 : e.Parts.Count == 1 && e.Parts[0].Type is "vac" or "pwm" ? 1
             : e.Parts.Count == 1 && e.Parts[0].Type == "vdc" ? 2 : 3).ToList();
 
-        // A big circuit with a board would be a forest of long wires: every connection is named where it is instead.
-        if (elements.FirstOrDefault(e => e.Shape == "board") is { Pins.Count: > 8 } hub)
-            return Tagged(d, elements, hub, grounds.ToHashSet(), outcomes, title);
-
         var gaps = Math.Max(1, rows.Count - 1);
         foreach (var e in elements)
         {
@@ -283,12 +279,6 @@ public static partial class Schematic
 
         var floor = y[^1] + 40;
         if (rows.Count == 1) floor += elements.Max(e => e.Height) + 40;
-        return Page(d, outcomes, title, width, floor, wires.ToString() + symbols + dots + marks);
-    }
-
-    /// <summary>The title, the drawing on its grid, then what the simulation showed.</summary>
-    private static string Page(CircuitDesign d, IReadOnlyList<CheckOutcome> outcomes, bool title, double width, double floor, string drawing)
-    {
         var footer = new StringBuilder();
         var foot = floor + 20;
         void Note(string note, string fill, bool bold = false)
@@ -307,79 +297,7 @@ public static partial class Schematic
                "<defs><pattern id=\"grid\" width=\"24\" height=\"24\" patternUnits=\"userSpaceOnUse\"><path d=\"M24 0H0V24\" fill=\"none\" stroke=\"#e5e7eb\"/></pattern></defs>\n" +
                $"<rect width=\"{N(width)}\" height=\"{N(high)}\" fill=\"#ffffff\"/>\n<rect width=\"{N(width)}\" height=\"{N(high)}\" fill=\"url(#grid)\"/>\n" +
                (title ? Text(Margin, 32, d.Name, 19, "#111827", "start", bold: true) : "") +
-               drawing + footer + "</svg>\n";
-    }
-
-    /// <summary>
-    /// The same symbols on a grid, without wires between them: each end carries the name of the pin it goes to (or a
-    /// letter shared by the ends that are joined, or the ground symbol).
-    /// </summary>
-    private static string Tagged(CircuitDesign d, List<Element> elements, Element hub, HashSet<int> grounds,
-        IReadOnlyList<CheckOutcome> outcomes, bool title)
-    {
-        var tags = new Dictionary<int, (string Text, string Colour)>();
-        var (next, letter) = (0, 0);
-        foreach (var t in hub.Pins.Concat(elements.Where(e => e != hub).SelectMany(e => e.Pins)))
-        {
-            if (grounds.Contains(t.Net) || tags.ContainsKey(t.Net)) continue;
-            if (hub.Pins.FirstOrDefault(p => p.Net == t.Net)?.Pin is not { } pin)
-                tags[t.Net] = (((char)('A' + letter++ % 26)).ToString(), Ink);
-            else if (pin is "5V" or "5V.1" or "5V.2" or "3.3V" or "3V3" or "3V3.1" or "3V3.2" or "VBUS" or "VIN" or "VCC")
-                tags[t.Net] = (PinName(pin), "#dc2626");
-            else tags[t.Net] = (pin.All(char.IsDigit) || pin.StartsWith('A') ? $"pin {pin}" : PinName(pin), Palette[next++ % Palette.Length]);
-        }
-
-        const double Lead = 14, Tag = 22;
-        var parts = elements.Where(e => e != hub).ToList();
-        double Before(Element e) => e.Shape == "two" ? 48 : e.Half + 84;
-        double After(Element e) => e.Shape == "two" ? 36 + e.Parts.Max(p => Math.Max(p.Id.Length, Value(d, p).Length)) * 11 + 8 : e.Half + 84;
-        double Tall(Element e) => e.Height + 2 * (Lead + Tag) + 16;
-        var cell = parts.Count == 0 ? 0 : parts.Max(e => Before(e) + After(e)) + 12;
-        var top = title ? 60.0 : 20;
-        var left = 24 + hub.Half * 2 + 100;
-        // About as wide as it is tall, so that it fits a phone held upright without becoming a strip.
-        var across = parts.Count == 0 ? 1 : Math.Clamp((int)Math.Ceiling(Math.Sqrt(parts.Count * parts.Average(Tall) / cell)), 2, 8);
-        (hub.X, hub.Y) = (24 + hub.Half, top + hub.Height / 2);
-        var y = top;
-        foreach (var line in parts.Chunk(across))
-        {
-            var high = line.Max(Tall);
-            for (var i = 0; i < line.Length; i++)
-            {
-                var e = line[i];
-                (e.X, e.Y) = (left + i * cell + Before(e), y + high / 2);
-                if (e.Shape == "two")
-                    e.Centres = Enumerable.Range(0, e.Parts.Count).Select(k => e.Y - e.Height / 2 + 42 + k * 84).ToArray();
-            }
-            y += high;
-        }
-
-        var drawing = new StringBuilder();
-        foreach (var e in elements)
-        {
-            drawing.Append(Symbol(d, e));
-            foreach (var t in e.Pins)
-            {
-                var (px, py) = (e.X + t.Dx, e.Y + t.Dy);
-                var (dx, dy) = t.At switch { At.Top => (0, -1), At.Bottom => (0, 1), At.Left => (-1, 0), _ => (1, 0) };
-                var (qx, qy) = (px + dx * Lead, py + dy * Lead);
-                if (grounds.Contains(t.Net))
-                {
-                    // A ground symbol always hangs downwards.
-                    var down = dy == 1 ? "" : "v12";
-                    drawing.Append($"<path d=\"M{N(px)} {N(py)}L{N(qx)} {N(qy)}{down}m-10 0h20m-16 5h12m-8 5h4\" stroke=\"{Ink}\" stroke-width=\"2.6\" fill=\"none\"/>\n");
-                    continue;
-                }
-                var (text, colour) = tags[t.Net];
-                var wide = text.Length * 9.5 + 14;
-                var (bx, by) = (qx + dx * wide / 2 - wide / 2, qy + dy * Tag / 2 - Tag / 2);
-                drawing.Append($"<path d=\"M{N(px)} {N(py)}L{N(qx)} {N(qy)}\" stroke=\"{colour}\" stroke-width=\"3.2\"/>\n" +
-                               $"<rect x=\"{N(bx)}\" y=\"{N(by)}\" width=\"{N(wide)}\" height=\"{N(Tag)}\" rx=\"6\" fill=\"#ffffff\" stroke=\"{colour}\" stroke-width=\"2.2\"/>\n" +
-                               Text(bx + wide / 2, by + 17, text, 16, colour, "middle", bold: true));
-            }
-        }
-        var width = parts.Count == 0 ? left : left + Math.Min(across, parts.Count) * cell + 12;
-        return Page(d, outcomes, title, width, Math.Max(y, top + hub.Height) + 10, drawing.ToString());
+               wires.ToString() + symbols + dots + marks + footer + "</svg>\n";
     }
 
     /// <summary>The parts of one side of a chain, from top to bottom, each with its upper pin.</summary>

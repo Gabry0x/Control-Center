@@ -106,8 +106,7 @@ prima resta nella cartella.
 
 Lo schema elettrico usa i simboli dei libri (resistenze a zigzag, generatori, transistor, operazionali), con i fili ad
 angolo retto, i pallini sulle giunzioni e le lettere sui nodi. Sotto, nella pagina del circuito, c'è anche il disegno
-«Come si collegano i pezzi», con i componenti come sono fatti, per montarli. Quando la scheda usa più di 8 pin, al posto
-dei fili c'è il nome del pin a ogni estremità («pin 2»): due estremità con la stessa etichetta sono collegate.
+«Come si collegano i pezzi», con i componenti come sono fatti, per montarli.
 
 ## Elettronica analogica: amplificatori, filtri, oscillatori, alimentatori
 

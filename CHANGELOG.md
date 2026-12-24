@@ -88,11 +88,6 @@ Aggiornare sia l'agent sul PC sia l'app.
 
 - Circuiti, sul telefono: la scheda «Schema» non è più bianca. I circuiti già salvati vanno rifatti.
 
-### Cambiato
-
-- Circuiti grandi con una scheda (più di 8 pin usati): niente più fili lunghi, ogni estremità porta il nome del pin
-  («pin 2», 5V, massa) e i pezzi sono in ordine su una griglia.
-
 ## [4.6.3] - 2026-12-24
 
 Aggiornare l'agent sul PC (e l'app, che ha lo stesso numero di versione).
