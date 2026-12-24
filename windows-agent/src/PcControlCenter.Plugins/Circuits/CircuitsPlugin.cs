@@ -10,6 +10,17 @@ public sealed class CircuitsPlugin(CircuitService service, VelxioSimulator velxi
     /// <summary>The saved circuits, for the app.</summary>
     public CircuitLibrary? Library { get; init; }
 
+    /// <summary>Renames a saved circuit, which also becomes the one a following "change it" is about.</summary>
+    public string Rename(string id, string newName)
+    {
+        var to = Library!.Rename(id, newName);
+        service.Current = to;
+        return to;
+    }
+
+    /// <summary>The mounting steps of a saved circuit; null for the ones saved before their design was kept.</summary>
+    public IReadOnlyList<CoachStep>? Steps(string id) => service.Project(id) is { } p ? Coach.Steps(p.Design, p.Request) : null;
+
     private readonly CoachSession _coach = new();
 
     /// <summary>The saved circuit the user means; the current one (or the newest) without a name.</summary>
@@ -112,8 +123,7 @@ public sealed class CircuitsPlugin(CircuitService service, VelxioSimulator velxi
                             new JsonObject { ["id"] = e.Id }));
                     case "rename":
                         var old = Saved(name);
-                        var id = Library!.Rename(old.Id, ctx.GetString("new_name") ?? "");
-                        service.Current = id;
+                        var id = Rename(old.Id, ctx.GetString("new_name") ?? "");
                         return Task.FromResult(ActionResult.Ok($"«{old.Name}» ora si chiama «{CircuitLibrary.Name(id)}»"));
                     default:
                         return Task.FromResult(ActionResult.Fail("Operazione sconosciuta: list, open o rename"));

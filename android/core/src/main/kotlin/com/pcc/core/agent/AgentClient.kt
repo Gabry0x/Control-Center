@@ -437,10 +437,15 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
 
     /** The circuits Aurora designed, saved on the PC. */
     val circuits: com.pcc.core.commands.CircuitsApi get() = object : com.pcc.core.commands.CircuitsApi {
-        override suspend fun list() = call("GET", "/circuits", com.pcc.core.commands.CircuitList.serializer(), timeoutMs = 15_000)
         // In a path a space is %20, not the "+" of a query.
-        override suspend fun page(id: String) = call("GET", "/circuits/" + java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20"),
-            com.pcc.core.commands.CircuitPage.serializer(), timeoutMs = 20_000)
+        private fun at(id: String) = "/circuits/" + java.net.URLEncoder.encode(id, "UTF-8").replace("+", "%20")
+
+        override suspend fun list(query: String) = call("GET", if (query.isBlank()) "/circuits" else "/circuits?q=" + java.net.URLEncoder.encode(query, "UTF-8"),
+            com.pcc.core.commands.CircuitList.serializer(), timeoutMs = 15_000)
+        override suspend fun page(id: String) = call("GET", at(id), com.pcc.core.commands.CircuitPage.serializer(), timeoutMs = 20_000)
+        override suspend fun rename(id: String, name: String) = call("POST", at(id) + "/rename", com.pcc.core.commands.CircuitName.serializer(),
+            json.encodeToString(com.pcc.core.commands.CircuitName.serializer(), com.pcc.core.commands.CircuitName(name = name)), timeoutMs = 15_000)
+        override suspend fun steps(id: String) = call("GET", at(id) + "/steps", com.pcc.core.commands.CircuitSteps.serializer(), timeoutMs = 20_000)
     }
 
     /** Full URL of the APK the agent downloaded (GET with the same bearer token). */

@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.7.0](#470---2026-12-24) | 2026-12-24 | Circuiti: modifiche a voce, libreria e allenatore di montaggio |
 | [4.6.4](#464---2026-12-24) | 2026-12-24 | Sul telefono la scheda «Schema» dei circuiti non è più bianca |
 | [4.6.3](#463---2026-12-24) | 2026-12-24 | Amplificatori, filtri, oscillatori e altra elettronica analogica |
 | [4.6.2](#462---2026-12-23) | 2026-12-23 | Schema dei circuiti più chiaro, zoom sul telefono, anteprima e modifiche |
@@ -80,7 +81,9 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Non rilasciato]
+## [4.7.0] - 2026-12-24
+
+Aggiornare sia l'agent sul PC sia l'app.
 
 ### Aggiunto
 
@@ -89,6 +92,8 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 - Circuiti: libreria a voce. «Che circuiti ho?», «apri quello della cucina», «rinominalo Luce cucina».
 - Circuiti: allenatore di montaggio. «Montiamolo» e poi «prossimo passo»: un passo alla volta, con a cosa serve ogni
   componente. Vale per i circuiti creati da questa versione.
+- App, Circuiti: ricerca per nome o per cosa fa, rinomina, e i pulsanti «Montiamolo» (passo passo con lo schema sotto) e
+  «Cambia» nel circuito aperto.
 
 ## [4.6.4] - 2026-12-24
 
@@ -1436,6 +1441,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.7.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.7.0
 [4.6.4]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.4
 [4.6.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.3
 [4.6.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.2

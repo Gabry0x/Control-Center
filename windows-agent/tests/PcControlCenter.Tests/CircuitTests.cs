@@ -328,6 +328,10 @@ public sealed class CircuitTests : IDisposable
         var steps = Coach.Steps(d, "un led che lampeggia");
         Assert.Contains("un led che lampeggia", steps[0].Text);
         Assert.Contains(steps, s => s.Part == "R1" && s.Text.Contains("limita la corrente di D1"));
+        var r1 = steps.First(s => s.Part == "R1");
+        Assert.StartsWith("R1 · ", r1.Title);
+        Assert.DoesNotContain("R1 (", r1.Body);
+        Assert.Contains("limita la corrente", r1.Why);
         var session = new CoachSession();
         Assert.StartsWith("Passo 1 di", session.Say("a", steps, "start"));
         Assert.StartsWith("Passo 2 di", session.Say("a", steps, "next"));

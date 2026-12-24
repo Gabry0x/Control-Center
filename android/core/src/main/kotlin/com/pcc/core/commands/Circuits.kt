@@ -46,9 +46,21 @@ data class CircuitPage(val id: String, val name: String, val html: String) {
     }
 }
 
+/** One thing to do while mounting a circuit. [text] is the whole step, as Aurora says it. */
+@Serializable
+data class CircuitStep(val text: String, val title: String = "", val body: String = "", val why: String? = null)
+
+@Serializable
+data class CircuitSteps(val steps: List<CircuitStep> = emptyList())
+
+@Serializable
+data class CircuitName(val id: String = "", val name: String)
+
 /** The PC's saved circuits as the app reaches them. */
 interface CircuitsApi {
-    suspend fun list(): CircuitList
+    suspend fun list(query: String = ""): CircuitList
+    suspend fun rename(id: String, name: String): CircuitName
+    suspend fun steps(id: String): CircuitSteps
     suspend fun page(id: String): CircuitPage
 }
 
@@ -57,6 +69,11 @@ data class CircuitsUiState(
     val open: CircuitPage? = null,
     /** [open] was just made by Aurora: it is shown over any screen, to approve or change. */
     val preview: Boolean = false,
+    /** What the list is filtered by: a name, or words of what was asked. */
+    val query: String = "",
+    /** The mounting steps of [open] while the trainer is on screen, and the one shown. */
+    val steps: List<CircuitStep>? = null,
+    val at: Int = 0,
     val busy: Boolean = false,
     val loaded: Boolean = false,
     val error: String? = null,
@@ -66,13 +83,40 @@ class CircuitsController(private val api: () -> CircuitsApi?) {
     private val _state = MutableStateFlow(CircuitsUiState())
     val state: StateFlow<CircuitsUiState> = _state.asStateFlow()
 
-    suspend fun load() = call({ it.list() }) { s, l -> s.copy(items = l.items, loaded = true) }
+    suspend fun load() {
+        val query = _state.value.query
+        // An answer for words that were typed over in the meantime is dropped.
+        call({ it.list(query) }) { s, l -> if (s.query == query) s.copy(items = l.items, loaded = true) else s }
+    }
 
-    suspend fun open(id: String) = call({ it.page(id) }) { s, p -> s.copy(open = p, preview = false) }
+    suspend fun search(query: String) {
+        _state.update { it.copy(query = query) }
+        load()
+    }
 
-    suspend fun preview(id: String) = call({ it.page(id) }) { s, p -> s.copy(open = p, preview = true) }
+    suspend fun rename(id: String, name: String) {
+        if (name.isBlank()) return
+        var done = false
+        call({ it.rename(id, name.trim()) }) { s, _ -> done = true; s }
+        if (done) load()
+    }
 
-    fun close() = _state.update { it.copy(open = null, preview = false) }
+    suspend fun open(id: String) = call({ it.page(id) }) { s, p -> s.copy(open = p, preview = false, steps = null) }
+
+    suspend fun preview(id: String) = call({ it.page(id) }) { s, p -> s.copy(open = p, preview = true, steps = null) }
+
+    /** Starts the trainer on the circuit that is open. */
+    suspend fun mount() {
+        val id = _state.value.open?.id ?: return
+        call({ it.steps(id) }) { s, r -> if (s.open?.id == id && r.steps.isNotEmpty()) s.copy(steps = r.steps, at = 0) else s }
+    }
+
+    /** Next (+1) or previous (-1) step. */
+    fun step(by: Int) = _state.update { s -> s.copy(at = (s.at + by).coerceIn(0, maxOf(0, (s.steps?.size ?: 1) - 1))) }
+
+    fun leaveMount() = _state.update { it.copy(steps = null) }
+
+    fun close() = _state.update { it.copy(open = null, preview = false, steps = null, error = null) }
 
     private suspend fun <T> call(ask: suspend (CircuitsApi) -> T, done: (CircuitsUiState, T) -> CircuitsUiState) {
         val a = api() ?: return _state.update { it.copy(busy = false, error = NO_PC) }

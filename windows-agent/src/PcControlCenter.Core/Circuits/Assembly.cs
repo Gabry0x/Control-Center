@@ -61,7 +61,7 @@ public static class Assembly
         };
     }
 
-    private static string Item(CircuitPart p)
+    internal static string Item(CircuitPart p)
     {
         var v = p.Value?.Trim() ?? "";
         var unit = p.Type switch

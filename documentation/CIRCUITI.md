@@ -113,6 +113,9 @@ prima resta nella cartella.
 Valgono per i circuiti creati da questa versione in poi: accanto a ognuno c'è un file `.progetto.json` con la richiesta e
 il progetto. Quelli di prima si possono aprire e rinominare.
 
+Sul telefono (Aurora OS → Circuiti) c'è la ricerca, la matita per rinominare e, nel circuito aperto, «Montiamolo»
+(un passo alla volta con lo schema sotto) e «Cambia».
+
 ## Lo schema
 
 Lo schema elettrico usa i simboli dei libri (resistenze a zigzag, generatori, transistor, operazionali), con i fili ad

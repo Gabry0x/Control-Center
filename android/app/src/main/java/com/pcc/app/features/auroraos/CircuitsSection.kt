@@ -15,6 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,7 +51,9 @@ import com.pcc.app.LocalContainer
 import com.pcc.app.ui.components.HudLabel
 import com.pcc.app.ui.components.PccCard
 import com.pcc.app.ui.theme.Tokens
+import com.pcc.core.commands.CircuitEntry
 import com.pcc.core.commands.CircuitPage
+import com.pcc.core.commands.CircuitStep
 import com.pcc.core.commands.CircuitsController
 import kotlinx.coroutines.launch
 
@@ -60,51 +68,133 @@ fun CircuitsSection(online: Boolean) {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(online) { if (online) cc.load() }
+    var renaming by remember { mutableStateOf<CircuitEntry?>(null) }
 
     if (!online) {
         Text(CircuitsController.NO_PC + ".", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     HudLabel("Circuiti")
+    if (state.loaded && (state.items.isNotEmpty() || state.query.isNotEmpty()))
+        OutlinedTextField(state.query, { scope.launch { cc.search(it) } }, Modifier.fillMaxWidth(), singleLine = true,
+            leadingIcon = { Icon(Icons.Rounded.Search, null) }, placeholder = { Text("Cerca per nome o per cosa fa") })
     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     state.error?.let { Text(it, color = Tokens.warn, style = MaterialTheme.typography.bodyMedium) }
     if (state.loaded && state.items.isEmpty())
-        Text("Nessun circuito ancora. Chiedi ad Aurora «progettami un semaforo con Arduino».", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (state.query.isEmpty()) "Nessun circuito ancora. Chiedi ad Aurora «progettami un semaforo con Arduino»." else "Nessun circuito con queste parole.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     state.items.forEach { item ->
         PccCard(Modifier.fillMaxWidth().clickable(enabled = !state.busy) { scope.launch { cc.open(item.id) } }) {
-            Text(item.name, style = MaterialTheme.typography.titleMedium)
-            val color = if (item.total > 0 && item.passed == item.total) Tokens.ok else Tokens.warn
-            Text("${item.created.take(10)} · ${item.outcome}", color = color, style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.name, style = MaterialTheme.typography.titleMedium)
+                    val color = if (item.total > 0 && item.passed == item.total) Tokens.ok else Tokens.warn
+                    Text("${item.created.take(10)} · ${item.outcome}", color = color, style = MaterialTheme.typography.bodySmall)
+                }
+                IconButton(onClick = { renaming = item }) { Icon(Icons.Rounded.Edit, "Rinomina ${item.name}") }
+            }
         }
     }
-    state.open?.takeIf { !state.preview }?.let { CircuitDialog(it, cc::close) }
+    renaming?.let { item ->
+        RenameDialog(item.name, onDismiss = { renaming = null }) { name ->
+            renaming = null
+            scope.launch { cc.rename(item.id, name) }
+        }
+    }
+    state.open?.takeIf { !state.preview }?.let { OpenCircuit(it) }
 }
 
-/** The circuit Aurora has just made, over whatever screen is open: approve it, or say what to change. */
+@Composable
+private fun RenameDialog(old: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
+    var name by remember { mutableStateOf(old) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rinomina il circuito") },
+        text = { OutlinedTextField(name, { name = it.take(50) }, singleLine = true, label = { Text("Nome") }) },
+        confirmButton = { TextButton(enabled = name.isNotBlank() && name != old, onClick = { onRename(name) }) { Text("Rinomina") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annulla") } },
+    )
+}
+
+/** The circuit Aurora has just made or opened, over whatever screen is open. */
 @Composable
 fun CircuitPreview() {
+    val state by LocalContainer.current.circuits.state.collectAsStateWithLifecycle()
+    state.open?.takeIf { state.preview }?.let { OpenCircuit(it) }
+}
+
+/** The drawing with what to change and the way to the trainer, or the trainer itself. */
+@Composable
+private fun OpenCircuit(page: CircuitPage) {
     val container = LocalContainer.current
-    val state by container.circuits.state.collectAsStateWithLifecycle()
+    val cc = container.circuits
+    val state by cc.state.collectAsStateWithLifecycle()
     val asking by container.jarvis.asking.collectAsStateWithLifecycle()
-    val page = state.open?.takeIf { state.preview } ?: return
-    CircuitDialog(page, container.circuits::close) {
+    val scope = rememberCoroutineScope()
+    val steps = state.steps
+    if (steps != null) {
+        val voice = container.jarvis.voice
+        val speaks by voice.speakReplies.collectAsStateWithLifecycle()
+        val step = steps[state.at.coerceIn(0, steps.lastIndex)]
+        MountDialog(page, step, state.at, steps.size, speaks,
+            onStep = { voice.stop(); cc.step(it) }, onSay = { voice.speak(step.text) }, onClose = { voice.stop(); cc.leaveMount() })
+        return
+    }
+    CircuitDialog(page, cc::close) {
         var change by remember(page.id) { mutableStateOf("") }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.error?.let { Text(it, color = Tokens.warn, style = MaterialTheme.typography.bodyMedium) }
             OutlinedTextField(change, { change = it }, Modifier.fillMaxWidth(), label = { Text("Cosa vuoi cambiare?") }, maxLines = 3)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = container.circuits::close) { Text("Va bene") }
+                Button(enabled = !state.busy, onClick = { scope.launch { cc.mount() } }) { Text("Montiamolo") }
                 // While Aurora is still finishing her answer a new request would be lost.
                 OutlinedButton(enabled = change.isNotBlank() && !asking, onClick = {
-                    container.jarvis.submit("Modifica il circuito appena fatto: ${change.trim()}")
-                    container.circuits.close()
+                    container.jarvis.submit("Modifica il circuito «${page.name}»: ${change.trim()}")
+                    cc.close()
                 }) { Text("Cambia") }
             }
         }
     }
 }
 
+/** One step of the trainer at a time, with the drawing under it. */
 @Composable
-private fun CircuitDialog(page: CircuitPage, onClose: () -> Unit, bottom: @Composable () -> Unit = {}) {
+private fun MountDialog(
+    page: CircuitPage, step: CircuitStep, at: Int, total: Int, speaks: Boolean,
+    onStep: (Int) -> Unit, onSay: () -> Unit, onClose: () -> Unit,
+) {
+    val schema = remember(page) { page.schema() }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Montiamolo", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Chiudi il montaggio") }
+                }
+                LinearProgressIndicator(progress = { (at + 1f) / total }, modifier = Modifier.fillMaxWidth())
+                HudLabel("Passo ${at + 1} di $total")
+                // A long step scrolls inside its card, so the drawing and the buttons stay on screen.
+                PccCard(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (step.title.isNotEmpty()) Text(step.title, style = MaterialTheme.typography.titleLarge)
+                        if (step.body.isNotEmpty()) Text(step.body, style = MaterialTheme.typography.bodyLarge)
+                        step.why?.let { Text("A cosa serve: $it", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+                if (schema != null) PlainPage(schema, Modifier.fillMaxWidth().weight(1f))
+                else Spacer(Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    OutlinedButton(enabled = at > 0, onClick = { onStep(-1) }) { Text("Indietro") }
+                    if (speaks) OutlinedButton(onClick = onSay) { Text("Ripeti a voce") }
+                    Button(onClick = { if (at < total - 1) onStep(1) else onClose() }) { Text(if (at < total - 1) "Fatto, avanti" else "Finito") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CircuitDialog(page: CircuitPage, onClose: () -> Unit, bottom: @Composable () -> Unit) {
     val schema = remember(page) { page.schema() }
     var drawing by remember(page.id) { mutableStateOf(schema != null) }
     // A new number draws the page again, fitted to the screen.

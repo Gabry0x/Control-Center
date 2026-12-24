@@ -1,7 +1,13 @@
 namespace PcControlCenter.Core.Circuits;
 
 /// <summary>One thing to do (or to know) while mounting a circuit.</summary>
-public sealed record CoachStep(string Text, string? Part = null);
+public sealed record CoachStep(string Text, string? Part = null)
+{
+    /// <summary>For the screen: what the step is about, what to do and, for a part, what it is for.</summary>
+    public string Title { get; init; } = "";
+    public string Body { get; init; } = Text;
+    public string? Why { get; init; }
+}
 
 /// <summary>
 /// The electronics trainer: the breadboard steps of <see cref="Assembly.Plan"/>, one at a time, each part with what it
@@ -16,14 +22,21 @@ public static class Coach
         var intro = $"Montiamo «{d.Name}»" + (string.IsNullOrWhiteSpace(request) ? "." : $": {request.Trim().TrimEnd('.')}.") +
             $" Ci sono {parts.Count} componenti. Stacca l'alimentazione e tieni la breadboard davanti a te.";
         if (plan.NoSteps is not null && plan.Place.Count == 0)
-            return new[] { new CoachStep(plan.NoSteps) }.Concat(parts.Select(p => new CoachStep($"{p.Id}: {Why(d, p)}", p.Id))).ToList();
+            return new[] { new CoachStep(plan.NoSteps) { Title = "Attenzione" } }
+                .Concat(parts.Select(p => new CoachStep($"{p.Id}: {Why(d, p)}", p.Id) { Title = $"{p.Id} · {Assembly.Item(p)}", Body = "", Why = Why(d, p) })).ToList();
 
-        var steps = new List<CoachStep> { new(intro) };
+        var steps = new List<CoachStep> { new(intro) { Title = "Prima di iniziare" } };
         // Plan writes one line for each part, in the order of the design.
-        steps.AddRange(plan.Place.Select((line, i) => new CoachStep($"{line} A cosa serve: {Why(d, parts[i])}", parts[i].Id)));
-        steps.AddRange(plan.Wires.Select(w => new CoachStep($"Ponticello. {w}")));
+        steps.AddRange(plan.Place.Select((line, i) =>
+        {
+            var p = parts[i];
+            var why = Why(d, p);
+            var body = line[$"{p.Id} ({Assembly.Item(p)}): ".Length..];
+            return new CoachStep($"{line} A cosa serve: {why}", p.Id) { Title = $"{p.Id} · {Assembly.Item(p)}", Body = char.ToUpperInvariant(body[0]) + body[1..], Why = why };
+        }));
+        steps.AddRange(plan.Wires.Select(w => new CoachStep($"Ponticello. {w}") { Title = "Ponticello", Body = w }));
         steps.Add(new("Ricontrolla i ponticelli e il verso di LED, diodi e condensatori elettrolitici, poi dai alimentazione. " +
-            "Se qualcosa scalda o fa odore, stacca subito." + (plan.NoSteps is null ? "" : " " + plan.NoSteps)));
+            "Se qualcosa scalda o fa odore, stacca subito." + (plan.NoSteps is null ? "" : " " + plan.NoSteps)) { Title = "Ultimo controllo" });
         return steps;
     }
 

@@ -2,6 +2,9 @@ package com.pcc.core
 
 import com.pcc.core.commands.CircuitEntry
 import com.pcc.core.commands.CircuitList
+import com.pcc.core.commands.CircuitName
+import com.pcc.core.commands.CircuitStep
+import com.pcc.core.commands.CircuitSteps
 import com.pcc.core.commands.CircuitPage
 import com.pcc.core.commands.CircuitsApi
 import com.pcc.core.commands.CircuitsController
@@ -13,8 +16,29 @@ import kotlin.test.assertTrue
 
 class CircuitsTest {
     private val api = object : CircuitsApi {
-        override suspend fun list() = CircuitList(listOf(CircuitEntry("a 1", "Semaforo", passed = 2, total = 3)))
+        override suspend fun list(query: String) = CircuitList(listOf(CircuitEntry("a 1", "Semaforo", passed = 2, total = 3)).filter { it.name.contains(query, true) })
+        override suspend fun rename(id: String, name: String) = CircuitName(id, name)
+        override suspend fun steps(id: String) = CircuitSteps(listOf(CircuitStep("uno"), CircuitStep("due")))
         override suspend fun page(id: String) = CircuitPage(id, "Semaforo", "<p>ciao</p>")
+    }
+
+    @Test
+    fun searchAndMountStepByStep() = runBlocking {
+        val c = CircuitsController({ api })
+        c.search("luce")
+        assertTrue(c.state.value.items.isEmpty())
+        c.search("sema")
+        assertEquals("Semaforo", c.state.value.items.single().name)
+        c.open("a 1")
+        c.mount()
+        assertEquals(2, c.state.value.steps?.size)
+        c.step(-1)
+        assertEquals(0, c.state.value.at)
+        c.step(1)
+        c.step(1)
+        assertEquals(1, c.state.value.at)
+        c.close()
+        assertNull(c.state.value.steps)
     }
 
     @Test

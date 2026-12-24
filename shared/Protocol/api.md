@@ -215,11 +215,13 @@ Actions for Aurora (no confirmation, they only notify): `reminders.set` (`set_re
 
 ## Circuiti (`/circuits`)
 
-The circuits Aurora designed (action `circuits.design`), read only.
+The circuits Aurora designed (action `circuits.design`).
 
 | Method | Path | Result |
 |---|---|---|
-| GET | `/circuits` | `{items:[{id, name, created, passed, total}]}`, newest first; `total` 0 = not simulated |
+| GET | `/circuits?q=` | `{items:[{id, name, created, passed, total}]}`, newest first, one per name, filtered by words of the name or of the request; `total` 0 = not simulated |
+| POST | `/circuits/{id}/rename` `{name}` | `{id, name}`: the new id; 400, 404 |
+| GET | `/circuits/{id}/steps` | `{steps:[{text, title, body, why?}]}`: the trainer's steps; 404 also for circuits saved before their design was kept |
 | GET | `/circuits/{id}` | `{id, name, html}`: drawing, simulation outcome, shopping list and steps (no scripts); 404 |
 
 ## Frigo (`/fridge`, module `com.pcc.fridge`)
