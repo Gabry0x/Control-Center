@@ -54,3 +54,31 @@ input{width:100%;font:inherit;color:#fff;background:#181C2C;border:0;border-radi
 .sch svg{max-height:none}.flow{gap:4px;margin:8px 0 14px}.flow b{font-size:11px;padding:10px 2px;border-radius:8px}.flow i{font-size:14px}
 .cover h2{font-size:28px}.cover p{font-size:15px}.num{font-size:11px}}
 
+
+/* Menus and buttons as drawn in the design: round keys, a bar that stays at the bottom. */
+body{background:#04050A}
+main{display:flex;flex-direction:column;min-height:100vh;padding:14px 16px 0}
+h1{margin:0;font-size:19px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header{gap:12px;min-height:48px}
+.lab{font-size:11px;letter-spacing:1.4px;color:#9AA3B8;text-transform:uppercase}.sec{margin:16px 0 8px}
+.rb{width:48px;height:48px;border-radius:24px;padding:0;flex:none;display:flex;align-items:center;justify-content:center;background:#10131F}
+.rb.flat{border-color:transparent;background:transparent;color:#B8C0D0}.rb.cyan{color:#22D3EE}.rb.solid{background:#7C46F0;border-color:#A78BFA;box-shadow:0 0 18px #8555F266;color:#fff}
+.p{background:#7C46F0;border-color:#A78BFA;box-shadow:0 0 18px #8555F266;color:#fff;width:100%;min-height:52px;border-radius:26px;display:flex;align-items:center;justify-content:center;gap:10px;font-weight:600}
+.p:disabled{box-shadow:none}
+.ghost{width:100%;min-height:52px;border-radius:26px;font-weight:600;background:#04050A}
+.line{display:flex;gap:8px;align-items:center}.line input{flex:1;min-width:0;height:48px;border:1px solid #2B3049;border-radius:14px}
+.new{display:flex;flex-direction:column;gap:10px}
+.chip{align-self:flex-start;display:flex;align-items:center;gap:8px;min-height:44px;font-size:13px}.chip[aria-pressed=true]{border-color:#A78BFA;background:#8555F226}
+.tile{flex:1;height:76px;background:#10131F;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:13px;padding:0}
+.tile span{display:flex}.cy{color:#22D3EE}.vi{color:#A78BFA}.hint{font-size:12px;color:#788196;margin:8px 0 0}
+.due{display:flex;align-items:center;gap:12px;margin-top:12px;padding:10px 10px 10px 14px;border:1px solid #FBBF2455;background:#10131F;border-radius:16px;font-size:14px}.due span{flex:1}.due b{color:#FBBF24}.due button{border-color:#FBBF2488;color:#FBBF24;font-weight:600;min-height:44px}
+.item{background:#10131F;border:1px solid #2B3049;border-radius:16px;padding:8px 8px 8px 14px;margin:0 0 8px}
+.item .open{border:0;padding:0;border-radius:0;display:flex;flex-direction:column;min-height:44px;justify-content:center;min-width:0}.item .open b{font-size:15px}.item .open span{font-size:12px;color:#B8C0D0}
+.item.busy .open{opacity:1}.item.busy .open span{color:#22D3EE}
+.del{border-color:transparent;color:#788196;min-width:44px;min-height:44px;padding:0 8px;display:flex;align-items:center;justify-content:center}
+.bottom{margin-top:auto;position:sticky;bottom:0;z-index:2;padding:16px 0 10px;background:linear-gradient(#04050A00,#04050A 16px);display:flex;flex-direction:column;gap:10px}
+.controls{display:flex;align-items:center;justify-content:space-between;background:#10131F;border:1px solid #2B3049;border-radius:36px;padding:8px 10px}
+.play{width:64px;height:64px;border-radius:32px;padding:0;flex:none;display:flex;align-items:center;justify-content:center;background:#7C46F0;border-color:#A78BFA;box-shadow:0 0 22px #8555F288;color:#fff}
+.card.ask{font-size:17px;font-weight:600;line-height:1.45}.card.why{font-size:13px;line-height:1.55;color:#B8C0D0;border-color:#4ADE8055}
+.opt{display:flex;align-items:center;gap:12px;min-height:56px;border-radius:16px;background:#10131F;padding:8px 14px}.opt:disabled{opacity:1}
+.opt i{width:30px;height:30px;flex:none;border-radius:15px;border:1px solid #A78BFA;color:#A78BFA;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:13px}.opt.ok i{border-color:#4ADE80;color:#4ADE80}.opt.no i{border-color:#FB7185;color:#FB7185}.opt span{min-width:0}

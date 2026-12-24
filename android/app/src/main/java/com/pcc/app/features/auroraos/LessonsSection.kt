@@ -25,16 +25,11 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -46,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
@@ -102,7 +96,7 @@ private const val PAGE = "file:///android_asset/lessons/index.html"
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun LessonsScreen(onClose: () -> Unit) {
+private fun LessonsScreen(close: () -> Unit) {
     val container = LocalContainer.current
     val voice = container.jarvis.voice
     val context = LocalContext.current
@@ -185,6 +179,7 @@ private fun LessonsScreen(onClose: () -> Unit) {
                 script = whole
                 voice.holdSpeaking(name == "speaking")
             }
+            override fun onClose() = close()
             override fun onKeepOn(on: Boolean) { web?.keepScreenOn = on }
             override fun onOpen(url: String) {
                 if (url.startsWith("https://") || url.startsWith("http://"))
@@ -227,14 +222,10 @@ private fun LessonsScreen(onClose: () -> Unit) {
 
     Dialog(onDismissRequest = {
         val page = web
-        if (page == null) onClose() else page.evaluateJavascript("window.__back()") { if (it != "true") onClose() }
+        if (page == null) close() else page.evaluateJavascript("window.__back()") { if (it != "true") close() }
     }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.imePadding()) {
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Lezioni", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Chiudi le lezioni") }
-                }
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
                     factory = { ctx ->
@@ -270,6 +261,7 @@ private abstract class LessonBridge {
     abstract fun onSay(id: String, text: String, second: Boolean, upNext: String)
     abstract fun onStopSpeaking()
     abstract fun onMode(showDock: Boolean, name: String, text: String, whole: String)
+    abstract fun onClose()
     abstract fun onKeepOn(on: Boolean)
     abstract fun onOpen(url: String)
     abstract fun onListen(id: String)
@@ -279,6 +271,7 @@ private abstract class LessonBridge {
     @JavascriptInterface fun say(id: String, text: String, second: Boolean, upNext: String) { main.post { onSay(id, text.take(2000), second, upNext.take(2000)) } }
     @JavascriptInterface fun stopSpeaking() { main.post { onStopSpeaking() } }
     @JavascriptInterface fun mode(showDock: Boolean, name: String, text: String, whole: String) { main.post { onMode(showDock, name, text, whole.take(8000)) } }
+    @JavascriptInterface fun close() { main.post { onClose() } }
     @JavascriptInterface fun keepOn(on: Boolean) { main.post { onKeepOn(on) } }
     @JavascriptInterface fun open(url: String) { main.post { onOpen(url) } }
     @JavascriptInterface fun listen(id: String) { main.post { onListen(id) } }

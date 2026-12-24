@@ -14,6 +14,19 @@ window.__done = (id, ok, value) => { const w = waiting.get(id); if (!w) return; 
 const later = start => new Promise((yes, no) => { const id = String(++seq); waiting.set(id, { yes, no }); start(id); });
 const api = (method, path, body) => later(id => bridge.call(id, method, path, body ? JSON.stringify(body) : '')).then(r => r ? JSON.parse(r) : {});
 
+// ---- icons ----------------------------------------------------------------------------------------------------
+const icon = (name, size = 22) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+const ICONS = {
+  back: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', pause: '<path d="M9 5v14M15 5v14"/>', play: '<path d="M8 5l11 7-11 7z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>', cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  clip: '<path d="M20 11l-8.5 8.5a5 5 0 01-7-7L13 4a3.3 3.3 0 014.7 4.7L9.5 17a1.7 1.7 0 01-2.4-2.4L15 7"/>', voice: '<path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 010 6"/>',
+  mute: '<path d="M4 9v6h4l5 4V5L8 9zM16 9.5l5 5M21 9.5l-5 5"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  trash: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/>',
+  mate: '<circle cx="9" cy="8" r="3"/><path d="M3 19c0-3 3-5 6-5s6 2 6 5M16 5a3 3 0 010 6M17 14c2.5.3 4 2.2 4 5"/>',
+};
+const round = (id, name, label, extra = '') => `<button class="rb ${extra}" id="${id}" aria-label="${label}">${icon(name)}</button>`;
+const head = (title, right = '') => `<header>${round('bk', 'back', 'Indietro')}<h1 id="hd">${esc(title)}</h1><span class="lab">${esc(right)}</span></header>`;
+
 // ---- state ----------------------------------------------------------------------------------------------------
 let view = 'home', token = 0, timer = 0, poll = 0;
 let lesson = null, slides = [], i = 0, playing = false, voice = true, full = false, mate = true, classmate = true, picture = '';
@@ -33,14 +46,16 @@ function show(name, html) { view = name; app.innerHTML = html; window.scrollTo(0
 // ---- home -----------------------------------------------------------------------------------------------------
 async function home(error) {
   stop(); playing = false; full = false; clearTimeout(poll);
-  show('home', `<div class="card"><input id="t" maxlength="500" placeholder="Di cosa vuoi la lezione?" aria-label="Argomento">
-<div class="row"><button class="chip" id="m"></button></div><div class="row"><button class="p g" id="go">Prepara la lezione</button></div>
-<p class="s" style="text-align:center;margin:8px 0 0">Livello universitario · la scrive Qwen sul PC</p></div>
-<div class="card"><b>Spiegami qualcosa</b><div class="s">Una foto, una schermata, un PDF o un documento: un circuito, una pagina, un esercizio.</div>
-<div class="row"><button class="p g" id="cam">📷 Scatta una foto</button><button class="g" id="fil">📎 Scegli un file</button></div></div>
+  show('home', `${head('Lezioni', 'sul PC')}<div class="card new"><label class="lab" for="t">Nuova lezione</label>
+<div class="line"><input id="t" maxlength="500" placeholder="Di cosa vuoi la lezione?">${round('dt', 'mic', "Detta l'argomento", 'cyan')}</div>
+<button class="chip" id="m" aria-pressed="true">${icon('mate', 18)}Compagno di corso</button><button class="p" id="go">Prepara la lezione</button></div>
+<div class="lab sec">Spiegami qualcosa</div><div class="line"><button class="tile" id="cam"><span class="cy">${icon('cam', 24)}</span>Scatta una foto</button><button class="tile" id="fil"><span class="vi">${icon('clip', 24)}</span>Scegli un file</button></div>
+<p class="s hint">Foto, schermata, PDF o documento: un circuito, una pagina, un esercizio.</p>
 <div class="err" id="err"></div><div id="due"></div><div id="list"></div>`);
+  $('bk').onclick = () => bridge.close();
+  $('dt').onclick = async () => { try { const heard = await later(x => bridge.listen(x)); if (view === 'home' && heard.trim()) $('t').value = heard.trim().slice(0, 500); } catch (e) { if (view === 'home') $('err').textContent = e.message; } };
   if (error) $('err').textContent = error;
-  const label = () => { $('m').textContent = 'Compagno di corso: ' + (classmate ? 'sì' : 'no'); $('m').classList.toggle('on', classmate); };
+  const label = () => { $('m').setAttribute('aria-pressed', classmate); };
   label(); $('m').onclick = () => { classmate = !classmate; label(); };
   const busy = on => ['go', 'cam', 'fil'].forEach(x => $(x) && ($(x).disabled = on));
   const start = async work => { busy(true); $('err').textContent = ''; try { await work(); } catch (e) { if (view === 'home') { $('err').textContent = e.message; busy(false); } return; } refresh(); busy(false); };
@@ -56,19 +71,20 @@ async function refresh() {
   try { data = await api('GET', ''); } catch (e) { if (view === 'home') $('err').textContent = e.message; return; }
   if (view !== 'home') return;
   const due = data.due || [], items = data.items || [];
-  $('due').innerHTML = due.length ? `<div class="card"><b>Da ripassare</b><div class="s">${due.length} domande per oggi.</div><div class="row"><button class="p g" id="rv">Ripassa adesso</button></div></div>` : '';
+  $('due').innerHTML = due.length ? `<div class="due"><span>Da ripassare <b>${due.length} ${due.length === 1 ? 'domanda' : 'domande'}</b></span><button id="rv">Ripassa</button></div>` : '';
   if (due.length) $('rv').onclick = () => quiz(due.map(d => ({ ...d.question, lesson: d.lessonId, index: d.index })), true);
-  $('list').innerHTML = items.length ? '<div class="card"><b>Le tue lezioni</b><div id="rows"></div></div>' : '';
+  $('list').innerHTML = items.length ? '<div class="lab sec">Le tue lezioni</div><div id="rows"></div>' : '';
   for (const l of items) {
     const row = document.createElement('div'); row.className = 'item';
-    const state = l.state === 'preparing' ? (l.total ? `scrivo ${l.done + 1} di ${l.total}…` : 'in preparazione…') : l.state === 'failed' ? (l.error || 'non riuscita') : `${l.cards} diapositive${l.score != null ? ` · quiz ${l.score}/${l.questions}` : ''}`;
-    row.innerHTML = '<button class="open"><b></b><div class="s"></div></button><button class="del" aria-label="Elimina">✕</button>';
-    row.querySelector('b').textContent = l.title; row.querySelector('.s').textContent = state;
+    const state = l.state === 'preparing' ? (l.total ? `scrivo ${l.done + 1} di ${l.total}…` : 'in preparazione…') : l.state === 'failed' ? (l.error || 'non riuscita') : `${l.cards} ${l.cards === 1 ? 'diapositiva' : 'diapositive'}${l.score != null ? ` · quiz ${l.score}/${l.questions}` : ''}`;
+    row.innerHTML = `<button class="open"><b></b><span></span></button><button class="del" aria-label="Elimina">${icon('trash', 18)}</button>`;
+    if (l.state === 'preparing') row.classList.add('busy');
+    row.querySelector('b').textContent = l.title; row.querySelector('span').textContent = state;
     row.querySelector('.open').disabled = l.state !== 'ready';
     row.querySelector('.open').onclick = () => open(l.id);
     const del = row.querySelector('.del');
     // A second tap deletes: the first one only asks.
-    del.onclick = async () => { if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = 'Elimina?'; setTimeout(() => { delete del.dataset.sure; del.textContent = '✕'; }, 3000); return; } try { await api('DELETE', '/' + l.id); } catch (e) { $('err').textContent = e.message; } refresh(); };
+    del.onclick = async () => { if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = 'Elimina?'; setTimeout(() => { delete del.dataset.sure; del.innerHTML = icon('trash', 18); }, 3000); return; } try { await api('DELETE', '/' + l.id); } catch (e) { $('err').textContent = e.message; } refresh(); };
     $('rows').append(row);
   }
   if (items.some(l => l.state === 'preparing')) poll = setTimeout(refresh, 5000);
@@ -158,7 +174,8 @@ function follow(c, box, part, svg) {
     || (c.formula && box.querySelector('.f')) || (c.point && box.querySelectorAll('li')[c.point - 1]);
   if (!target) return;
   const r = target.getBoundingClientRect();
-  if (r.top < 8 || r.bottom > innerHeight - 8) target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  const floor = innerHeight - (document.querySelector('.bottom')?.offsetHeight || 0);
+  if (r.top < 8 || r.bottom > floor - 8) target.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 // Points only ever appear: hidden once, before a slide that starts speaking by itself.
 const hide = box => box.querySelectorAll('li').forEach(e => e.classList.add('wait'));
@@ -197,19 +214,23 @@ function showLesson() {
   stop(); const s = slides[i]; const fresh = pos.slide !== i; if (fresh) { pos.slide = i; pos.part = 0; pos.word = 0; }
   const sources = (s.sources || []).length ? `<div class="src">Fonti: ${s.sources.map((x, k) => `<button data-k="${k}">${esc(x.title || x.url)}</button>`).join('')}</div>` : '';
   const asked = (lesson.asked || []).length;
-  show('lesson', `<header><button id="bk" aria-label="Indietro">←</button><span id="hd"></span><span class="r">${i + 1} di ${slides.length}</span></header><div class="bar"><div style="width:${(i + 1) / slides.length * 100}%"></div></div>
+  show('lesson', `${head(lesson.title, `${i + 1} di ${slides.length}`)}<div class="bar"><div style="width:${(i + 1) / slides.length * 100}%"></div></div>
 ${i === 0 && lesson.warning ? '<div class="card warn" id="warn"></div>' : ''}
 <div id="box"><div class="stage${fresh ? ' anim' : ''}">${slide(s, i ? `${i + 1} / ${slides.length}` : 'Lezione di Aurora')}</div><div class="row" id="fr" hidden><button id="fp">‹</button><button id="fl"></button><button id="fx">Chiudi schermo intero</button><button id="fn">›</button></div></div>
 ${sources}${lesson.hasPicture && (i === 0 || s.schematic) ? '<div class="card"><div class="s">La tua foto</div><img class="shot" id="mine" alt="La tua foto"></div>' : ''}<div id="mt"></div>
-<div class="row"><button class="g" id="pv" ${i ? '' : 'disabled'}>‹</button><button class="g" id="pl"></button><button class="g" id="nx">${i < slides.length - 1 ? '›' : 'Quiz ›'}</button></div>
-<div class="row"><button class="g" id="vo"></button><button class="g" id="fs">⤢ Schermo intero</button></div>
-<div class="row"><button class="p g" id="ask">Fai una domanda</button>${asked ? `<button id="old">Le tue domande (${asked})</button>` : ''}</div>`);
-  $('hd').textContent = lesson.title;
+${asked ? `<div class="row"><button id="old">Le tue domande (${asked})</button></div>` : ''}
+<div class="bottom"><div class="controls">${round('vo', 'voice', 'Voce', 'flat cyan')}${round('pv', 'back', 'Diapositiva precedente')}<button class="play" id="pl"></button>${round('nx', 'next', i < slides.length - 1 ? 'Diapositiva successiva' : 'Vai al quiz')}${round('fs', 'full', 'Schermo intero', 'flat')}</div>
+<button class="p" id="ask">${icon('mic', 20)}Fai una domanda</button></div>`);
+  $('pv').disabled = !i;
   if ($('warn')) $('warn').textContent = lesson.warning;
   if ($('mine') && picture) $('mine').src = picture;
   app.querySelectorAll('.src button').forEach(b => b.onclick = () => bridge.open(s.sources[b.dataset.k].url));
   const go = k => { if (k >= slides.length) return lesson.quiz.length ? quiz(lesson.quiz.map((q, n) => ({ ...q, lesson: lesson.id, index: n })), false) : home(); i = Math.max(0, k); pos.slide = -1; showLesson(); };
-  const labels = () => { $('pl').textContent = $('fl').textContent = playing ? '❚❚ Pausa' : pos.part || pos.word ? '▶ Riprendi' : '▶ Ascolta'; $('vo').textContent = 'Voce: ' + (voice ? 'accesa' : 'spenta'); };
+  const labels = () => {
+    const what = playing ? 'Pausa' : pos.part || pos.word ? 'Riprendi' : 'Ascolta';
+    $('pl').innerHTML = icon(playing ? 'pause' : 'play', 28); $('pl').setAttribute('aria-label', what); $('fl').textContent = what;
+    $('vo').innerHTML = icon(voice ? 'voice' : 'mute'); $('vo').setAttribute('aria-label', voice ? 'Voce accesa' : 'Voce spenta'); $('vo').setAttribute('aria-pressed', voice);
+  };
   const screen = () => { $('box').classList.toggle('full', full); $('fr').hidden = !full; fit($('box')); };
   const run = () => { stop(); mode('idle'); labels(); if (playing) play(go); };
   $('bk').onclick = () => home(); $('pv').onclick = () => go(i - 1); $('nx').onclick = $('fn').onclick = () => go(i + 1); $('fp').onclick = () => go(i - 1);
@@ -261,9 +282,9 @@ function answerView(question, s) {
 
 function ask() {
   stop(); full = false;
-  show('ask', `<header><button id="bk" aria-label="Indietro">←</button>Domanda<span class="r">lezione in pausa</span></header>
-<div class="row"><button class="p g" id="mic">🎙 Chiedi a voce</button></div><div class="row"><input id="q" class="g" maxlength="500" placeholder="Oppure scrivila"><button id="snd">Invia</button></div>
-<p class="s" id="wait"></p><div id="an"></div><div class="row"><button class="g" id="bk2">▶ Riprendi la lezione</button></div>`);
+  show('ask', `${head('Domanda', 'in pausa')}<p class="s" id="wait">Chiedila a voce o scrivila: la risposta arriva in una diapositiva nuova.</p><div id="an"></div>
+<div class="bottom"><div class="line"><input id="q" maxlength="500" placeholder="Oppure scrivila" aria-label="Scrivi la domanda">${round('snd', 'send', 'Invia')}${round('mic', 'mic', 'Chiedi a voce', 'solid')}</div>
+<button class="ghost" id="bk2">Riprendi la lezione</button></div>`);
   const id = lesson.id, at = Math.max(0, i - 1);
   const send = async q => {
     stop(); $('an').innerHTML = ''; $('q').value = q; $('snd').disabled = $('mic').disabled = true;
@@ -289,7 +310,7 @@ function ask() {
 /** The questions already asked in this lesson, with their slides: nothing is written again. */
 function past() {
   stop(); full = false;
-  show('ask', `<header><button id="bk" aria-label="Indietro">←</button>Le tue domande</header><div id="qs"></div><div id="an"></div><div class="row"><button class="g" id="bk2">▶ Riprendi la lezione</button></div>`);
+  show('ask', `${head('Le tue domande')}<div id="qs"></div><div id="an"></div><div class="bottom"><button class="ghost" id="bk2">Riprendi la lezione</button></div>`);
   for (const d of [...lesson.asked].reverse()) { const b = document.createElement('button'); b.className = 'opt'; b.textContent = d.question; b.onclick = () => answerView(d.question, card(d.slide)); $('qs').append(b); }
   $('bk').onclick = $('bk2').onclick = () => { playing = false; showLesson(); };
 }
@@ -305,19 +326,19 @@ function quiz(set, review) {
       for (const g of given) (byLesson[g.lesson] = byLesson[g.lesson] || []).push({ question: g.index, choice: g.choice });
       for (const [id, answers] of Object.entries(byLesson)) await api('POST', `/${id}/quiz`, { answers });
     } catch (e) { problem = 'Risultato non salvato: ' + e.message; }
-    show('quiz', `<header>Fatto</header><div class="card"><div style="font-size:34px;font-weight:800">${right} su ${set.length}</div><div class="s">${right < set.length ? 'Le domande sbagliate tornano dopo 1, 3 e 7 giorni.' : 'Tutto giusto.'}</div><div class="err" id="err"></div></div><div class="row"><button class="p g" id="hm">Torna alle lezioni</button></div>`);
+    show('quiz', `<header><h1>Fatto</h1></header><div class="card"><div style="font-size:34px;font-weight:800">${right} su ${set.length}</div><div class="s">${right < set.length ? 'Le domande sbagliate tornano dopo 1, 3 e 7 giorni.' : 'Tutto giusto.'}</div><div class="err" id="err"></div></div><div class="bottom"><button class="p" id="hm">Torna alle lezioni</button></div>`);
     $('err').textContent = problem; $('hm').onclick = () => home();
   };
   const step = () => {
     const q = set[n];
-    show('quiz', `<header><button id="bk" aria-label="Indietro">←</button>${review ? 'Ripasso' : 'Quiz d\'esame'}<span class="r">${n + 1} di ${set.length}</span></header><div class="bar"><div style="width:${(n + 1) / set.length * 100}%"></div></div><div class="card"><b>${rich(q.question)}</b><div id="os"></div><div class="s" id="why" style="margin-top:10px"></div></div><div class="row"><button class="p g" id="nx" disabled>Avanti</button></div>`);
+    show('quiz', `${head(review ? 'Ripasso' : "Quiz d'esame", `${n + 1} di ${set.length}`)}<div class="bar"><div style="width:${(n + 1) / set.length * 100}%"></div></div><div class="card ask">${rich(q.question)}</div><div id="os"></div><div class="card why" id="why" hidden></div><div class="bottom"><button class="p" id="nx" disabled>Avanti</button></div>`);
     q.options.forEach((o, k) => {
-      const b = document.createElement('button'); b.className = 'opt'; b.innerHTML = rich(o);
+      const b = document.createElement('button'); b.className = 'opt'; b.innerHTML = `<i>${'ABCDEF'[k]}</i><span>${rich(o)}</span>`;
       b.onclick = () => {
         if (!$('nx').disabled) return;
-        const options = $('os').children; options[q.answer].classList.add('ok'); options[q.answer].prepend('✓ ');
-        if (k === q.answer) right++; else { b.classList.add('no'); b.prepend('✕ '); }
-        given.push({ lesson: q.lesson, index: q.index, choice: k }); $('why').innerHTML = rich(q.why); $('nx').disabled = false;
+        const options = $('os').children; options[q.answer].classList.add('ok'); options[q.answer].firstChild.textContent = '✓';
+        if (k === q.answer) right++; else { b.classList.add('no'); b.firstChild.textContent = '✕'; }
+        given.push({ lesson: q.lesson, index: q.index, choice: k }); $('why').innerHTML = rich(q.why); $('why').hidden = !q.why; $('nx').disabled = false;
       };
       $('os').append(b);
     });
