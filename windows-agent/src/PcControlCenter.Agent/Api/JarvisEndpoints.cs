@@ -87,7 +87,12 @@ public static class JarvisEndpoints
             ["enabled"] = settings.Options.Enabled,
             ["configured"] = settings.HasApiKey || !settings.Llm().IsGemini || chatGpt.Enabled,
             ["model"] = settings.Options.Model,
-            ["lines"] = new JsonArray(jarvis.Lines.Select(l => (JsonNode)new JsonObject { ["role"] = l.Role, ["text"] = l.Text, ["at"] = l.At.ToString("O") }).ToArray()),
+            ["lines"] = new JsonArray(jarvis.Lines.Select(l =>
+            {
+                var line = new JsonObject { ["role"] = l.Role, ["text"] = l.Text, ["at"] = l.At.ToString("O") };
+                if (l.Deals is not null) line["deals"] = l.Deals.DeepClone();
+                return (JsonNode)line;
+            }).ToArray()),
             ["pendingConfirmations"] = new JsonArray(confirm.Pending.Select(p => (JsonNode)p.DeepClone()).ToArray()),
             ["memory"] = new JsonObject(memory.All().Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
             ["notesSync"] = jarvis.Notes?.SyncStatus() is { } s ? new JsonObject

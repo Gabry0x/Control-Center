@@ -196,6 +196,11 @@ public sealed class FallbackWebSearch(params IWebSearch[] engines) : IWebSearch
 public interface IPageReader
 {
     Task<(string Title, string Text, string Url)> ReadAsync(Uri url, int maxChars, CancellationToken ct);
+
+    /// <summary>
+    /// The page with every line kept, also the short ones: a discount code usually stands alone on its line.
+    /// </summary>
+    Task<(string Title, string Text, string Url)> ReadLinesAsync(Uri url, int maxChars, CancellationToken ct) => ReadAsync(url, maxChars, ct);
 }
 
 /// <summary>
@@ -208,7 +213,11 @@ public sealed partial class HttpPageReader(HttpMessageHandler? handler = null) :
     private readonly HttpClient _http = new(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(10) };
     public Func<string, CancellationToken, Task<IPAddress[]>> Resolve { get; init; } = (host, ct) => Dns.GetHostAddressesAsync(host, ct);
 
-    public async Task<(string Title, string Text, string Url)> ReadAsync(Uri url, int maxChars, CancellationToken ct)
+    public Task<(string Title, string Text, string Url)> ReadAsync(Uri url, int maxChars, CancellationToken ct) => DownloadAsync(url, maxChars, Extract, ct);
+
+    public Task<(string Title, string Text, string Url)> ReadLinesAsync(Uri url, int maxChars, CancellationToken ct) => DownloadAsync(url, maxChars, ExtractLines, ct);
+
+    private async Task<(string Title, string Text, string Url)> DownloadAsync(Uri url, int maxChars, Func<string, (string, string)> extract, CancellationToken ct)
     {
         for (var hop = 0; hop < 5; hop++)
         {
@@ -230,7 +239,7 @@ public sealed partial class HttpPageReader(HttpMessageHandler? handler = null) :
             int read;
             while ((read = await stream.ReadAsync(chunk, ct)) > 0 && buffer.Length < 2_000_000) buffer.Write(chunk, 0, read);
             var html = Encoding.UTF8.GetString(buffer.ToArray());
-            var (title, text) = Extract(html);
+            var (title, text) = extract(html);
             return (title, text.Length > maxChars ? text[..maxChars] + "…" : text, url.AbsoluteUri);
         }
         throw new InvalidOperationException("Too many redirects");
@@ -264,6 +273,18 @@ public sealed partial class HttpPageReader(HttpMessageHandler? handler = null) :
         return (title, string.Join("\n", lines));
     }
 
+    public static (string Title, string Text) ExtractLines(string html)
+    {
+        var title = SearchHttp.Clean(TitleTag().Match(html).Groups["t"].Value, Tags());
+        // Codes hidden behind a "show" button are often in the button's attributes.
+        var body = CodeAttribute().Replace(Remove().Replace(html, " "), "$0\ncodice sconto ${c}\n");
+        body = Regex.Replace(body, @"<(?:br|/p|/div|/li|/h[1-6]|/tr|/button|/article|/section)[^>]*>", "\n", RegexOptions.IgnoreCase);
+        var text = WebUtility.HtmlDecode(Tags().Replace(body, " "));
+        var lines = text.Split('\n').Select(l => Regex.Replace(l, @"\s+", " ").Trim()).Where(l => l.Length > 0);
+        return (title, string.Join("\n", lines));
+    }
+
+    [GeneratedRegex("""<[a-z][^<>]*\bdata-(?:clipboard-text|coupon-code|voucher-code|promo-code|coupon)\s*=\s*"(?<c>[A-Z0-9]{4,20})"[^<>]*>""", RegexOptions.IgnoreCase)] private static partial Regex CodeAttribute();
     [GeneratedRegex("<title[^>]*>(?<t>.*?)</title>", RegexOptions.Singleline | RegexOptions.IgnoreCase)] private static partial Regex TitleTag();
     [GeneratedRegex(@"<(script|style|noscript|svg|nav|footer|header|form|iframe)\b.*?</\1>", RegexOptions.Singleline | RegexOptions.IgnoreCase)] private static partial Regex Remove();
     [GeneratedRegex(@"<(main|article)\b.*?</\1>", RegexOptions.Singleline | RegexOptions.IgnoreCase)] private static partial Regex MainTag();

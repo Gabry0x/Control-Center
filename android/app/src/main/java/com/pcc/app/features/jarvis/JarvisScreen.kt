@@ -11,6 +11,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -288,7 +290,12 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                         VoiceInput.OnDeviceWake.UNSUPPORTED -> Notice("«Aurora, svegliati» è spento: questo telefono non riconosce la voce senza server esterni. Usa il microfono o scrivi.", action = "Perché") { offlineHelp = true }
                         VoiceInput.OnDeviceWake.READY -> {}
                     }
+                    // The codes just found stay on screen (also while she says them), to be read and copied.
+                    val found = ui.lines.lastOrNull()?.deals
                     when {
+                        !big && !listening && found != null -> Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                            DealCards(found)
+                        }
                         listening -> AuroraHeardText(heard, Modifier.padding(horizontal = 16.dp), fontSize = textSize)
                         speech != null -> AuroraSpokenText(speech, Modifier.fillMaxWidth().weight(1f, fill = false).padding(horizontal = 12.dp), fontSize = textSize)
                         connected -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -356,6 +363,13 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
 @Composable
 private fun Bubble(line: JarvisLine) {
     val user = line.role == "user"
+    line.deals?.let { found ->
+        Column {
+            Bubble(line.copy(deals = null))
+            DealCards(found, Modifier.padding(vertical = 4.dp))
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
         Box(
             Modifier.fillMaxWidth(0.85f).wrapContentWidth(if (user) Alignment.End else Alignment.Start)

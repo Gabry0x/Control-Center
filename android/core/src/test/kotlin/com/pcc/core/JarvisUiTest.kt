@@ -56,4 +56,16 @@ class JarvisUiTest {
         assertTrue(ui.lines.isEmpty())
         assertEquals("Cerco sul web", JarvisReducer.describe("search_web"))
     }
+
+    @Test
+    fun `discount codes come with the answer as cards`() {
+        val data = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"role":"assistant","text":"Un codice.","deals":{"codes":[{"code":"FINTO30","discount":"30 €","conditions":["Spesa minima 90 €"],"expires":null,"source":"uno.example","reliability":"media"}],"offers":[]}}""",
+        )
+        val line = JarvisReducer.apply(JarvisUi(), "line", data).lines.single()
+        val code = line.deals!!.codes.single()
+        assertEquals("FINTO30", code.code)
+        assertEquals(listOf("Spesa minima 90 €"), code.conditions)
+        assertEquals(null, code.expires)
+    }
 }

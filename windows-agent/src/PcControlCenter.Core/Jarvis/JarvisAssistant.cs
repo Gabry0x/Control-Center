@@ -26,7 +26,8 @@ public interface IConfirmationBroker
 }
 
 /// <summary>A line of the conversation shown in the history (not the raw LLM messages).</summary>
-public sealed record JarvisLine(DateTimeOffset At, string Role, string Text);
+/// <param name="Deals">Discount codes found for this answer, shown as cards under it.</param>
+public sealed record JarvisLine(DateTimeOffset At, string Role, string Text, JsonObject? Deals = null);
 
 /// <summary>Result of one tool execution as JARVIS sees it.</summary>
 public sealed record ToolOutcome(string Tool, string Status, string Message, JsonNode? Data)
@@ -281,6 +282,7 @@ public sealed class JarvisAssistant
         lock (_lock) _current = cts;
         try
         {
+            _deals = null;
             AddLine("user", text);
             Composer.NoteInteraction();
             SetState(JarvisState.Thinking);
@@ -804,6 +806,8 @@ public sealed class JarvisAssistant
 
         switch (plan.Kind)
         {
+            // The finder's own words: codes and conditions must not be rephrased.
+            case IntentKind.Deals: return (outcomes[^1].Message, true);
             case IntentKind.OpenApp:
             case IntentKind.FocusApp:
             {
@@ -1414,7 +1418,7 @@ public sealed class JarvisAssistant
             while (_recentTools.Count > 6) _recentTools.Dequeue();
         }
         var data = KeepPrivate(result.Data);
-        var max = def.Name switch { "research_web" => MaxResearchResultChars, "gmail_read_thread" => MaxThreadResultChars, "gmail_read_email" or "gmail_get_attachment" => 7000, _ => MaxToolResultChars };
+        var max = def.Name switch { "research_web" => MaxResearchResultChars, "find_discounts" => 7000, "gmail_read_thread" => MaxThreadResultChars, "gmail_read_email" or "gmail_get_attachment" => 7000, _ => MaxToolResultChars };
         return (ToolResult(status, message, data, max), status);
     }
 
@@ -1543,6 +1547,11 @@ public sealed class JarvisAssistant
         bool Has(string tool) => offered.Contains(tool);
         var guide = new StringBuilder();
         guide.AppendLine("- App: launch_application (porta in primo piano se è già aperta), manage_window, close_application.");
+        if (Has("find_discounts"))
+            guide.AppendLine("""
+                - Codici sconto, coupon, offerte di un negozio: find_discounts con il solo nome del negozio. Riporta solo i codici del
+                  risultato, con condizioni, scadenza e affidabilità; non inventarne e non dire che funzionano di sicuro.
+                """.TrimEnd());
         if (Has("research_web"))
             guide.AppendLine("""
                 - Domande che chiedono informazioni da internet (notizie, prezzi, caratteristiche, guide, "cerca …"): research_web, che legge
@@ -1700,11 +1709,17 @@ public sealed class JarvisAssistant
         }
     }
 
+    /// <summary>The discount codes found while answering: they go with the answer as cards.</summary>
+    private JsonObject? _deals;
+
     private void AddLine(string role, string text)
     {
-        var line = new JarvisLine(_time.GetUtcNow(), role, text);
+        var deals = role == "assistant" ? Interlocked.Exchange(ref _deals, null) : null;
+        var line = new JarvisLine(_time.GetUtcNow(), role, text, deals);
         lock (_lock) { _lines.Add(line); if (_lines.Count > 200) _lines.RemoveAt(0); }
-        Emit("line", new JsonObject { ["role"] = role, ["text"] = text, ["at"] = line.At.ToString("O") });
+        var data = new JsonObject { ["role"] = role, ["text"] = text, ["at"] = line.At.ToString("O") };
+        if (deals is not null) data["deals"] = deals.DeepClone();
+        Emit("line", data);
     }
 
     private void Emit(string type, JsonObject data)

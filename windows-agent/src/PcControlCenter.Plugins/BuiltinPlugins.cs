@@ -122,7 +122,17 @@ public static class BuiltinPlugins
     {
         new ApplicationsPlugin(p.Apps, tracker ?? new LaunchTracker(), p.AppIcons, p.Windows),
         new Messaging.WhatsAppPlugin(p.Apps, p.Windows, p.Input, p.Shell),
-        new WebPlugin(p.Shell, p.Apps, p.WebSearch, p.PageReader),
+        new WebPlugin(p.Shell, p.Apps, p.WebSearch, p.PageReader, p.Time)
+        {
+            // Only Qwen on this PC, no online model: codes must not use up anybody's free quota. If it does not answer
+            // within a minute (not installed, still loading, busy) the codes found by the patterns are enough.
+            DealModel = async (system, user, ct) =>
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limit.CancelAfter(TimeSpan.FromSeconds(60));
+                return await ollama.QwenAsync(system, user, json: true, maxTokens: 800, TimeSpan.FromSeconds(60), limit.Token);
+            },
+        },
         new WindowsPlugin(p.Windows),
         new FilesPlugin(p.Shell),
         new WindowsSettings.SettingsPagesPlugin(p.Shell),

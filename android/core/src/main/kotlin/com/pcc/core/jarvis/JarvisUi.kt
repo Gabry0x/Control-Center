@@ -12,7 +12,11 @@ enum class JarvisPhase { STANDBY, LISTENING, THINKING, EXECUTING, SPEAKING, INTE
     companion object { fun of(s: String?) = entries.firstOrNull { it.name.equals(s, ignoreCase = true) } ?: STANDBY }
 }
 
-data class JarvisLine(val role: String, val text: String, val at: String?)
+data class JarvisLine(val role: String, val text: String, val at: String?, val deals: JarvisDeals? = null)
+/** A discount code found by the PC, as written on a web page. */
+data class JarvisDeal(val code: String, val discount: String?, val conditions: List<String>, val expires: String?, val source: String, val reliability: String)
+data class JarvisOffer(val title: String, val expires: String?, val source: String)
+data class JarvisDeals(val codes: List<JarvisDeal>, val offers: List<JarvisOffer>)
 data class JarvisAction(val tool: String, val status: String, val message: String?)
 data class JarvisConfirmation(val id: String, val title: String, val message: String, val risk: String)
 
@@ -42,7 +46,18 @@ object JarvisReducer {
     private fun JsonObject?.s(k: String) = (this?.get(k) as? JsonPrimitive)?.contentOrNull
     private fun JsonObject?.b(k: String) = (this?.get(k) as? JsonPrimitive)?.booleanOrNull
 
-    private fun line(o: JsonObject?) = o.s("text")?.let { JarvisLine(o.s("role") ?: "assistant", it, o.s("at")) }
+    private fun line(o: JsonObject?) = o.s("text")?.let { JarvisLine(o.s("role") ?: "assistant", it, o.s("at"), deals(o?.get("deals").obj())) }
+
+    private fun deals(o: JsonObject?): JarvisDeals? {
+        if (o == null) return null
+        fun list(k: String) = (o[k] as? JsonArray)?.mapNotNull { it.obj() }.orEmpty()
+        val codes = list("codes").mapNotNull { c ->
+            val conditions = (c["conditions"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+            c.s("code")?.let { JarvisDeal(it, c.s("discount"), conditions, c.s("expires"), c.s("source") ?: "", c.s("reliability") ?: "") }
+        }
+        val offers = list("offers").mapNotNull { f -> f.s("title")?.let { JarvisOffer(it, f.s("expires"), f.s("source") ?: "") } }
+        return if (codes.isEmpty() && offers.isEmpty()) null else JarvisDeals(codes, offers)
+    }
     private fun confirmation(o: JsonObject?) = o.s("id")?.let { JarvisConfirmation(it, o.s("title") ?: "Azione", o.s("message") ?: "", o.s("risk") ?: "sensitive") }
 
     /** Full snapshot from GET /jarvis/state. */
@@ -85,6 +100,7 @@ object JarvisReducer {
     fun describe(tool: String): String = when (tool) {
         "spotify_play_music" -> "Metto la musica"
         "research_web" -> "Cerco e leggo le pagine"
+        "find_discounts" -> "Cerco codici sconto"
         "search_web" -> "Cerco sul web"
         "search_browser" -> "Apro la ricerca nel browser"
         "open_website", "open_url" -> "Apro il sito"

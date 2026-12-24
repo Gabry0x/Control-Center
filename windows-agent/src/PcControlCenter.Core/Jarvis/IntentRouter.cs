@@ -6,7 +6,7 @@ namespace PcControlCenter.Core.Jarvis;
 
 public enum IntentKind
 {
-    OpenApp, FocusApp, CloseApp, MinimizeWindow, MaximizeWindow,
+    Deals, OpenApp, FocusApp, CloseApp, MinimizeWindow, MaximizeWindow,
     WebSearch, BrowserSearch, OpenSite, OfficialSite,
     SendMessage, OpenMessaging,
     SetVolume, ChangeVolume, Mute, Unmute, MediaPause, MediaToggle, MediaNext, MediaPrevious,
@@ -90,7 +90,7 @@ public static partial class IntentRouter
         // Email and calendar requests ("cerca l'ultima email di…", "apri l'appuntamento di domani") go to the AI and its
         // Gmail/Calendar tools: the local search, open-app and WhatsApp patterns would misread them.
         if (ToolSelector.IsMailRequest(t) || ToolSelector.IsCalendarRequest(t)) return null;
-        var plan = Lesson(t) ?? Fridge(t) ?? Messaging(t) ?? Volume(t) ?? Media(t) ?? TimeAndDate(t) ?? SmartHome(t);
+        var plan = Deals(t) ?? Lesson(t) ?? Fridge(t) ?? Messaging(t) ?? Volume(t) ?? Media(t) ?? TimeAndDate(t) ?? SmartHome(t);
         if (plan is not null) return plan;
         // "metti Blinding Lights", "fammi sentire qualcosa di rilassante": the AI picks the music (spotify_play_music).
         if (IsPlayMusic(t)) return null;
@@ -286,6 +286,30 @@ public static partial class IntentRouter
     private const string Art = @"(?:(?:il|lo|la|i|gli|le|l|un|uno|una|del|dello|della|dei|degli|delle|quel|quella|quei|quelle|quello)\s+)?";
 
     /// <summary>"Fammi una lezione sulla fotosintesi": straight to the model on the PC, no online AI.</summary>
+    private const string DealNoun = @"(?:(?:dei|degli|delle|un|uno|qualche|eventuali|i|gli|le)\s+)?(?:(?:buon[oi]|codic[ei]|coupon)(?:\s+(?:sconto|promozionali?|promo|coupon))?|(?<o>offerte|promozioni|sconti))";
+
+    /// <summary>
+    /// "cercami codici sconto per Temu", "sto comprando su AliExpress, ci sono coupon?": the PC looks for them itself.
+    /// Without a shop's name the AI asks which one.
+    /// </summary>
+    private static IntentPlan? Deals(string t)
+    {
+        var lead = Regex.Match(t, @"^(?:sto\s+(?:comprando|acquistando|ordinando|facendo\s+(?:un\s+ordine|acquisti))|devo\s+(?:comprare|ordinare))\b[^,]{0,40}?\s+(?:su|da)\s+(?<s>[^,]{2,40}),\s*", O);
+        var rest = lead.Success ? t[lead.Length..] : t;
+        var m = Regex.Match(rest, @"^(?:(?:cerca|cercami|trova|trovami|dammi|hai|avresti|ci sono|c'è|mi servono|mi cerchi|mi trovi|esistono)\s+)?" + DealNoun +
+                                  @"(?:\s+(?:o|e)\s+(?:le\s+|delle\s+)?(?:offerte|promozioni|sconti))?" +
+                                  @"(?:\s+(?:attiv[ie]|valid[ie]|disponibil[ei]|in corso|di questo periodo|del momento))?" +
+                                  @"(?:\s+(?:per|su|di|da|del sito|sul sito(?:\s+di)?)\s+(?<s>.{2,40}?))?" +
+                                  @"(?:\s+(?:in questo periodo|adesso|oggi|ora))?$", O);
+        if (!m.Success) return null;
+        var shop = m.Groups["s"].Success ? m.Groups["s"].Value : lead.Success ? lead.Groups["s"].Value : "";
+        shop = Regex.Replace(shop.Trim(), @"\s+(?:in questo periodo|adesso|oggi|ora)$", "", O);
+        if (shop.Length == 0 || shop.Split(' ').Length > 3 || shop.Contains(',')) return null;
+        // "offerte di lavoro", "offerte per i voli": not a shop.
+        if (Regex.IsMatch(Norm(shop), @"^(?:lavoro|voli|volo|treni|hotel|un|una|uno|il|lo|la|i|gli|le|questo|quest\w*)\b")) return null;
+        return new(IntentKind.Deals, [new("find_discounts", A(("shop", shop)))], S(("shop", shop)));
+    }
+
     private static IntentPlan? Lesson(string t)
     {
         var m = Regex.Match(t, @"^(?:fammi|preparami|prepara|fai|crea|creami)\s+una\s+lezione\s+(?:(?:su|sul|sullo|sulla|sui|sugli|sulle|di)\s+|sull'\s*)(?<s>[^,;]{2,200})$", O);

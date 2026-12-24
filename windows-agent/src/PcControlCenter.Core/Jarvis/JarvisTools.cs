@@ -34,6 +34,7 @@ public static class ToolSelector
     {
         (Rx(@"cerca|ricerc|google|youtube|bing|sito|pagina|link|risultat|internet|web|browser|chrome|edge|firefox|\.(?:com|it|org|net)\b"), Array.Empty<string>(),
             new[] { "search_web", "search_browser", "open_website", "open_search_result", "get_page_content" }),
+        (Rx(@"scont|coupon|offert|promozion|codice promo"), Array.Empty<string>(), new[] { "find_discounts" }),
         (Rx(@"whatsapp|messagg|scrivi|manda|contatt|chat"), Array.Empty<string>(),
             new[] { "whatsapp_open", "whatsapp_send_message", "whatsapp_status", "whatsapp_save_contact" }),
         (Rx(@"app\b|applicazion|programm|install|finestr|aperte|aperti"), Array.Empty<string>(), new[] { "list_applications", "list_windows" }),
