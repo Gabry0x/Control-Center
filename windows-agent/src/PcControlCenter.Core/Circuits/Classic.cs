@@ -108,6 +108,11 @@ public static partial class Schematic
                 if (near.Count > 0) level[k] = near.Average();
             }
 
+        // Without a negative supply nothing sits under the ground line.
+        if (!fixedAt.Values.Any(v => v < 0))
+            for (var n = 0; n < level.Length; n++)
+                if (!grounds.Contains(n)) level[n] = Math.Max(level[n], 0.05);
+
         // ---- parts in series become one element: a net that joins just two two-pin parts needs no line of its own
         for (var k = 0; k < nets.Count; k++)
         {
