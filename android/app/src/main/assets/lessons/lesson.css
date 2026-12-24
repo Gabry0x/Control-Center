@@ -82,3 +82,4 @@ header{gap:12px;min-height:48px}
 .card.ask{font-size:17px;font-weight:600;line-height:1.45}.card.why{font-size:13px;line-height:1.55;color:#B8C0D0;border-color:#4ADE8055}
 .opt{display:flex;align-items:center;gap:12px;min-height:56px;border-radius:16px;background:#10131F;padding:8px 14px}.opt:disabled{opacity:1}
 .opt i{width:30px;height:30px;flex:none;border-radius:15px;border:1px solid #A78BFA;color:#A78BFA;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:13px}.opt.ok i{border-color:#4ADE80;color:#4ADE80}.opt.no i{border-color:#FB7185;color:#FB7185}.opt span{min-width:0}
+.sl{touch-action:pan-y}

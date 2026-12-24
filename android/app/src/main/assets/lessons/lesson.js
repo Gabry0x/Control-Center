@@ -358,3 +358,44 @@ window.__pause = () => { if (view === 'lesson' && playing) { playing = false; sh
 // Keeps Qwen ready for a question while a lesson is open.
 setInterval(() => { if (view === 'lesson' || view === 'ask') api('POST', '/warm', {}).catch(() => {}); }, 60000);
 home();
+
+// ---- zoom -------------------------------------------------------------------------------------------------------
+/** Two fingers enlarge a slide (also an answer's), one finger then moves it; a double tap puts it back. */
+(() => {
+  const views = new WeakMap();
+  let from = null, tapped = 0;
+  const view = sl => views.get(sl) || { k: 1, x: 0, y: 0 };
+  const apply = (sl, k, x, y) => {
+    k = Math.min(4, Math.max(1, k));
+    x = Math.min(0, Math.max(sl.offsetWidth * (1 - k), x)); y = Math.min(0, Math.max(sl.offsetHeight * (1 - k), y));
+    views.set(sl, { k, x, y });
+    sl.style.transformOrigin = '0 0'; sl.style.transform = k > 1 ? `translate(${x}px,${y}px) scale(${k})` : '';
+    sl.style.touchAction = k > 1 ? 'none' : 'pan-y';
+    sl.parentElement.style.overflow = k > 1 ? 'hidden' : '';
+  };
+  const grab = (e, sl) => {
+    const box = sl.parentElement.getBoundingClientRect(), t = [...e.touches];
+    const x = t.reduce((s, p) => s + p.clientX, 0) / t.length - box.left, y = t.reduce((s, p) => s + p.clientY, 0) / t.length - box.top;
+    const apart = t.length > 1 ? Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) : 0;
+    return { sl, n: t.length, x, y, apart, at: view(sl) };
+  };
+  addEventListener('touchstart', e => {
+    const sl = e.target.closest?.('.sl'); from = null; if (!sl) return;
+    if (e.touches.length === 1) {
+      const now = Date.now();
+      if (view(sl).k > 1 && now - tapped < 300) { apply(sl, 1, 0, 0); tapped = 0; return; }
+      tapped = now;
+    }
+    from = grab(e, sl);
+  }, { passive: true });
+  addEventListener('touchmove', e => {
+    if (!from) return;
+    if (e.touches.length !== from.n) { from = grab(e, from.sl); return; }
+    if (from.n < 2 && from.at.k <= 1) return; // one finger on a slide of normal size scrolls the page
+    e.preventDefault();
+    const now = grab(e, from.sl), k = Math.min(4, Math.max(1, from.at.k * (from.apart ? now.apart / from.apart : 1)));
+    // The point under the fingers stays under them.
+    apply(from.sl, k, now.x - (from.x - from.at.x) * k / from.at.k, now.y - (from.y - from.at.y) * k / from.at.k);
+  }, { passive: false });
+  addEventListener('touchend', e => { if (from) from = e.touches.length ? grab(e, from.sl) : null; }, { passive: true });
+})();
