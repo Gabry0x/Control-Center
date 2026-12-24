@@ -24,6 +24,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,6 +54,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.pcc.app.ui.components.OsActions
 import com.pcc.app.LocalContainer
 import com.pcc.app.ui.components.AuroraMode
 import com.pcc.app.ui.components.HudLabel
@@ -72,14 +74,13 @@ import java.io.File
 @Composable
 fun LessonsSection(online: Boolean) {
     var open by rememberSaveable { mutableStateOf(online) }
-    HudLabel("Lezioni")
     PccCard(Modifier.fillMaxWidth()) {
         Column {
             Text(if (online) "Chiedi una lezione, o dammi una foto o un documento da spiegare." else "Le lezioni stanno sul PC: collegalo per aprirle.",
                 style = MaterialTheme.typography.bodyMedium)
-            Button(enabled = online, onClick = { open = true }, modifier = Modifier.padding(top = 8.dp)) { Text("Apri le lezioni") }
         }
     }
+    OsActions { Button(enabled = online, onClick = { open = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Apri le lezioni") } }
     if (open && online) LessonsScreen { open = false }
 }
 

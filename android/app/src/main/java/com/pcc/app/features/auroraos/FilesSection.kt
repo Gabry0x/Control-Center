@@ -80,6 +80,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pcc.app.ui.components.OsActions
 import com.pcc.app.LocalContainer
 import com.pcc.app.ui.components.HudLabel
 import com.pcc.app.ui.components.PccCard
@@ -181,9 +182,11 @@ fun FilesSection(online: Boolean, onAnalyze: (FoundFile) -> Unit = {}) {
                 Text("Trovate guardando le foto, non i nomi. Tutto sul PC.", color = Tokens.cyan, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 8.dp))
             }
         } else state.results.forEach { f -> ResultCard(f) { fc.select(f) } }
-        TextButton(onClick = { showFolders = true }) {
-            Icon(Icons.Rounded.Folder, null, modifier = Modifier.size(18.dp))
-            Text("Cartelle autorizzate" + (folders?.let { " (${it.folders.size})" } ?: ""), modifier = Modifier.padding(start = 6.dp))
+        OsActions {
+            OutlinedButton(onClick = { showFolders = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                Icon(Icons.Rounded.Folder, null, modifier = Modifier.size(18.dp))
+                Text("Cartelle autorizzate" + (folders?.let { " (${it.folders.size})" } ?: ""), modifier = Modifier.padding(start = 6.dp))
+            }
         }
         Text("Puoi anche chiederlo ad Aurora: «cercami il contratto d'affitto», «trovami le foto del mare».",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

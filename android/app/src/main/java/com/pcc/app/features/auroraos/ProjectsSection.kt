@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pcc.app.ui.components.OsActions
 import com.pcc.app.LocalContainer
 import com.pcc.app.ui.components.HudLabel
 import com.pcc.app.ui.components.PccCard
@@ -133,9 +134,11 @@ private fun ProjectList() {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Salvati nella cartella della memoria (anche su Drive, se è lì). Aurora li vede quando ne parli.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        Button(onClick = pc::newProject, modifier = Modifier.heightIn(min = 48.dp)) {
+    }
+    OsActions {
+        Button(onClick = pc::newProject, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
             Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-            Text("Progetto", modifier = Modifier.padding(start = 6.dp))
+            Text("Nuovo progetto", modifier = Modifier.padding(start = 6.dp))
         }
     }
 }
@@ -164,9 +167,11 @@ private fun ProjectView(p: ProjectInfo, onNote: (id: String?, title: String) -> 
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         p.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
-    OutlinedButton(onClick = pc::newTask, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-        Text("Aggiungi un'attività", modifier = Modifier.padding(start = 6.dp))
+    OsActions {
+        Button(onClick = pc::newTask, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+            Text("Aggiungi un'attività", modifier = Modifier.padding(start = 6.dp))
+        }
     }
     TaskGroup("In ritardo", Tokens.danger, g.late, today)
     TaskGroup("Da fare", MaterialTheme.colorScheme.onSurfaceVariant, g.todo, today)

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -44,8 +45,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pcc.app.ui.components.OsActions
 import com.pcc.app.LocalContainer
 import com.pcc.app.ui.components.HudLabel
 import com.pcc.app.ui.components.PccCard
@@ -138,12 +141,14 @@ private fun AmbientiList(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     list.forEach { a -> AmbienteCard(a, busy, onEdit = { onEdit(a) }, onActivate = { onActivate(a) }) }
-    OutlinedButton(onClick = onCapture, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Text("Salva le finestre aperte come ambiente")
-    }
-    Button(onClick = onNew, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-        Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
-        Text("Nuovo ambiente", modifier = Modifier.padding(start = 6.dp))
+    OsActions {
+        OutlinedButton(onClick = onCapture, enabled = !busy, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+            Text("Salva finestre aperte", textAlign = TextAlign.Center)
+        }
+        Button(onClick = onNew, enabled = !busy, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+            Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
+            Text("Nuovo ambiente", textAlign = TextAlign.Center, modifier = Modifier.padding(start = 6.dp))
+        }
     }
     Text("Puoi anche dirlo ad Aurora: «attiva l'ambiente Lavoro», «salva le finestre come ambiente Studio».",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -171,7 +176,7 @@ private fun AmbienteCard(a: Ambiente, busy: Boolean, onEdit: () -> Unit, onActiv
                 Text(ambienteDetail(a, macros), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            TextButton(onClick = onEdit, enabled = !busy) { Text("Modifica") }
+            IconButton(onClick = onEdit, enabled = !busy) { Icon(Icons.Rounded.Edit, "Modifica ${a.name}") }
             Button(onClick = onActivate, enabled = !busy, modifier = Modifier.heightIn(min = 44.dp)) { Text("Attiva") }
         }
         if (a.apps.isNotEmpty()) FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

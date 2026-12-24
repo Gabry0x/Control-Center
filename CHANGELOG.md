@@ -8,7 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
-| [4.7.0](#470---2026-12-24) | 2026-12-24 | Lezioni universitarie spiegate da Aurora; circuiti modificabili a voce, libreria e allenatore di montaggio |
+| [4.7.0](#470---2026-12-24) | 2026-12-24 | Lezioni universitarie spiegate da Aurora; circuiti modificabili a voce, libreria e allenatore di montaggio; nuova interfaccia di Aurora OS |
 | [4.6.4](#464---2026-12-24) | 2026-12-24 | Sul telefono la scheda «Schema» dei circuiti non è più bianca |
 | [4.6.3](#463---2026-12-24) | 2026-12-24 | Amplificatori, filtri, oscillatori e altra elettronica analogica |
 | [4.6.2](#462---2026-12-23) | 2026-12-23 | Schema dei circuiti più chiaro, zoom sul telefono, anteprima e modifiche |
@@ -101,6 +101,14 @@ Aggiornare sia l'agent sul PC sia l'app.
   giorni.
 - Lezioni, «Spiegami qualcosa»: una foto, una schermata, un PDF o un documento diventano una lezione. Quelle che
   contengono cose personali restano solo sul PC.
+
+### Cambiato
+
+- App, Aurora OS: si apre su una pagina con la barra «Chiedi o comanda il PC», «Da guardare oggi» (scadenze del frigo,
+  attività in ritardo, note da rivedere) e un riquadro per ogni modulo con il suo stato. I comandi recenti sono
+  suggerimenti sotto la barra.
+- App, Aurora OS: ogni modulo ha la sua pagina con il tasto indietro e l'azione principale fissa in basso; su tablet
+  c'è il menu a sinistra.
 
 ## [4.6.4] - 2026-12-24
 

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pcc.app.ui.components.OsActions
 import com.pcc.app.LocalContainer
 import com.pcc.app.ui.components.HudLabel
 import com.pcc.app.ui.components.PccCard
@@ -144,7 +145,9 @@ private fun NotesList(onReview: () -> Unit) {
         Text(state.status?.let(MemoryController::syncLine) ?: "", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
         IconButton(onClick = { scope.launch { mc.sync() } }) { Icon(Icons.Rounded.Sync, "Rileggi la cartella") }
-        Button(onClick = mc::newNote, modifier = Modifier.heightIn(min = 48.dp)) {
+    }
+    OsActions {
+        Button(onClick = mc::newNote, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
             Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
             Text("Nuova nota", modifier = Modifier.padding(start = 6.dp))
         }

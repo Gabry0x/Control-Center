@@ -74,7 +74,6 @@ fun CircuitsSection(online: Boolean) {
         Text(CircuitsController.NO_PC + ".", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    HudLabel("Circuiti")
     if (state.loaded && (state.items.isNotEmpty() || state.query.isNotEmpty()))
         OutlinedTextField(state.query, { scope.launch { cc.search(it) } }, Modifier.fillMaxWidth(), singleLine = true,
             leadingIcon = { Icon(Icons.Rounded.Search, null) }, placeholder = { Text("Cerca per nome o per cosa fa") })

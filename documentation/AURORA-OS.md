@@ -188,7 +188,7 @@ una copia anche sul cloud e su altri PC.
 
 | Modulo | Nell'app | A voce ad Aurora |
 |---|---|---|
-| Comandi | *Aurora OS → Comandi*, scrivi o detta; sul PC **Ctrl+Alt+Spazio** | «apri Discord e Spotify», «chiudi tutto quello che riguarda il gaming» |
+| Comandi | *Aurora OS*, barra «Chiedi o comanda il PC»: scrivi o detta; sul PC **Ctrl+Alt+Spazio** | «apri Discord e Spotify», «chiudi tutto quello che riguarda il gaming» |
 | Ambienti | *Aurora OS → Ambienti* | «attiva l'ambiente Lavoro», «salva le finestre come ambiente Studio» |
 | File | *Aurora OS → File* | «cerca il file della bolletta», «apri il contratto d'affitto» |
 | Foto (con il 740M) | *Aurora OS → File*, filtro Immagini | «trovami le foto della neve», «trova altre foto simili a questa» |

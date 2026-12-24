@@ -71,6 +71,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import com.pcc.app.ui.components.OsActions
 import com.pcc.app.LocalContainer
 import com.pcc.app.ui.components.HudLabel
 import com.pcc.app.ui.components.PccCard
@@ -115,7 +116,7 @@ fun FridgeSection(online: Boolean) {
         }
     }
 
-    if (state.scan != null) ScanCard() else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (state.scan != null) ScanCard() else OsActions {
         Button(onClick = {
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) fc.startScan()
             else askCamera.launch(Manifest.permission.CAMERA)
