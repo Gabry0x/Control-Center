@@ -21,7 +21,9 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
 {
     public const int MinCards = 3, MaxCards = 14, DefaultCards = 10, MaxDocumentChars = 30_000, MaxPictureBytes = 700_000;
     private const int OnlineTokens = 8000, OutlineTokens = 1500, CardTokens = 2500, QuizTokens = 3000, AnswerTokens = 2200;
-    private static readonly TimeSpan LessonWait = TimeSpan.FromMinutes(30), StepWait = TimeSpan.FromMinutes(15), AnswerWait = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan LessonWait = TimeSpan.FromMinutes(30);
+    /// <summary>One slide or answer of Qwen. A slow PC is not an error: this only stops a Strata that hangs for good.</summary>
+    public static readonly TimeSpan StepWait = TimeSpan.FromHours(3), AnswerWait = StepWait;
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly SemaphoreSlim _writing = new(1, 1);
@@ -183,11 +185,11 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
         var fromDocument = lesson.Private;
         // A document lesson stays off the web: nothing of the document becomes a search.
         var overview = fromDocument ? Array.Empty<LessonPassage>() : await FindAsync(request.Topic);
-        var plan = Parse(await AskModelAsync(Level + Guard(fromDocument) +
+        var plan = await WriteStepAsync(Level + Guard(fromDocument) +
             $"Scrivi la scaletta di una lezione di {request.Cards} diapositive, dalle basi necessarie agli aspetti avanzati. Rispondi solo con un oggetto JSON: " +
             "{\"title\":\"…\",\"cards\":[{\"title\":\"…\",\"goal\":\"cosa dimostra o spiega, in una frase\",\"circuit\":false}]}. " +
             "circuit è true solo se in quella diapositiva serve lo schema di un circuito elettrico.",
-            user + Passages(overview), json: true, OutlineTokens, StepWait, online: false));
+            user + Passages(overview), OutlineTokens);
         var outline = (plan["cards"] as JsonArray)?.OfType<JsonObject>().Take(request.Cards).ToList() ?? new();
         if (outline.Count == 0) throw new InvalidOperationException("Il modello non ha scritto la scaletta: riprova");
         var index = string.Join("\n", outline.Select((c, i) => $"{i + 1}. {c["title"]}: {c["goal"]}"));
@@ -205,9 +207,9 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
             var drawing = given is not null ? (i == 0 || Wanted(outline[i]["circuit"]) ? (JsonObject)given.DeepClone() : null)
                 : Wanted(outline[i]["circuit"]) && !lesson.HasPicture
                     ? await CircuitAsync($"{outline[i]["title"]}: {outline[i]["goal"]}\n{user}", fromDocument, online: false) : null;
-            var card = Parse(await AskModelAsync(Level + Guard(fromDocument) +
+            var card = await WriteStepAsync(Level + Guard(fromDocument) +
                 $"Scrivi solo la diapositiva {i + 1} della scaletta. " + CardShape(mate) + " Rispondi solo con quell'oggetto JSON.",
-                $"{user}\n\nScaletta:\n{index}{OnSlide(drawing)}{Passages(pages)}", json: true, CardTokens, StepWait, online: false));
+                $"{user}\n\nScaletta:\n{index}{OnSlide(drawing)}{Passages(pages)}", CardTokens);
             // The sources are the pages really read, whatever the model writes.
             card["sources"] = JsonSerializer.SerializeToNode(Sources(pages));
             card["circuit"] = drawing;
@@ -216,11 +218,19 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
 
         Progress(lesson, outline.Count);
         var written = string.Join("\n", cards.OfType<JsonObject>().Select(c => $"- {c["title"]}: {c["points"]?.ToJsonString()} {c["formula"]}"));
-        var quiz = Parse(await AskModelAsync(Level + Guard(fromDocument) +
+        var quiz = await WriteStepAsync(Level + Guard(fromDocument) +
             $"Scrivi il quiz d'esame della lezione: {QuizQuestions} domande che chiedono di ragionare o applicare, non solo di ricordare. " + QuizShape,
-            $"Lezione «{plan["title"]}»:\n{written}", json: true, QuizTokens, StepWait, online: false));
+            $"Lezione «{plan["title"]}»:\n{written}", QuizTokens);
 
         return new JsonObject { ["title"] = plan["title"]?.DeepClone(), ["cards"] = cards, ["quiz"] = quiz["quiz"]?.DeepClone() }.ToJsonString();
+    }
+
+    /// <summary>One step on the PC. An answer that cannot be read is asked once more, not to lose the whole lesson.</summary>
+    private async Task<JsonObject> WriteStepAsync(string system, string user, int tokens)
+    {
+        var answer = await AskModelAsync(system, user, json: true, tokens, StepWait, online: false);
+        try { return Parse(answer); }
+        catch (InvalidOperationException) { return Parse(await AskModelAsync(system, user, json: true, tokens, StepWait, online: false)); }
     }
 
     /// <summary>No web (no network, engines refusing) is not a failure: the lesson is written anyway, without sources.</summary>

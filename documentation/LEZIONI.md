@@ -12,7 +12,8 @@ Aurora OS → Lezioni: lezioni di livello universitario a diapositive, raccontat
 ## Come si usa
 
 - Scrivi l'argomento e tocca «Prepara la lezione», oppure chiedilo ad Aurora. La preparazione richiede tempo: il
-  modello scrive una diapositiva alla volta.
+  modello scrive una diapositiva alla volta, senza fretta: un PC lento può metterci anche ore. Qwen lascia la memoria
+  due minuti dopo aver finito (o essersi fermato).
 - «Spiegami qualcosa»: scatta una foto o scegli un'immagine, un PDF o un documento (fino a 8 MB).
 - Durante la lezione: pausa, avanti e indietro, voce accesa o spenta, schermo intero.
 - «Fai una domanda», a voce o scritta: la risposta è una diapositiva nuova, che resta in «Le tue domande».

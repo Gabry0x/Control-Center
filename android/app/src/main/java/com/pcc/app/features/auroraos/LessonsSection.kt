@@ -170,8 +170,9 @@ internal fun LessonsScreen(close: () -> Unit) {
     val bridge = remember {
         object : LessonBridge() {
             override fun onCall(id: String, method: String, path: String, body: String) = answer(id) {
-                // A question is researched and written by the local model: it takes minutes.
-                send(method, path, body.ifEmpty { null }, if (path.endsWith("/ask")) 960_000 else 60_000)
+                // A question is researched and written by the local model: on a slow PC it can take very long, and the PC
+                // gives up only after three hours.
+                send(method, path, body.ifEmpty { null }, if (path.endsWith("/ask")) 3 * 3_600_000L + 300_000 else 60_000)
             }
             override fun onSay(id: String, text: String, second: Boolean, upNext: String) =
                 voice.speakLesson(text, second, upNext.ifEmpty { null }) { done(id, true, "") }

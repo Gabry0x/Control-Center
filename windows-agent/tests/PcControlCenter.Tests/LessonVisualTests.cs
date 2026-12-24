@@ -91,6 +91,8 @@ public class LessonVisualTests : IDisposable
     private sealed class Qwen : HttpMessageHandler, IStrataTerminal
     {
         public List<string> Asked { get; } = new();
+        /// <summary>How many answers come out cut off before a good one.</summary>
+        public int Unreadable { get; set; }
         public bool Installed => true;
         public Task<(int ExitCode, string Output)> RunAsync(IReadOnlyList<string> args, CancellationToken ct) =>
             Task.FromResult((0, "{\"ok\":true,\"plan\":{\"download\":{\"gb\":0}}}\n"));
@@ -108,8 +110,23 @@ public class LessonVisualTests : IDisposable
                 : system.Contains("scaletta di una lezione") ? """{"title":"Carico","cards":[{"title":"Lo schema","goal":"g"}]}"""
                 : system.Contains("quiz d'esame") ? """{"quiz":[]}"""
                 : """{"title":"Lo schema","points":["p"],"steps":[{"say":"Questa resistenza.","part":"R1"}]}""";
+            if (system.Contains("scaletta di una lezione") && Unreadable > 0) { Unreadable--; content = "{\"title\":"; }
             return Reply(new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["message"] = new JsonObject { ["content"] = content } }) }.ToJsonString());
         }
+    }
+
+    [Theory]
+    [InlineData(1, Lesson.Ready)]
+    [InlineData(2, Lesson.Failed)]
+    public async Task An_answer_cut_off_is_asked_once_more(int cutOff, string state)
+    {
+        var qwen = new Qwen { Unreadable = cutOff };
+        var settings = () => new DocumentSettings { LocalModel = StrataEngine.Model };
+        var store = new LessonStore(() => _dir, Path.Combine(_dir, "local"));
+        var service = new LessonService(store, new OllamaTextModel(settings) { Strata = new StrataEngine(settings, qwen, qwen) }, () => null);
+        var id = service.Start(new LessonRequest("La resistenza", 3, false)).Id;
+        await service.Work!;
+        Assert.Equal(state, store.Get(id)!.State);
     }
 
     [Fact]

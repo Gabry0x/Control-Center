@@ -85,6 +85,16 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+Aggiornare sia l'agent sul PC sia l'app.
+
+### Corretto
+
+- Lezioni: non si fermano più se il PC ci mette più di 15 minuti a scrivere una diapositiva (o 10 per una risposta):
+  Qwen continua finché non c'è un errore vero.
+- Lezioni: una diapositiva uscita illeggibile viene riscritta una volta, invece di far fallire tutta la lezione.
+
 ## [4.8.0] - 2026-12-24
 
 Aggiornare l'agent sul PC e l'app.
