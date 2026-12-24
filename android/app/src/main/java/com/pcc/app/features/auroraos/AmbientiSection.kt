@@ -39,7 +39,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +73,7 @@ fun AmbientiSection(online: Boolean) {
     val ac = c.ambienti
     val state by ac.state.collectAsStateWithLifecycle()
     val workspace by c.workspace.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     var askName by remember { mutableStateOf(false) }
 
     LaunchedEffect(online) { if (online) ac.load() }

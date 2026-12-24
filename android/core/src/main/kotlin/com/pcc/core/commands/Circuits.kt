@@ -82,6 +82,7 @@ data class CircuitsUiState(
 class CircuitsController(private val api: () -> CircuitsApi?) {
     private val _state = MutableStateFlow(CircuitsUiState())
     val state: StateFlow<CircuitsUiState> = _state.asStateFlow()
+    private inline fun <T> attempt(block: () -> T): Result<T> = request({ _state.update { it.copy(busy = false) } }, block)
 
     suspend fun load() {
         val query = _state.value.query
@@ -121,7 +122,7 @@ class CircuitsController(private val api: () -> CircuitsApi?) {
     private suspend fun <T> call(ask: suspend (CircuitsApi) -> T, done: (CircuitsUiState, T) -> CircuitsUiState) {
         val a = api() ?: return _state.update { it.copy(busy = false, error = NO_PC) }
         _state.update { it.copy(busy = true, error = null) }
-        runCatching { ask(a) }
+        attempt { ask(a) }
             .onSuccess { r -> _state.update { done(it, r).copy(busy = false) } }
             .onFailure { e -> _state.update { it.copy(busy = false, error = MemoryController.explain(e)) } }
     }

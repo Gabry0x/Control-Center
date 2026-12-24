@@ -109,6 +109,7 @@ data class MemoryUiState(
 class MemoryController(private val api: () -> MemoryApi?) {
     private val _state = MutableStateFlow(MemoryUiState())
     val state: StateFlow<MemoryUiState> = _state.asStateFlow()
+    private inline fun <T> attempt(block: () -> T): Result<T> = request({ _state.update { it.copy(busy = false) } }, block)
 
     fun setQuery(q: String) = _state.update { it.copy(query = q.take(200)) }
     fun setArea(a: MemoryArea) = _state.update { it.copy(area = a) }
@@ -127,14 +128,14 @@ class MemoryController(private val api: () -> MemoryApi?) {
         val a = api() ?: return fail(NO_PC)
         val s = _state.value
         _state.update { it.copy(busy = true, error = null) }
-        runCatching { a.list(s.query.trim().ifEmpty { null }, s.area.wire, review = false) }
+        attempt { a.list(s.query.trim().ifEmpty { null }, s.area.wire, review = false) }
             .onSuccess { r -> _state.update { it.copy(notes = r.notes, status = r.status, busy = false, loaded = true) } }
             .onFailure { e -> fail(explain(e)) }
     }
 
     suspend fun loadReview() {
         val a = api() ?: return fail(NO_PC)
-        runCatching { a.list(null, null, review = true) }
+        attempt { a.list(null, null, review = true) }
             .onSuccess { r -> _state.update { it.copy(review = r.notes, status = r.status) } }
             .onFailure { e -> fail(explain(e)) }
     }
@@ -142,7 +143,7 @@ class MemoryController(private val api: () -> MemoryApi?) {
     suspend fun open(id: String) {
         val a = api() ?: return fail(NO_PC)
         _state.update { it.copy(busy = true, error = null) }
-        runCatching { a.note(id) }
+        attempt { a.note(id) }
             .onSuccess { n -> _state.update { it.copy(open = n, draft = null, busy = false) } }
             .onFailure { e -> fail(explain(e)) }
     }
@@ -153,7 +154,7 @@ class MemoryController(private val api: () -> MemoryApi?) {
      */
     suspend fun related(subject: String, linked: List<String> = emptyList(), max: Int = 5): List<MemoryNote> {
         val a = api() ?: return emptyList()
-        val found = runCatching { a.list(subject.trim(), null, review = false).notes }.getOrDefault(emptyList())
+        val found = attempt { a.list(subject.trim(), null, review = false).notes }.getOrDefault(emptyList())
         return found.sortedByDescending { n -> linked.any { it.equals(n.title, ignoreCase = true) } }.take(max)
     }
 
@@ -175,7 +176,7 @@ class MemoryController(private val api: () -> MemoryApi?) {
         if (d.title.isBlank() || d.text.isBlank()) return fail("Servono un titolo e un testo")
         val a = api() ?: return fail(NO_PC)
         _state.update { it.copy(busy = true, error = null) }
-        runCatching {
+        attempt {
             a.save(NoteEdit(d.id, d.title.trim(), d.text.trim(), d.area.wire, d.status.wire, if (d.status == NoteStatus.TEMPORARY) d.expires else null))
         }.onSuccess { n ->
             _state.update { it.copy(open = n, draft = null, busy = false, notice = "Salvata «${n.title}»") }
@@ -186,7 +187,7 @@ class MemoryController(private val api: () -> MemoryApi?) {
     suspend fun delete(id: String) {
         val a = api() ?: return fail(NO_PC)
         _state.update { it.copy(busy = true, error = null) }
-        runCatching { a.delete(id) }
+        attempt { a.delete(id) }
             .onSuccess {
                 _state.update { s -> s.copy(open = null, draft = null, busy = false, notice = "Nota cancellata", review = s.review.filter { it.id != id }) }
                 reloadQuietly()
@@ -197,7 +198,7 @@ class MemoryController(private val api: () -> MemoryApi?) {
     /** "Giusto": what Aurora learned (or marked to verify) becomes a lasting note of the user. */
     suspend fun confirm(id: String) {
         val a = api() ?: return fail(NO_PC)
-        runCatching { a.confirm(id) }
+        attempt { a.confirm(id) }
             .onSuccess { n ->
                 _state.update { s -> s.copy(review = s.review.filter { it.id != id }, notice = "Confermata «${n.title}»", open = if (s.open?.id == id) n else s.open) }
                 reloadQuietly()
@@ -207,13 +208,13 @@ class MemoryController(private val api: () -> MemoryApi?) {
 
     suspend fun sync() {
         val a = api() ?: return fail(NO_PC)
-        runCatching { a.sync() }.onSuccess { st -> _state.update { it.copy(status = st, notice = syncLine(st)) } }.onFailure { e -> fail(explain(e)) }
+        attempt { a.sync() }.onSuccess { st -> _state.update { it.copy(status = st, notice = syncLine(st)) } }.onFailure { e -> fail(explain(e)) }
     }
 
     private suspend fun reloadQuietly() {
         val a = api() ?: return
         val s = _state.value
-        runCatching { a.list(s.query.trim().ifEmpty { null }, s.area.wire, review = false) }
+        attempt { a.list(s.query.trim().ifEmpty { null }, s.area.wire, review = false) }
             .onSuccess { r -> _state.update { it.copy(notes = r.notes, status = r.status) } }
     }
 

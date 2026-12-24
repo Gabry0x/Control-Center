@@ -36,7 +36,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -116,7 +115,7 @@ private fun StatusBadge(status: String) {
 private fun NotesList(onReview: () -> Unit) {
     val mc = LocalContainer.current.memory
     val state by mc.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     OutlinedTextField(
         value = state.query, onValueChange = mc::setQuery, modifier = Modifier.fillMaxWidth(), singleLine = true,
         placeholder = { Text("Cerca nella memoria, es. «affitto»") },
@@ -175,7 +174,7 @@ private fun NoteCard(n: MemoryNote, onClick: () -> Unit) {
 @Composable
 private fun NoteView(n: MemoryNote) {
     val mc = LocalContainer.current.memory
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     var deleting by remember { mutableStateOf(false) }
     TextButton(onClick = mc::close) {
         Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, modifier = Modifier.size(18.dp))
@@ -230,7 +229,7 @@ private fun NoteView(n: MemoryNote) {
 private fun NoteEditor() {
     val mc = LocalContainer.current.memory
     val state by mc.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     val d = state.draft ?: return
     TextButton(onClick = mc::close) {
         Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, modifier = Modifier.size(18.dp))
@@ -267,7 +266,7 @@ private fun NoteEditor() {
 private fun ReviewView(onBack: () -> Unit) {
     val mc = LocalContainer.current.memory
     val state by mc.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     var deleting by remember { mutableStateOf<MemoryNote?>(null) }
     LaunchedEffect(Unit) { mc.loadReview() }
     TextButton(onClick = onBack) {

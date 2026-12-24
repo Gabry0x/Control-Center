@@ -233,6 +233,7 @@ data class FridgeEdit(val id: String? = null, val name: String = "", val date: S
 class FridgeController(private val api: () -> FridgeApi?, private val today: () -> LocalDate = { LocalDate.now() }) {
     private val _state = MutableStateFlow(FridgeUiState())
     val state: StateFlow<FridgeUiState> = _state.asStateFlow()
+    private inline fun <T> attempt(block: () -> T): Result<T> = request({ _state.update { it.copy(busy = false) } }, block)
     private var lastDate: LocalDate? = null
     private var sameDate = 0
 
@@ -241,7 +242,7 @@ class FridgeController(private val api: () -> FridgeApi?, private val today: () 
     suspend fun load() {
         val a = api() ?: return fail(NO_PC)
         _state.update { it.copy(busy = true, error = null) }
-        runCatching { a.list() }
+        attempt { a.list() }
             .onSuccess { l -> _state.update { it.copy(items = l.items, busy = false, loaded = true) } }
             .onFailure { e -> fail(MemoryController.explain(e)) }
     }
@@ -257,7 +258,7 @@ class FridgeController(private val api: () -> FridgeApi?, private val today: () 
         val s = _state.value.scan ?: return
         if (s.barcode != null || !isBarcode(code)) return
         updateScan { it.copy(barcode = code, lookingUp = true) }
-        val name = runCatching { api()?.product(code) }.getOrNull()
+        val name = attempt { api()?.product(code) }.getOrNull()
         updateScan { d ->
             if (name?.found == true && !name.name.isNullOrBlank() && d.name.isBlank()) d.copy(name = name.name, lookingUp = false)
             else d.copy(lookingUp = false, unknownProduct = d.name.isBlank())
@@ -326,7 +327,7 @@ class FridgeController(private val api: () -> FridgeApi?, private val today: () 
     private suspend fun call(work: suspend (FridgeApi) -> Unit) {
         val a = api() ?: return fail(NO_PC)
         _state.update { it.copy(busy = true, error = null) }
-        runCatching { work(a) }
+        attempt { work(a) }
             .onSuccess { _state.update { it.copy(busy = false) } }
             .onFailure { e -> fail(MemoryController.explain(e)) }
     }

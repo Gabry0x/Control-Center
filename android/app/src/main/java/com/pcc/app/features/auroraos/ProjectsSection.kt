@@ -37,7 +37,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -149,7 +148,7 @@ private fun ProjectView(p: ProjectInfo, onNote: (id: String?, title: String) -> 
     val memory = LocalContainer.current.memory
     var related by remember(p.id) { mutableStateOf<List<com.pcc.core.commands.MemoryNote>?>(null) }
     LaunchedEffect(p.id, p.notes) { related = memory.related(p.name, p.notes) }
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     val today = remember { LocalDate.now() }
     var deleting by remember { mutableStateOf(false) }
     val g = pc.groups(p)
@@ -212,7 +211,7 @@ private fun ProjectView(p: ProjectInfo, onNote: (id: String?, title: String) -> 
 private fun TaskGroup(title: String, tint: Color, tasks: List<ProjectTaskInfo>, today: LocalDate) {
     if (tasks.isEmpty()) return
     val pc = LocalContainer.current.projects
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     Text(title.uppercase(), color = tint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
     tasks.forEach { t ->
         Row(
@@ -242,7 +241,7 @@ private fun TaskGroup(title: String, tint: Color, tasks: List<ProjectTaskInfo>, 
 private fun TaskDialog() {
     val pc = LocalContainer.current.projects
     val state by pc.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     val d = state.task ?: return
     AlertDialog(
         onDismissRequest = pc::closeTask,
@@ -274,7 +273,7 @@ private fun TaskDialog() {
 private fun ProjectDialog() {
     val pc = LocalContainer.current.projects
     val state by pc.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     val d = state.project ?: return
     AlertDialog(
         onDismissRequest = pc::closeProject,

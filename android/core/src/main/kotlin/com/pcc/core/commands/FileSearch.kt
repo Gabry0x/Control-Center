@@ -154,6 +154,7 @@ data class FilesUiState(
 class FileSearchController(private val api: () -> FilesApi?) {
     private val _state = MutableStateFlow(FilesUiState())
     val state: StateFlow<FilesUiState> = _state.asStateFlow()
+    private inline fun <T> attempt(block: () -> T): Result<T> = request({ _state.update { it.copy(busy = false) } }, block)
     private var pending: Pair<ActionDefinition, String>? = null
 
     fun setQuery(q: String) = _state.update { it.copy(query = q.take(200)) }
@@ -168,7 +169,7 @@ class FileSearchController(private val api: () -> FilesApi?) {
         if (s.query.isBlank()) return _state.update { it.copy(results = emptyList(), searched = false) }
         val a = api() ?: return fail(NO_PC)
         _state.update { it.copy(busy = true, error = null) }
-        runCatching { a.search(s.query.trim(), s.kind.wire, if (s.lastMonth) 31 else null) }
+        attempt { a.search(s.query.trim(), s.kind.wire, if (s.lastMonth) 31 else null) }
             .onSuccess { r -> _state.update { it.copy(results = r, searched = true, busy = false) } }
             .onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
@@ -179,21 +180,21 @@ class FileSearchController(private val api: () -> FilesApi?) {
     suspend fun reindex() = folderCall { it.reindex() }
     suspend fun clearIndex() {
         val a = api() ?: return fail(NO_PC)
-        runCatching { a.clearIndex() }.onSuccess { loadFolders(); _state.update { it.copy(notice = "Indice cancellato: lo ricreo dalle cartelle autorizzate") } }
+        attempt { a.clearIndex() }.onSuccess { loadFolders(); _state.update { it.copy(notice = "Indice cancellato: lo ricreo dalle cartelle autorizzate") } }
             .onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
     suspend fun setOptions(o: FileSearchOptions) { folderCall { it.setOptions(o) }; loadMeaning() }
 
     suspend fun loadMeaning() {
         val a = api() ?: return
-        runCatching { a.meaning() }.onSuccess { m -> _state.update { it.copy(meaning = m) } }
+        attempt { a.meaning() }.onSuccess { m -> _state.update { it.copy(meaning = m) } }
     }
 
     /** "Trova foto simili": the PC compares stored vectors, so this is quick and loads no model. */
     suspend fun similar(f: FoundFile) {
         val a = api() ?: return fail(NO_PC)
         _state.update { it.copy(busy = true, error = null, selected = null) }
-        runCatching { a.similar(f.id, if (f.picture) FileKind.IMAGES.wire else null) }
+        attempt { a.similar(f.id, if (f.picture) FileKind.IMAGES.wire else null) }
             .onSuccess { r ->
                 _state.update { it.copy(results = r, searched = true, busy = false, similarTo = f,
                     notice = if (r.isEmpty()) "Nessun file simile: forse il PC non l'ha ancora guardato" else null) }
@@ -207,7 +208,7 @@ class FileSearchController(private val api: () -> FilesApi?) {
     suspend fun thumbnail(f: FoundFile): ByteArray? {
         if (!f.picture) return null
         val a = api() ?: return null
-        return runCatching { a.thumbnail(f.id) }.getOrNull()
+        return attempt { a.thumbnail(f.id) }.getOrNull()
     }
 
     /** Turns search in pictures on (and starts the 740M download if missing) or off. */
@@ -220,19 +221,19 @@ class FileSearchController(private val api: () -> FilesApi?) {
 
     suspend fun downloadPicturesModel() {
         val a = api() ?: return fail(NO_PC)
-        runCatching { a.pullMeaningModel(images = true) }.onSuccess { m -> _state.update { it.copy(meaning = m, error = null) } }
+        attempt { a.pullMeaningModel(images = true) }.onSuccess { m -> _state.update { it.copy(meaning = m, error = null) } }
             .onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
 
     suspend fun downloadMeaningModel() {
         val a = api() ?: return fail(NO_PC)
-        runCatching { a.pullMeaningModel() }.onSuccess { m -> _state.update { it.copy(meaning = m, error = null) } }
+        attempt { a.pullMeaningModel() }.onSuccess { m -> _state.update { it.copy(meaning = m, error = null) } }
             .onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
 
     suspend fun browse(path: String?) {
         val a = api() ?: return fail(NO_PC)
-        runCatching { a.browse(path) }.onSuccess { b -> _state.update { it.copy(browse = b, error = null) } }.onFailure { e -> fail(CommandCenterController.explain(e)) }
+        attempt { a.browse(path) }.onSuccess { b -> _state.update { it.copy(browse = b, error = null) } }.onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
 
     fun closeBrowse() = _state.update { it.copy(browse = null) }
@@ -264,7 +265,7 @@ class FileSearchController(private val api: () -> FilesApi?) {
     private suspend fun run(action: ActionDefinition, token: String? = null) {
         val a = api() ?: return fail(NO_PC)
         _state.update { it.copy(busy = true, error = null, notice = null) }
-        runCatching { a.execute(action, token) }
+        attempt { a.execute(action, token) }
             .onSuccess { r ->
                 when {
                     r.status == ActionStatus.CONFIRMATION_REQUIRED && r.confirmationToken != null -> {
@@ -284,7 +285,7 @@ class FileSearchController(private val api: () -> FilesApi?) {
     private suspend fun folderCall(call: suspend (FilesApi) -> SearchFolders) {
         val a = api() ?: return fail(NO_PC)
         _state.update { it.copy(busy = true, error = null) }
-        runCatching { call(a) }
+        attempt { call(a) }
             .onSuccess { f -> _state.update { it.copy(folders = f, busy = false) } }
             .onFailure { e -> fail(if (e is HttpException && e.status == 400) e.message ?: "Cartella non valida" else CommandCenterController.explain(e)) }
     }

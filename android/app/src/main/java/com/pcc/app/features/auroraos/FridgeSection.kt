@@ -2,6 +2,7 @@ package com.pcc.app.features.auroraos
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -49,11 +50,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextRange
@@ -103,6 +104,9 @@ fun FridgeSection(online: Boolean) {
     }
 
     LaunchedEffect(online) { if (online) fc.load() }
+    CloseScanOnLeave()
+    // Declared after the tab's own back, so it wins: «indietro» closes the camera and shows the list again.
+    BackHandler(enabled = state.scan != null) { fc.cancelScan() }
 
     if (!online) {
         Text(FridgeController.NO_PC + ".", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -149,7 +153,7 @@ fun FridgeSection(online: Boolean) {
 private fun Group(title: String, items: List<FridgeItemInfo>, color: Color) {
     if (items.isEmpty()) return
     val fc = LocalContainer.current.fridge
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     PccCard(Modifier.fillMaxWidth()) {
         HudLabel("$title · ${items.size}", color = color)
         items.forEach { i ->
@@ -179,6 +183,7 @@ fun FridgeScanDialog(onClosed: (String?) -> Unit) {
     val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) { fc.startScan(); started = true } else onClosed("Senza fotocamera puoi dirlo ad Aurora: «ho messo in frigo la mozzarella, scade il 28».")
     }
+    CloseScanOnLeave()
     LaunchedEffect(Unit) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { fc.startScan(); started = true }
         else askCamera.launch(Manifest.permission.CAMERA)
@@ -194,6 +199,19 @@ fun FridgeScanDialog(onClosed: (String?) -> Unit) {
             state.error?.let { Text(it, color = Tokens.warn, style = MaterialTheme.typography.bodyMedium) }
             ScanCard()
         }
+    }
+}
+
+/**
+ * The scanner belongs to the screen that opened it: leaving that screen closes it, so coming back shows the list and
+ * not the camera again. Turning the phone only rebuilds the screen, and the scan goes on.
+ */
+@Composable
+private fun CloseScanOnLeave() {
+    val fc = LocalContainer.current.fridge
+    val activity = LocalContext.current as? android.app.Activity
+    DisposableEffect(Unit) {
+        onDispose { if (activity?.isChangingConfigurations != true) fc.cancelScan() }
     }
 }
 
@@ -218,7 +236,7 @@ private fun DateField(value: String, onChange: (String) -> Unit) {
 private fun ScanCard() {
     val fc = LocalContainer.current.fridge
     val state by fc.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     val d = state.scan ?: return
     var typed by remember { mutableStateOf("") }
 
@@ -228,7 +246,7 @@ private fun ScanCard() {
             IconButton(onClick = fc::cancelScan) { Icon(Icons.Rounded.Close, "Annulla") }
         }
         if (d.step != ScanStep.REVIEW && !d.manualDate) {
-            Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).background(Color.Black, RoundedCornerShape(Tokens.radiusM))) {
+            Box(Modifier.fillMaxWidth().aspectRatio(4f / 3f).clipToBounds().background(Color.Black, RoundedCornerShape(Tokens.radiusM))) {
                 CameraReader(
                     onBarcode = { code -> scope.launch { fc.onBarcode(code) } },
                     onText = { text, lines -> fc.onText(text, lines) },
@@ -284,7 +302,14 @@ private fun CameraReader(onBarcode: (String) -> Unit, onText: (String, List<Pair
             .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E).build())
     }
     val texts = remember { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
-    val previewView = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
+    // COMPATIBLE (a TextureView) stays inside its box: the default SurfaceView, cropped to fill it, can draw over the
+    // close button and the page's «indietro», leaving no way out of the camera.
+    val previewView = remember {
+        PreviewView(context).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
 
     DisposableEffect(owner) {
         val future = ProcessCameraProvider.getInstance(context)
@@ -337,7 +362,7 @@ private fun analyze(
 private fun EditDialog() {
     val fc = LocalContainer.current.fridge
     val state by fc.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     val e = state.edit ?: return
     val item = state.items.firstOrNull { it.id == e.id }
     AlertDialog(

@@ -39,7 +39,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,7 +69,7 @@ import kotlinx.coroutines.launch
 fun DocumentsSection(online: Boolean) {
     val dc = LocalContainer.current.documents
     val state by dc.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     var creating by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(online) { if (online) { dc.loadModel(); dc.loadFolders() } }
@@ -130,7 +129,7 @@ fun DocumentsSection(online: Boolean) {
 @Composable
 private fun ModelCard(model: LocalModelInfo?) {
     val dc = LocalContainer.current.documents
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     var choosing by rememberSaveable { mutableStateOf(false) }
     if (model == null) return
     if (model.ready && model.pulling == null && !choosing) {
@@ -197,7 +196,7 @@ private fun ModelCard(model: LocalModelInfo?) {
 @Composable
 private fun CloudOffer(state: DocumentsUiState) {
     val dc = LocalContainer.current.documents
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     PccCard(Modifier.fillMaxWidth()) {
         Text("Il documento è rimasto sul PC", style = MaterialTheme.typography.titleMedium)
         Text("Sul PC non c'è ancora il modello locale. Puoi installarlo qui sopra, oppure mandare il testo al servizio AI online solo per questa richiesta: " +
@@ -261,7 +260,7 @@ private fun DocumentPicker(state: DocumentsUiState) {
 @Composable
 private fun AnalyzeView(state: DocumentsUiState) {
     val dc = LocalContainer.current.documents
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     // Also after a proposal made online (when the local model is missing): the projects to choose from.
     LaunchedEffect(state.proposal != null) { if (state.proposal != null && state.projects.isEmpty()) dc.loadProjects() }
     DocumentPicker(state)
@@ -379,7 +378,7 @@ private fun KeyValue(k: String, v: String) {
 @Composable
 private fun CreateView(state: DocumentsUiState) {
     val dc = LocalContainer.current.documents
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     PccCard(Modifier.fillMaxWidth()) {
         HudLabel("Nuovo documento")
         OutlinedTextField(

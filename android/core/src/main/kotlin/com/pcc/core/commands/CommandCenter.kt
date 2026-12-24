@@ -107,6 +107,7 @@ data class CommandUiState(
 class CommandCenterController(private val api: () -> CommandApi?) {
     private val _state = MutableStateFlow(CommandUiState())
     val state: StateFlow<CommandUiState> = _state.asStateFlow()
+    private inline fun <T> attempt(block: () -> T): Result<T> = request({ _state.update { it.copy(busy = false) } }, block)
     private var pendingToken: String? = null
 
     fun setText(text: String) = _state.update { it.copy(text = text.take(MAX_LENGTH), plan = null, run = null, error = null) }
@@ -114,13 +115,13 @@ class CommandCenterController(private val api: () -> CommandApi?) {
     suspend fun refreshSuggestions() {
         val a = api() ?: return
         val text = _state.value.text
-        val list = runCatching { a.suggest(text) }.getOrDefault(emptyList())
+        val list = attempt { a.suggest(text) }.getOrDefault(emptyList())
         if (_state.value.text == text) _state.update { it.copy(suggestions = list) }
     }
 
     suspend fun loadHistory() {
         val a = api() ?: return
-        runCatching { a.history(20) }.onSuccess { h -> _state.update { it.copy(history = h) } }
+        attempt { a.history(20) }.onSuccess { h -> _state.update { it.copy(history = h) } }
     }
 
     /** Shows what the command will do. Nothing runs on the PC. */
@@ -129,7 +130,7 @@ class CommandCenterController(private val api: () -> CommandApi?) {
         if (t.isEmpty() || _state.value.busy) return
         val a = api() ?: return fail("Collega un PC per usare i comandi")
         _state.update { it.copy(text = t, busy = true, plan = null, run = null, error = null) }
-        runCatching { a.plan(t) }
+        attempt { a.plan(t) }
             .onSuccess { p -> _state.update { it.copy(busy = false, plan = p, error = if (p.steps.isEmpty()) p.note ?: "Comando non capito" else null) } }
             .onFailure { e -> fail(explain(e)) }
     }
@@ -163,7 +164,7 @@ class CommandCenterController(private val api: () -> CommandApi?) {
     private suspend fun execute(p: CommandPlan, token: String?) {
         val a = api() ?: return fail("Collega un PC per usare i comandi")
         _state.update { it.copy(busy = true, error = null) }
-        runCatching { a.run(p.id, token) }
+        attempt { a.run(p.id, token) }
             .onSuccess { r ->
                 if (r.status == CommandRunStatus.CONFIRMATION_REQUIRED && r.confirmationToken != null) {
                     pendingToken = r.confirmationToken

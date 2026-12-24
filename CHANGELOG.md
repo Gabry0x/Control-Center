@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.7.3](#473---2026-12-24) | 2026-12-24 | Frigo: dalla fotocamera si torna alla lista |
 | [4.7.2](#472---2026-12-24) | 2026-12-24 | Frigo: le «/» della data di scadenza si mettono da sole |
 | [4.7.1](#471---2026-12-24) | 2026-12-24 | Le Lezioni si aprono subito e dicono se l'agent sul PC è vecchio |
 | [4.7.0](#470---2026-12-24) | 2026-12-24 | Lezioni universitarie spiegate da Aurora; circuiti modificabili a voce, libreria e allenatore di montaggio; nuova interfaccia di Aurora OS |
@@ -82,6 +83,14 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.7.3] - 2026-12-24
+
+Aggiornare l'app.
+
+### Corretto
+
+- Frigo: con la fotocamera aperta si torna alla lista, con «indietro» o con la ✕ (l'immagine della fotocamera poteva coprire i pulsanti). Uscendo dalla sezione la scansione si chiude: rientrando c'è di nuovo la lista, non la fotocamera.
 
 ## [4.7.2] - 2026-12-24
 
@@ -1476,6 +1485,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.7.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.7.3
 [4.7.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.7.2
 [4.7.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.7.1
 [4.7.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.7.0

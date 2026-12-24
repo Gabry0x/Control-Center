@@ -120,11 +120,12 @@ data class AmbientiUiState(
 class AmbientiController(private val api: () -> AmbientiApi?) {
     private val _state = MutableStateFlow(AmbientiUiState())
     val state: StateFlow<AmbientiUiState> = _state.asStateFlow()
+    private inline fun <T> attempt(block: () -> T): Result<T> = request({ _state.update { it.copy(busy = false) } }, block)
     private var pending: Pair<ActionDefinition, String>? = null
 
     suspend fun load() {
         val a = api() ?: return fail("Collega un PC per usare gli ambienti")
-        runCatching { a.list() to runCatching { a.displays() }.getOrDefault(emptyList()) }
+        attempt { a.list() to attempt { a.displays() }.getOrDefault(emptyList()) }
             .onSuccess { (list, displays) -> _state.update { it.copy(list = list, displays = displays, loaded = true, error = null) } }
             .onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
@@ -140,7 +141,7 @@ class AmbientiController(private val api: () -> AmbientiApi?) {
         if (e.name.isBlank()) return fail("Dai un nome all'ambiente")
         if (e.apps.isEmpty() && e.actions.isEmpty()) return fail("Aggiungi almeno un'app")
         busy()
-        runCatching { a.save(e.copy(name = e.name.trim(), apps = e.apps.map { it.copy(application = it.application.trim(), path = it.path?.trim()?.ifBlank { null }) })) }
+        attempt { a.save(e.copy(name = e.name.trim(), apps = e.apps.map { it.copy(application = it.application.trim(), path = it.path?.trim()?.ifBlank { null }) })) }
             .onSuccess { _state.update { it.copy(editing = null, busy = false) }; load() }
             .onFailure { e2 -> fail(if (e2 is HttpException && e2.status == 400) e2.message ?: "Dati non validi" else CommandCenterController.explain(e2)) }
     }
@@ -148,7 +149,7 @@ class AmbientiController(private val api: () -> AmbientiApi?) {
     suspend fun delete(id: String) {
         val a = api() ?: return
         busy()
-        runCatching { a.delete(id) }.onSuccess { _state.update { it.copy(editing = null, busy = false) }; load() }.onFailure { e -> fail(CommandCenterController.explain(e)) }
+        attempt { a.delete(id) }.onSuccess { _state.update { it.copy(editing = null, busy = false) }; load() }.onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
 
     suspend fun activate(ambiente: Ambiente) =
@@ -173,7 +174,7 @@ class AmbientiController(private val api: () -> AmbientiApi?) {
         val a = api() ?: return fail("Collega un PC per usare gli ambienti")
         busy()
         _state.update { it.copy(resultFor = label) }
-        runCatching { a.execute(action, token) }
+        attempt { a.execute(action, token) }
             .onSuccess { r ->
                 if (r.status == ActionStatus.CONFIRMATION_REQUIRED && r.confirmationToken != null) {
                     pending = action to r.confirmationToken

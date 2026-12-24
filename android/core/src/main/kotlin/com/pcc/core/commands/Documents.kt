@@ -122,6 +122,7 @@ data class DocumentsUiState(
 class DocumentsController(private val api: () -> DocumentsApi?, private val files: () -> FilesApi?, private val projects: () -> ProjectsApi? = { null }) {
     private val _state = MutableStateFlow(DocumentsUiState())
     val state: StateFlow<DocumentsUiState> = _state.asStateFlow()
+    private inline fun <T> attempt(block: () -> T): Result<T> = request({ _state.update { it.copy(busy = false) } }, block)
     private var pending: Pair<ActionDefinition, String>? = null
     /** The last analysis asked, to repeat it online when the user agrees. */
     private var lastAsked: ActionDefinition? = null
@@ -153,7 +154,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
         val q = _state.value.pickQuery.trim()
         if (q.isEmpty()) return _state.update { it.copy(pickResults = emptyList()) }
         val f = files() ?: return fail(NO_PC)
-        runCatching { f.search(q, null, null) }
+        attempt { f.search(q, null, null) }
             .onSuccess { r -> _state.update { it.copy(pickResults = r.filter { x -> canRead(x) }) } }
             .onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
@@ -165,7 +166,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
     suspend fun downloadModel() = modelCall { it.pull() }
     suspend fun installOllama() {
         val a = api() ?: return fail(NO_PC)
-        runCatching { a.installOllama() }
+        attempt { a.installOllama() }
             .onSuccess { _state.update { it.copy(notice = if (it.model?.strata == true) "Ho aperto la pagina di Strata sul PC" else "Ho aperto la pagina di Ollama sul PC: installalo, poi torna qui e scarica il modello") } }
             .onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
@@ -173,7 +174,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
     /** Authorised folders, the only places a new document can go. */
     suspend fun loadFolders() {
         val f = files() ?: return
-        runCatching { f.folders() }.onSuccess { r ->
+        attempt { f.folders() }.onSuccess { r ->
             _state.update { s -> s.copy(folders = r.folders, folder = s.folder.ifBlank { r.folders.firstOrNull()?.name.orEmpty() }) }
         }
     }
@@ -222,7 +223,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
 
     suspend fun loadProjects() {
         val p = projects() ?: return
-        runCatching { p.overview() }.onSuccess { o ->
+        attempt { p.overview() }.onSuccess { o ->
             val active = o.projects.filter { it.status == ProjectStatus.ACTIVE.wire }
             _state.update { s ->
                 s.copy(projects = active, targetProject = s.targetProject?.takeIf { id -> active.any { it.id == id } } ?: active.firstOrNull()?.id,
@@ -246,7 +247,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
         val p = projects() ?: return fail(NO_PC)
         if (s.targetProject == null && s.newProject.isBlank()) return fail("Scrivi il nome del nuovo progetto")
         _state.update { it.copy(busy = true, error = null, notice = null) }
-        runCatching {
+        attempt {
             val id = s.targetProject ?: p.create(s.newProject.trim(), null, null).id
             p.addTasks(id, chosen.map { NewTask(it.title, it.due, source = "documento «${doc.name}»") })
         }.onSuccess { project ->
@@ -292,7 +293,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
         var added = 0
         var problem: String? = null
         for (d in s.dates) {
-            val r = runCatching {
+            val r = attempt {
                 a.execute(ActionDefinition(type = "calendar.create_event", parameters = buildJsonObject {
                     put("summary", eventTitle(d, doc))
                     put("start", d.date)
@@ -319,7 +320,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
     private suspend fun run(action: ActionDefinition, token: String? = null) {
         val a = api() ?: return fail(NO_PC)
         _state.update { it.copy(busy = true, error = null, notice = null, cloudOffer = false) }
-        val r = runCatching { a.execute(action, token) }.getOrElse { e -> return fail(CommandCenterController.explain(e)) }
+        val r = attempt { a.execute(action, token) }.getOrElse { e -> return fail(CommandCenterController.explain(e)) }
         when {
             r.status == ActionStatus.CONFIRMATION_REQUIRED && r.confirmationToken != null -> {
                 pending = action to r.confirmationToken
@@ -328,7 +329,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
             r.isSuccess -> _state.update { apply(it, action, r) }
             else -> {
                 val local = action.parameters["cloud"]?.jsonPrimitive?.booleanOrNull != true
-                val model = runCatching { a.model() }.getOrNull()
+                val model = attempt { a.model() }.getOrNull()
                 val offer = local && action.type !in setOf("documents.create", "documents.remember") && model != null && !model.ready
                 _state.update {
                     it.copy(busy = false, model = model ?: it.model, cloudOffer = offer,
@@ -340,7 +341,7 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
 
     private suspend fun modelCall(call: suspend (DocumentsApi) -> LocalModelInfo) {
         val a = api() ?: return fail(NO_PC)
-        runCatching { call(a) }
+        attempt { call(a) }
             .onSuccess { m -> _state.update { it.copy(model = m) } }
             .onFailure { e -> fail(if (e is com.pcc.core.net.HttpException && e.status == 400) e.message ?: "Modello non valido" else CommandCenterController.explain(e)) }
     }

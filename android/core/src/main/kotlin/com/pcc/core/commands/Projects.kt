@@ -120,6 +120,7 @@ data class ProjectsUiState(
 class ProjectsController(private val api: () -> ProjectsApi?, private val today: () -> LocalDate = { LocalDate.now() }) {
     private val _state = MutableStateFlow(ProjectsUiState())
     val state: StateFlow<ProjectsUiState> = _state.asStateFlow()
+    private inline fun <T> attempt(block: () -> T): Result<T> = request({ _state.update { it.copy(busy = false) } }, block)
 
     fun setFilter(f: ProjectStatus) = _state.update { it.copy(filter = f) }
     fun open(id: String?) = _state.update { it.copy(openId = id, task = null, error = null) }
@@ -140,7 +141,7 @@ class ProjectsController(private val api: () -> ProjectsApi?, private val today:
     suspend fun load() {
         val a = api() ?: return fail(NO_PC)
         _state.update { it.copy(busy = true, error = null) }
-        runCatching { a.overview() }
+        attempt { a.overview() }
             .onSuccess { o -> _state.update { it.copy(projects = o.projects, agenda = o.agenda, busy = false, loaded = true) } }
             .onFailure { e -> fail(MemoryController.explain(e)) }
     }
@@ -187,7 +188,7 @@ class ProjectsController(private val api: () -> ProjectsApi?, private val today:
     private suspend fun call(work: suspend (ProjectsApi) -> Unit) {
         val a = api() ?: return fail(NO_PC)
         _state.update { it.copy(busy = true, error = null) }
-        runCatching { work(a) }
+        attempt { work(a) }
             .onSuccess { load() }
             .onFailure { e -> fail(MemoryController.explain(e)) }
     }

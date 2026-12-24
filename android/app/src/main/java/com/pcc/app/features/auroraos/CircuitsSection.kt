@@ -36,7 +36,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,7 +64,7 @@ import kotlinx.coroutines.launch
 fun CircuitsSection(online: Boolean) {
     val cc = LocalContainer.current.circuits
     val state by cc.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
 
     LaunchedEffect(online) { if (online) cc.load() }
     var renaming by remember { mutableStateOf<CircuitEntry?>(null) }
@@ -129,7 +128,7 @@ private fun OpenCircuit(page: CircuitPage) {
     val cc = container.circuits
     val state by cc.state.collectAsStateWithLifecycle()
     val asking by container.jarvis.asking.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     val steps = state.steps
     if (steps != null) {
         val voice = container.jarvis.voice

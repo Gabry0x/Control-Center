@@ -65,7 +65,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -107,7 +106,7 @@ fun FilesSection(online: Boolean, onAnalyze: (FoundFile) -> Unit = {}) {
     val c = LocalContainer.current
     val fc = c.files
     val state by fc.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     var showFolders by remember { mutableStateOf(false) }
 
     LaunchedEffect(online) { if (online) fc.loadFolders() }
@@ -273,7 +272,7 @@ private fun ResultCard(f: FoundFile, onClick: () -> Unit) {
 @Composable
 private fun FileActions(f: FoundFile, folders: SearchFolders?, meaningOn: Boolean, onDismiss: () -> Unit, onAnalyze: () -> Unit) {
     val fc = LocalContainer.current.files
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     val changes = folders?.options?.allowChanges == true
     var ask by remember { mutableStateOf<FileChangeKind?>(null) }
     var locked by remember { mutableStateOf(false) }
@@ -339,7 +338,7 @@ private fun ActionRow(icon: ImageVector, label: String, note: String?, dim: Bool
 private fun FoldersView(onBack: () -> Unit) {
     val fc = LocalContainer.current.files
     val state by fc.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
+    val scope = LocalContainer.current.scope // a request goes on if the screen is left
     var removing by remember { mutableStateOf<String?>(null) }
     var enableChanges by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
