@@ -110,6 +110,7 @@ private fun LessonsScreen(onClose: () -> Unit) {
     var dock by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(AuroraMode.STANDBY) }
     var sentence by remember { mutableStateOf("") }
+    var script by remember { mutableStateOf("") }
     var web by remember { mutableStateOf<WebView?>(null) }
     var listening by remember { mutableStateOf<String?>(null) }
     var upload by remember { mutableStateOf<Upload?>(null) }
@@ -177,10 +178,11 @@ private fun LessonsScreen(onClose: () -> Unit) {
             override fun onSay(id: String, text: String, second: Boolean, upNext: String) =
                 voice.speakLesson(text, second, upNext.ifEmpty { null }) { done(id, true, "") }
             override fun onStopSpeaking() = voice.stop()
-            override fun onMode(showDock: Boolean, name: String, text: String) {
+            override fun onMode(showDock: Boolean, name: String, text: String, whole: String) {
                 dock = showDock
                 mode = when (name) { "speaking" -> AuroraMode.SPEAKING; "thinking" -> AuroraMode.THINKING; "listening" -> AuroraMode.LISTENING; else -> AuroraMode.STANDBY }
                 sentence = text
+                script = whole
                 voice.holdSpeaking(name == "speaking")
             }
             override fun onKeepOn(on: Boolean) { web?.keepScreenOn = on }
@@ -254,7 +256,7 @@ private fun LessonsScreen(onClose: () -> Unit) {
                     },
                     onRelease = { web = null; it.destroy() },
                 )
-                if (dock) LessonDock(mode, sentence, { voice.level.value }, Modifier.fillMaxWidth())
+                if (dock) LessonDock(mode, sentence, script, { voice.level.value }, Modifier.fillMaxWidth())
             }
         }
     }
@@ -267,7 +269,7 @@ private abstract class LessonBridge {
     abstract fun onCall(id: String, method: String, path: String, body: String)
     abstract fun onSay(id: String, text: String, second: Boolean, upNext: String)
     abstract fun onStopSpeaking()
-    abstract fun onMode(showDock: Boolean, name: String, text: String)
+    abstract fun onMode(showDock: Boolean, name: String, text: String, whole: String)
     abstract fun onKeepOn(on: Boolean)
     abstract fun onOpen(url: String)
     abstract fun onListen(id: String)
@@ -276,7 +278,7 @@ private abstract class LessonBridge {
     @JavascriptInterface fun call(id: String, method: String, path: String, body: String) { main.post { onCall(id, method, path, body) } }
     @JavascriptInterface fun say(id: String, text: String, second: Boolean, upNext: String) { main.post { onSay(id, text.take(2000), second, upNext.take(2000)) } }
     @JavascriptInterface fun stopSpeaking() { main.post { onStopSpeaking() } }
-    @JavascriptInterface fun mode(showDock: Boolean, name: String, text: String) { main.post { onMode(showDock, name, text) } }
+    @JavascriptInterface fun mode(showDock: Boolean, name: String, text: String, whole: String) { main.post { onMode(showDock, name, text, whole.take(8000)) } }
     @JavascriptInterface fun keepOn(on: Boolean) { main.post { onKeepOn(on) } }
     @JavascriptInterface fun open(url: String) { main.post { onOpen(url) } }
     @JavascriptInterface fun listen(id: String) { main.post { onListen(id) } }

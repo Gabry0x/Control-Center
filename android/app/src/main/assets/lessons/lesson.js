@@ -20,9 +20,15 @@ let lesson = null, slides = [], i = 0, playing = false, voice = true, full = fal
 const pos = { slide: -1, part: 0, word: 0 };
 const stop = () => { token++; clearInterval(timer); clearTimeout(timer); bridge.stopSpeaking(); };
 // The app draws Aurora's hologram under the page, next to the sentence she is saying.
-let caption = '';
-const mode = (m, text) => { if (text !== undefined) caption = text; bridge.mode(view === 'lesson' || view === 'ask', m, m === 'thinking' || m === 'listening' ? '' : caption); };
-function show(name, html) { view = name; app.innerHTML = html; window.scrollTo(0, 0); mode('idle', ''); bridge.keepOn(name === 'lesson' || name === 'ask'); }
+// "script" is everything she says on this slide, a sentence per line: a tap on the sentence shows it all.
+let caption = '', script = '';
+const mode = (m, text, whole) => {
+  if (text !== undefined) caption = text; if (whole !== undefined) script = whole;
+  const quiet = m === 'thinking' || m === 'listening';
+  bridge.mode(view === 'lesson' || view === 'ask', m, quiet ? '' : caption, quiet ? '' : script);
+};
+const spokenText = s => [...s.steps.map(x => x.say), ...(mate && s.mate ? ['Compagno: ' + s.mate, s.reply || ''] : [])].filter(Boolean).join('\n').replace(/\$/g, '');
+function show(name, html) { view = name; app.innerHTML = html; window.scrollTo(0, 0); mode('idle', '', ''); bridge.keepOn(name === 'lesson' || name === 'ask'); }
 
 // ---- home -----------------------------------------------------------------------------------------------------
 async function home(error) {
@@ -179,7 +185,7 @@ function say(text, second, next) {
 async function narrate(s, box, mine, from, mark) {
   for (let k = from; k < s.steps.length; k++) {
     mark?.(k); point(k, s, box); reveal(k, s, box);
-    mode('speaking', s.steps[k].say);
+    mode('speaking', s.steps[k].say.replace(/\$/g, ''));
     await say(s.steps[k].say, false, s.steps[k + 1]?.say);
     if (mine !== token) return false;
   }
@@ -211,7 +217,7 @@ ${sources}${lesson.hasPicture && (i === 0 || s.schematic) ? '<div class="card"><
   $('fs').onclick = () => { full = true; screen(); }; $('fx').onclick = () => { full = false; screen(); };
   $('ask').onclick = () => { playing = false; ask(); };
   if (asked) $('old').onclick = () => { playing = false; past(); };
-  screen(); restore();
+  screen(); restore(); mode('idle', '', spokenText(s));
   if (pos.word && !pos.part) point(pos.word, s, $('box')); else if (fresh && playing) hide($('box'));
   labels(); if (playing) play(go);
 }
@@ -227,8 +233,8 @@ async function play(go) {
   if (pos.part === 0) { if (!await narrate(s, $('box'), mine, pos.word, k => pos.word = k)) return; pos.part = 1; pos.word = 0; }
   if (mate && s.mate) {
     all($('box')); mateCard(s); $('mt').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    if (pos.part === 1) { mode('speaking', ''); await say(s.mate, true, s.reply); if (mine !== token) return; pos.part = 2; }
-    if (pos.part === 2 && s.reply) { mode('speaking', s.reply); await say(s.reply, false); if (mine !== token) return; pos.part = 3; }
+    if (pos.part === 1) { mode('speaking', 'Compagno: ' + s.mate.replace(/\$/g, '')); await say(s.mate, true, s.reply); if (mine !== token) return; pos.part = 2; }
+    if (pos.part === 2 && s.reply) { mode('speaking', s.reply.replace(/\$/g, '')); await say(s.reply, false); if (mine !== token) return; pos.part = 3; }
   }
   mode('idle');
   timer = setTimeout(() => { if (mine === token && i < slides.length - 1) go(i + 1); else if (mine === token) { playing = false; showLesson(); } }, 1400);
@@ -242,9 +248,9 @@ function answerView(question, s) {
   const src = $('an').querySelector('.src');
   for (const x of s.sources || []) { const b = document.createElement('button'); b.textContent = x.title || x.url; b.onclick = () => bridge.open(x.url); src.append(b); }
   const go = async () => {
-    stop(); const mine = token;
+    stop(); const mine = token; mode('idle', '', spokenText(s));
     for (let k = 0; k < s.steps.length; k++) {
-      point(k, s, ab); reveal(k, s, ab); mode('speaking', s.steps[k].say);
+      point(k, s, ab); reveal(k, s, ab); mode('speaking', s.steps[k].say.replace(/\$/g, ''));
       await say(s.steps[k].say, false, s.steps[k + 1]?.say);
       if (mine !== token) return;
     }
