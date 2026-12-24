@@ -175,7 +175,7 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
 
     private const string Level =
         "Sei un docente universitario e scrivi in italiano per studenti universitari: terminologia corretta, definizioni precise, ipotesi e limiti di validità, " +
-        "passaggi che spiegano il perché (dimostrazioni o derivazioni dove servono) ed esempi numerici svolti. Niente frasi generiche o divulgative. " +
+        "derivazioni passo per passo a partire da un modello con le sue ipotesi, esempi numerici svolti e, per i problemi di progetto, la verifica nel caso peggiore. Niente frasi generiche o divulgative. " +
         "Non inventare: se non sei sicuro di un dato, lascialo fuori. ";
     private const int QuizQuestions = 8;
     private const string QuizShape =
