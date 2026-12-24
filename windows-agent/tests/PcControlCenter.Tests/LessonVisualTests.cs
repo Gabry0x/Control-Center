@@ -52,6 +52,25 @@ public class LessonVisualTests : IDisposable
         Assert.NotEmpty(bad.Problem!);
     }
 
+    [Fact]
+    public void Each_sentence_points_only_at_what_the_slide_has()
+    {
+        var lesson = new Lesson();
+        LessonService.Fill(lesson, """
+            {"cards":[{"title":"t","points":["p"],
+              "circuit":{"parts":[{"id":"V1","type":"vdc","value":"10"},{"id":"R1","type":"resistor","value":"1k"},{"id":"G","type":"ground"}],"wires":[["V1.+","R1.1"],["R1.2","G.G"],["V1.-","G.G"]]},
+              "chart":{"from":0,"to":10,"series":[{"name":"a","expr":"x"}]},
+              "steps":[{"say":"Questa resistenza.","part":"R1","point":1},{"say":"Qui.","part":"C9","from":2,"to":50,"axis":"y","point":7},{"say":""}]}]}
+            """, 5, false);
+        var card = Assert.Single(lesson.Cards);
+        Assert.Contains("data-part=\"R1\"", card.Schematic);
+        Assert.Equal("Questa resistenza. Qui.", card.Speech);
+        Assert.Equal(("R1", 1), (card.Steps[0].Part, card.Steps[0].Point));
+        Assert.Null(card.Steps[1].Part);
+        Assert.Null(card.Steps[1].Point);
+        Assert.Equal((2.0, 10.0, "y"), (card.Steps[1].From, card.Steps[1].To, card.Steps[1].Axis));
+    }
+
     private sealed class Model(List<string> asked) : ITextModel
     {
         public string Name => "finto";

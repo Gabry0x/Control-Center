@@ -235,7 +235,8 @@ public static partial class Schematic
                 paths[row[t.Net]].Append(t.At is At.Top or At.Bottom ? $"M{N(px)} {N(py)}V{N(line)}" : $"M{N(px)} {N(py)}H{N(at)}V{N(line)}");
                 attach[row[t.Net]].Add(at);
             }
-            symbols.Append(Symbol(d, e));
+            // Each part is a group of its own, so a page can point at it ("this capacitor").
+            symbols.Append(e.Shape == "two" ? Symbol(d, e) : $"<g data-part=\"{E(e.Parts[0].Id)}\">\n{Symbol(d, e)}</g>\n");
         }
 
         var dots = new StringBuilder();
@@ -477,10 +478,12 @@ public static partial class Schematic
                 {
                     var p = e.Parts[i];
                     var y = e.Centres[i];
+                    s.Append($"<g data-part=\"{E(p.Id)}\">\n");
                     if (i > 0 && y - 42 > e.Centres[i - 1] + 42) Line($"M{N(cx)} {N(e.Centres[i - 1] + 42)}V{N(y - 42)}");
                     var upper = i < e.Upper.Count ? e.Upper[i] : "";
                     Two(p, y, upper);
                     Name(cx + (p.Type is "vdc" or "vac" or "pwm" or "idc" ? 44 : 27), y, p);
+                    s.Append("</g>\n");
                 }
                 break;
             case "bjt":

@@ -17,6 +17,8 @@ public sealed class LessonCard
     public string? Schematic { get; set; }
     /// <summary>The web pages the slide was written from.</summary>
     public List<LessonSource> Sources { get; set; } = new();
+    /// <summary>The explanation sentence by sentence, with what to point at; empty = only <see cref="Speech"/>.</summary>
+    public List<LessonStep> Steps { get; set; } = new();
     public string Speech { get; set; } = "";
     /// <summary>A question or objection of the classmate, said in a second voice.</summary>
     public string? Mate { get; set; }

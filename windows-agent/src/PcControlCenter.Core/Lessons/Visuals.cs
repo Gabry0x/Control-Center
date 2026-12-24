@@ -22,6 +22,24 @@ public sealed class LessonSeries
     public List<double?> Values { get; set; } = new();
 }
 
+/// <summary>One sentence of the explanation and what is circled or lit on the slide while it is said.</summary>
+public sealed class LessonStep
+{
+    public string Say { get; set; } = "";
+    /// <summary>A component of the schematic.</summary>
+    public string? Part { get; set; }
+    /// <summary>A stretch of the chart's x axis; only <see cref="From"/> = one instant.</summary>
+    public double? From { get; set; }
+    public double? To { get; set; }
+    /// <summary>A value on the chart's y axis.</summary>
+    public double? Level { get; set; }
+    /// <summary>"x" or "y": an axis of the chart.</summary>
+    public string? Axis { get; set; }
+    /// <summary>A bullet of the slide, from 1.</summary>
+    public int? Point { get; set; }
+    public bool Formula { get; set; }
+}
+
 /// <summary>A web page a slide was written from.</summary>
 public sealed record LessonSource(string Title, string Url);
 
@@ -69,6 +87,34 @@ public static class Visuals
             return errors.Count == 0 ? (Circuits.Schematic.Plain(d), null) : (null, string.Join("; ", errors));
         }
         catch (FormatException e) { return (null, e.Message); }
+    }
+
+    public const int MaxSteps = 14;
+
+    /// <summary>The sentences with their pointers; a pointer to something the slide does not have is dropped, the sentence stays.</summary>
+    public static List<LessonStep> Steps(JsonNode? n, LessonChart? chart, string? schematic, int points, bool formula)
+    {
+        var steps = new List<LessonStep>();
+        foreach (var o in (n as JsonArray)?.OfType<JsonObject>() ?? Enumerable.Empty<JsonObject>())
+        {
+            var say = Text(o["say"], 400);
+            if (say.Length == 0) continue;
+            var step = new LessonStep { Say = say, Formula = formula && o["formula"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) == true };
+            var part = Text(o["part"], 16);
+            if (part.Length > 0 && schematic?.Contains($"data-part=\"{part}\"", StringComparison.Ordinal) == true) step.Part = part;
+            if (Number(o["point"]) is { } p && p >= 1 && p <= points) step.Point = (int)p;
+            if (chart is not null)
+            {
+                var (from, to) = (Number(o["from"]), Number(o["to"]));
+                if (from >= chart.From && from <= chart.To) (step.From, step.To) = (from, to > from ? Math.Min(to.Value, chart.To) : null);
+                step.Level = Number(o["level"]);
+                var axis = Text(o["axis"], 1).ToLowerInvariant();
+                if (axis is "x" or "y") step.Axis = axis;
+            }
+            steps.Add(step);
+            if (steps.Count == MaxSteps) break;
+        }
+        return steps;
     }
 
     private static double? Number(JsonNode? n) =>
