@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.7.1](#471---2026-12-24) | 2026-12-24 | Le Lezioni si aprono subito e dicono se l'agent sul PC è vecchio |
 | [4.7.0](#470---2026-12-24) | 2026-12-24 | Lezioni universitarie spiegate da Aurora; circuiti modificabili a voce, libreria e allenatore di montaggio; nuova interfaccia di Aurora OS |
 | [4.6.4](#464---2026-12-24) | 2026-12-24 | Sul telefono la scheda «Schema» dei circuiti non è più bianca |
 | [4.6.3](#463---2026-12-24) | 2026-12-24 | Amplificatori, filtri, oscillatori e altra elettronica analogica |
@@ -81,14 +82,15 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Non rilasciato]
+## [4.7.1] - 2026-12-24
 
-Aggiornare l'app.
+Aggiornare l'app. Le Lezioni chiedono un agent sul PC alla 4.7.0 o successiva.
 
 ### Corretto
 
 - Lezioni: il riquadro le apre subito, senza la schermata con «Apri le lezioni» in mezzo.
 - Lezioni: se l'agent sul PC è vecchio, invece di «Agent error 404» l'app dice di aggiornarlo.
+- Lezioni: se non ne hai ancora nessuna, l'elenco «Le tue lezioni» lo dice.
 
 ## [4.7.0] - 2026-12-24
 
@@ -1465,6 +1467,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.7.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.7.1
 [4.7.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.7.0
 [4.6.4]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.4
 [4.6.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.3
