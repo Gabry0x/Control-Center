@@ -1,5 +1,6 @@
 package com.pcc.app.features.auroraos
 
+import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedButton
@@ -136,6 +137,8 @@ private fun PlainPage(html: String, modifier: Modifier) {
         modifier = modifier.clipToBounds(),
         factory = { context ->
             WebView(context).apply {
+                // Without a size of its own the view follows the page, and a drawing sized on the screen gets height 0.
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 settings.javaScriptEnabled = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false

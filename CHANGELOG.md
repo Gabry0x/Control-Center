@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.6.4](#464---2026-12-24) | 2026-12-24 | Sul telefono la scheda «Schema» dei circuiti non è più bianca |
 | [4.6.3](#463---2026-12-24) | 2026-12-24 | Amplificatori, filtri, oscillatori e altra elettronica analogica |
 | [4.6.2](#462---2026-12-23) | 2026-12-23 | Schema dei circuiti più chiaro, zoom sul telefono, anteprima e modifiche |
 | [4.6.1](#461---2026-12-23) | 2026-12-23 | Il simulatore dei circuiti anche su un secondo PC |
@@ -78,6 +79,14 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.6.4] - 2026-12-24
+
+Aggiornare sia l'agent sul PC sia l'app.
+
+### Corretto
+
+- Circuiti, sul telefono: la scheda «Schema» non è più bianca. I circuiti già salvati vanno rifatti.
 
 ## [4.6.3] - 2026-12-24
 
@@ -1417,6 +1426,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.6.4]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.4
 [4.6.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.3
 [4.6.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.2
 [4.6.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.6.1
