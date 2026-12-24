@@ -129,6 +129,26 @@ public class LessonVisualTests : IDisposable
         Assert.DoesNotContain("image_url", qwen.Asked[1]);
     }
 
+    [Fact]
+    public async Task An_answer_points_at_the_schematic_the_lesson_already_has()
+    {
+        var store = new LessonStore(() => _dir, Path.Combine(_dir, "private.json"));
+        store.Put(new Lesson { Id = "s", State = Lesson.Ready, Cards = { new LessonCard { Title = "Schema", Schematic = "<svg><g data-part=\"R1\"></g></svg>" } } });
+        var service = new LessonService(store, new OllamaTextModel(() => new DocumentSettings()), () => new Answer());
+        var slide = await service.AskAsync("s", 0, "a cosa serve?", online: true, CancellationToken.None);
+        Assert.Contains("data-part=\"R1\"", slide.Schematic);
+        Assert.Equal("R1", Assert.Single(slide.Steps).Part);
+        Assert.Single(slide.Chart!.Series);
+    }
+
+    private sealed class Answer : ITextModel
+    {
+        public string Name => "finto";
+        public bool IsLocal => false;
+        public Task<string> ChatAsync(string system, string user, bool json, CancellationToken ct) => Task.FromResult(
+            """{"title":"R1","points":["p"],"circuit":true,"chart":{"from":0,"to":1,"series":[{"name":"a","expr":"x"}]},"steps":[{"say":"Questa.","part":"R1"}]}""");
+    }
+
     private sealed class Model(List<string> asked) : ITextModel
     {
         public string Name => "finto";
