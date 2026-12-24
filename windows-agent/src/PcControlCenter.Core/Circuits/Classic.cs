@@ -184,13 +184,13 @@ public static partial class Schematic
         y[0] = top;
         for (var i = 1; i < rows.Count; i++) y[i] = y[i - 1] + heights[i - 1];
 
-        var x = 40.0;
+        var x = 24.0;
         foreach (var column in columns)
         {
             var left = column.SelectMany(e => e.Pins.Where(t => t.At == At.Left)).Count();
             var right = column.SelectMany(e => e.Pins.Where(t => t.At == At.Right)).Count();
             var half = column.Max(e => e.Half);
-            var text = column.Max(e => e.Parts.Max(p => Math.Max(p.Id.Length, Value(d, p).Length))) * 10 + 12;
+            var text = column.Max(e => e.Parts.Max(p => Math.Max(p.Id.Length, Value(d, p).Length))) * 11 + 8;
             var centre = x + left * 16 + half;
             foreach (var e in column)
             {
@@ -208,7 +208,7 @@ public static partial class Schematic
                 foreach (var t in e.Pins.Where(t => t.At == At.Left).OrderBy(t => t.Dy)) t.Track = centre - e.Half - 14 - 16 * (y[row[t.Net]] < e.Y ? l++ : left - 1 - l++);
                 foreach (var t in e.Pins.Where(t => t.At == At.Right).OrderBy(t => t.Dy)) t.Track = centre + e.Half + 14 + 16 * r++;
             }
-            x = centre + half + right * 16 + (column.All(e => e.Shape is "board" or "box") ? 20 : text) + 34;
+            x = centre + half + right * 16 + (column.All(e => e.Shape is "board" or "box") ? 20 : text) + 18;
         }
 
         // ---- wires
@@ -256,7 +256,7 @@ public static partial class Schematic
             }
             if (to > from) paths[i].Append($"M{N(from)} {N(y[i])}H{N(to)}");
             if (!ground && pinOf[i] is { } pin && to - from > 80)
-                marks.Append(Text(to - 8, y[i] - 8, pin.Any(char.IsLetter) && !pin.StartsWith('A') ? $"da {PinName(pin)}" : $"da pin {PinName(pin)}", 14, colours[i], "end", bold: true, halo: true));
+                marks.Append(Text(to - 8, y[i] - 8, pin.Any(char.IsLetter) && !pin.StartsWith('A') ? $"da {PinName(pin)}" : $"da pin {PinName(pin)}", 17, colours[i], "end", bold: true, halo: true));
             // A dot where three or more wires meet.
             var joints = ends.GroupBy(v => Math.Round(v)).Where(g =>
                 (g.Key > Math.Round(from) ? 1 : 0) + (g.Key < Math.Round(to) ? 1 : 0) + g.Count() >= 3).Select(g => g.First()).ToList();
@@ -420,7 +420,7 @@ public static partial class Schematic
             {
                 var sorted = e.Pins.OrderBy(t => row[t.Net]).ThenBy(t => t.Pin, StringComparer.Ordinal).ToList();
                 e.Height = sorted.Count * 24 + 40;
-                e.Half = Math.Max(e.Shape == "board" ? 64 : 44, Math.Max(p.Id.Length, p.Type.Length) * 4.5 + sorted.Max(t => t.Pin.Length) * 4 + 8);
+                e.Half = Math.Max(e.Shape == "board" ? 68 : 48, Math.Max(p.Id.Length, p.Type.Length) * 5 + sorted.Max(t => t.Pin.Length) * 5 + 8);
                 // Outputs leave on the right, like the pins of a board.
                 for (var i = 0; i < sorted.Count; i++)
                 {
@@ -466,8 +466,8 @@ public static partial class Schematic
         void Name(double x, double y, CircuitPart p, string anchor = "start")
         {
             var value = Value(d, p);
-            s.Append(Text(x, value.Length > 0 ? y - 4 : y + 6, p.Id, 18, Ink, anchor, bold: true, halo: true));
-            if (value.Length > 0) s.Append(Text(x, y + 22, value, 18, Ink, anchor, bold: true, halo: true));
+            s.Append(Text(x, value.Length > 0 ? y - 4 : y + 6, p.Id, 21, Ink, anchor, bold: true, halo: true));
+            if (value.Length > 0) s.Append(Text(x, y + 22, value, 21, Ink, anchor, bold: true, halo: true));
         }
         var type = e.Parts[0].Type.ToLowerInvariant();
         switch (e.Shape)
@@ -542,14 +542,14 @@ public static partial class Schematic
                     "uno" => "Arduino Uno", "nano" => "Arduino Nano", "mega" => "Arduino Mega", "pico" => "Pi Pico", "pico-w" => "Pi Pico W",
                     _ => p.Id.ToUpperInvariant(),
                 };
-                s.Append(Text(cx, top + 20, label, 16, Ink, "middle", bold: true));
-                if (e.Shape != "board") s.Append(Text(cx, top + e.Height + 18, p.Type, 13, Ink, "middle", halo: true));
+                s.Append(Text(cx, top + 20, label, 17, Ink, "middle", bold: true));
+                if (e.Shape != "board") s.Append(Text(cx, top + e.Height + 18, p.Type, 16, Ink, "middle", halo: true));
                 foreach (var t in e.Pins)
                 {
                     var right = t.At == At.Right;
                     var edge = right ? cx + e.Half - 8 : cx - e.Half + 8;
                     Line($"M{N(edge)} {N(cy + t.Dy)}H{N(cx + t.Dx)}");
-                    s.Append(Text(right ? edge - 6 : edge + 6, cy + t.Dy + 5, e.Shape == "board" && t.Pin.StartsWith("GND", StringComparison.Ordinal) ? "GND" : PinName(t.Pin), 13, Ink, right ? "end" : "start"));
+                    s.Append(Text(right ? edge - 6 : edge + 6, cy + t.Dy + 5, e.Shape == "board" && t.Pin.StartsWith("GND", StringComparison.Ordinal) ? "GND" : PinName(t.Pin), 16, Ink, right ? "end" : "start"));
                 }
                 break;
             }
