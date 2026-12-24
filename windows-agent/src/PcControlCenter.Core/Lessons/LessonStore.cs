@@ -55,7 +55,7 @@ public sealed class Lesson
     public string State { get; set; } = Preparing;
     public string? Error { get; set; }
     public string Model { get; set; } = "";
-    /// <summary>Made from a document: kept only on this PC, never sent online (not even to the neural voice).</summary>
+    /// <summary>Made from a document: kept only on this PC and never sent to an online model or searched on the web. Aurora's neural voice still reads it (the user chose so).</summary>
     public bool Private { get; set; }
     /// <summary>A lesson on a circuit the user gave a picture of: the circuit read from it (JSON), the picture kept on this PC.</summary>
     public string? Circuit { get; set; }
