@@ -73,7 +73,7 @@ async function refresh() {
   const due = data.due || [], items = data.items || [];
   $('due').innerHTML = due.length ? `<div class="due"><span>Da ripassare <b>${due.length} ${due.length === 1 ? 'domanda' : 'domande'}</b></span><button id="rv">Ripassa</button></div>` : '';
   if (due.length) $('rv').onclick = () => quiz(due.map(d => ({ ...d.question, lesson: d.lessonId, index: d.index })), true);
-  $('list').innerHTML = items.length ? '<div class="lab sec">Le tue lezioni</div><div id="rows"></div>' : '';
+  $('list').innerHTML = '<div class="lab sec">Le tue lezioni</div>' + (items.length ? '<div id="rows"></div>' : '<p class="s">Ancora nessuna: qui ritrovi quelle che prepari.</p>');
   for (const l of items) {
     const row = document.createElement('div'); row.className = 'item';
     const state = l.state === 'preparing' ? (l.total ? `scrivo ${l.done + 1} di ${l.total}…` : 'in preparazione…') : l.state === 'failed' ? (l.error || 'non riuscita') : `${l.cards} ${l.cards === 1 ? 'diapositiva' : 'diapositive'}${l.score != null ? ` · quiz ${l.score}/${l.questions}` : ''}`;
