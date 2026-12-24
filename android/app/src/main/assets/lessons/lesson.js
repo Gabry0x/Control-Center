@@ -355,8 +355,6 @@ window.__back = () => {
   return false;
 };
 window.__pause = () => { if (view === 'lesson' && playing) { playing = false; showLesson(); } else stop(); };
-// Keeps Qwen ready for a question while a lesson is open.
-setInterval(() => { if (view === 'lesson' || view === 'ask') api('POST', '/warm', {}).catch(() => {}); }, 60000);
 home();
 
 // ---- zoom -------------------------------------------------------------------------------------------------------

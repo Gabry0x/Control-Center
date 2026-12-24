@@ -6,7 +6,7 @@ using PcControlCenter.Plugins.Lessons;
 
 namespace PcControlCenter.Agent.Api;
 
-/// <summary>"Lezioni" for the app: list, make, read, ask a doubt, answer the quiz, keep the model warm, delete.</summary>
+/// <summary>"Lezioni" for the app: list, make, read, ask a doubt, answer the quiz, delete.</summary>
 public static class LessonEndpoints
 {
     public sealed record NewLesson(string? Topic, int? Cards, bool? Classmate, long? FileId, bool Cloud = false, string? Image = null, string? File = null, string? Name = null);
@@ -56,12 +56,8 @@ public static class LessonEndpoints
         });
         secured.MapPost("/lessons/{id}/quiz", (string id, QuizAnswers body, LessonsPlugin lessons) => Run(() =>
             Results.Ok(new { right = lessons.Service.Store.Answer(id, (body.Answers ?? new()).Select(a => (a.Question, a.Choice)).ToList()) })));
-        secured.MapPost("/lessons/warm", async (LessonsPlugin lessons, CancellationToken ct) =>
-        {
-            try { await lessons.Service.KeepWarmAsync(ct); }
-            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or InvalidOperationException) { }
-            return Results.Ok(new { ok = true });
-        });
+        // Older app pages still call this every minute; it must not touch the model, so that it leaves memory when idle.
+        secured.MapPost("/lessons/warm", () => Results.Ok(new { ok = true }));
         secured.MapDelete("/lessons/{id}", (string id, LessonsPlugin lessons) => Run(() => lessons.Service.Store.Delete(id) ? Results.Ok(new { deleted = true }) : Gone()));
     }
 

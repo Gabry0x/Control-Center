@@ -87,6 +87,15 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+Aggiornare l'agent sul PC.
+
+### Corretto
+
+- Lezioni: con una lezione aperta sul telefono o sul tablet, Qwen restava caricato sul PC. Ora esce dalla memoria dopo
+  2 minuti senza richieste; una domanda fatta più tardi aspetta che si ricarichi.
+
 ## [4.8.2] - 2026-12-24
 
 Aggiornare l'agent sul PC.

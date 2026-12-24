@@ -343,8 +343,6 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
         return slide;
     }
 
-    /// <summary>Keeps Qwen in memory while a lesson is open on a screen.</summary>
-    public Task KeepWarmAsync(CancellationToken ct) => local.Strata?.KeepWarmAsync(ct) ?? Task.CompletedTask;
 
     private const string Level =
         "Sei un docente universitario e scrivi in italiano per studenti universitari: terminologia corretta, definizioni precise, ipotesi e limiti di validità, " +

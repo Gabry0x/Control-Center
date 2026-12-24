@@ -236,7 +236,7 @@ Lessons written by the local model (action `lessons.create`), one file each.
 | GET | `/lessons/{id}/picture` | `{jpeg}`: the photo it explains, base64; 404 |
 | POST | `/lessons/{id}/ask` `{card, question}` | `{slide}`: the answer as a new slide; it takes minutes; 400, 503 |
 | POST | `/lessons/{id}/quiz` `{answers:[{question, choice}]}` | `{right}`; wrong ones come back for review |
-| POST | `/lessons/warm` | keeps the model loaded while a lesson is open |
+| POST | `/lessons/warm` | does nothing; kept for older apps |
 | DELETE | `/lessons/{id}` | 404 |
 
 ## Frigo (`/fridge`, module `com.pcc.fridge`)
