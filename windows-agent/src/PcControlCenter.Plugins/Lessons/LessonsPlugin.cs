@@ -22,14 +22,14 @@ public sealed class LessonsPlugin(LessonService service, DocumentService documen
         yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "lessons.create", Title = "Prepare a lesson", Category = "lessons",
-            Description = "Prepares a lesson (slides, voice, quiz) on a subject, written by the model on the PC; the user opens it in Aurora OS → Lezioni. " +
+            Description = "Prepares a university-level lesson (slides, voice, quiz) on a subject, written by the model on the PC; the user opens it in Aurora OS → Lezioni. " +
                           "Only when the user asks for a lesson or to be taught or quizzed on a subject: do not write it yourself. " +
                           "For a document, pass its id from search_files.",
             RequiredPermissions = new[] { P.Lessons }, AiToolName = "create_lesson",
             Parameters = new[]
             {
                 Builtin.Str("topic", "The subject, in the user's words", maxLength: 500),
-                new ParameterSpec { Name = "cards", Kind = ParameterKind.Integer, Min = LessonService.MinCards, Max = LessonService.MaxCards, Required = false, Description = "Number of slides, default 8" },
+                new ParameterSpec { Name = "cards", Kind = ParameterKind.Integer, Min = LessonService.MinCards, Max = LessonService.MaxCards, Required = false, Description = "Number of slides, default 10" },
                 new ParameterSpec { Name = "classmate", Kind = ParameterKind.Boolean, Required = false, Description = "false to leave out the classmate's questions" },
                 new ParameterSpec { Name = "id", Kind = ParameterKind.Integer, Required = false, Min = 1, Description = "id of a file returned by search_files" },
             },
@@ -43,9 +43,9 @@ public sealed class LessonsPlugin(LessonService service, DocumentService documen
                     doc = documents.Read(file);
                     if (doc is null) return Task.FromResult(ActionResult.Fail("Non riesco a leggere quel file: rifai la ricerca"));
                 }
-                var lesson = service.Start(new LessonRequest(ctx.RequireString("topic"), ctx.GetInt("cards") ?? 8,
+                var lesson = service.Start(new LessonRequest(ctx.RequireString("topic"), ctx.GetInt("cards") ?? LessonService.DefaultCards,
                     !ctx.Action.Parameters.ContainsKey("classmate") || ctx.GetBool("classmate"), doc));
-                return Task.FromResult(ActionResult.Ok($"Preparo la lezione con {lesson.Model} sul PC. Ci vuole un po': la trovi in Aurora OS → Lezioni.",
+                return Task.FromResult(ActionResult.Ok($"Preparo la lezione con {lesson.Model} sul PC. È di livello universitario e ci vuole un bel po': la trovi in Aurora OS → Lezioni.",
                     new JsonObject { ["id"] = lesson.Id }));
             }
             catch (ArgumentException e) { return Task.FromResult(ActionResult.Fail(e.Message)); }

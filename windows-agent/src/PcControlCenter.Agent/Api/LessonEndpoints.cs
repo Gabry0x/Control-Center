@@ -15,7 +15,7 @@ public static class LessonEndpoints
     {
         secured.MapGet("/lessons", (LessonsPlugin lessons) => Run(() => Results.Ok(new
         {
-            items = lessons.Service.All().Select(l => new { l.Id, l.Title, l.State, l.Error, l.Model, l.Private, l.Created, cards = l.Cards.Count, questions = l.Quiz.Count, l.Score }),
+            items = lessons.Service.All().Select(l => new { l.Id, l.Title, l.State, l.Error, l.Model, l.Done, l.Total, l.Private, l.Created, cards = l.Cards.Count, questions = l.Quiz.Count, l.Score }),
             due = lessons.Service.Store.Due(),
         })));
         secured.MapGet("/lessons/{id}", (string id, LessonsPlugin lessons) => Run(() =>
@@ -25,7 +25,7 @@ public static class LessonEndpoints
             var doc = body.FileId is { } file ? lessons.Documents.Read(file) : null;
             if (body.FileId is not null && doc is null) return Results.BadRequest(new { error = "Non riesco a leggere quel file" });
             var topic = string.IsNullOrWhiteSpace(body.Topic) ? doc?.Name ?? "" : body.Topic;
-            var l = lessons.Service.Start(new LessonRequest(topic, body.Cards ?? 8, body.Classmate ?? true, doc, body.Cloud));
+            var l = lessons.Service.Start(new LessonRequest(topic, body.Cards ?? LessonService.DefaultCards, body.Classmate ?? true, doc, body.Cloud));
             return Results.Ok(new { l.Id });
         }));
         secured.MapPost("/lessons/{id}/ask", async (string id, Doubt body, LessonsPlugin lessons, CancellationToken ct) =>

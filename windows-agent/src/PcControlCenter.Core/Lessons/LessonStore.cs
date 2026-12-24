@@ -47,6 +47,9 @@ public sealed class Lesson
     public List<LessonCard> Cards { get; set; } = new();
     public List<LessonQuestion> Quiz { get; set; } = new();
     public int? Score { get; set; }
+    /// <summary>While preparing on the PC: steps finished and in total (0 = not known).</summary>
+    public int Done { get; set; }
+    public int Total { get; set; }
 }
 
 /// <summary>A question whose review day has come.</summary>
