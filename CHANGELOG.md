@@ -8,7 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
-| [4.8.6](#486---2026-12-25) | 2026-12-25 | Lezioni: Aurora non più tagliata in basso |
+| [4.8.6](#486---2026-12-25) | 2026-12-25 | Documenti: carichi file e foto dal telefono al PC; Lezioni: Aurora non più tagliata in basso |
 | [4.8.5](#485---2026-12-25) | 2026-12-25 | Le note rinominate si aprono di nuovo dall'app |
 | [4.8.4](#484---2026-12-25) | 2026-12-25 | Conversazioni salvate con l'argomento; Lezioni: Qwen esce dalla memoria, voce scelta nell'app, Aurora non più coperta |
 | [4.8.2](#482---2026-12-24) | 2026-12-24 | Lezioni e documenti non fermano più la prova di un circuito |
@@ -92,7 +92,15 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 ## [4.8.6] - 2026-12-25
 
-Aggiornare l'app.
+Aggiornare l'app e l'agent.
+
+### Aggiunto
+
+- Aurora OS → Documenti: «Scegli file» e «Scatta foto» caricano documenti e foto dal telefono o dal tablet sul PC
+  (PDF, Word, PowerPoint, Excel, testo e immagini, fino a 20 MB). Scegli nome e cartella tra quelle autorizzate
+  (di base «Dal telefono»); non sovrascrive mai un file e il contenuto resta sul PC.
+- Il file caricato è subito selezionato per riassunto, scadenze o domande, e gli ultimi caricati restano in elenco.
+  Sul tablet la pagina va su due colonne.
 
 ### Corretto
 

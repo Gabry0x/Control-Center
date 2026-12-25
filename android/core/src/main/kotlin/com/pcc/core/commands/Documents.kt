@@ -55,6 +55,10 @@ interface DocumentsApi {
     suspend fun setModel(name: String): LocalModelInfo
     /** Starts downloading the chosen model on the PC (Ollama). */
     suspend fun pull(): LocalModelInfo
+    /** The latest files sent from the app that are still on the PC. */
+    suspend fun uploads(): List<FoundFile>
+    /** Saves a file on the PC in an authorised folder ([place] = "Folder/subfolder"); never overwrites. */
+    suspend fun upload(name: String, base64: String, place: String): FoundFile
     /** Opens the page of the missing program (Ollama or Strata) on the PC. */
     suspend fun installOllama()
     suspend fun execute(action: ActionDefinition, confirmationToken: String? = null): ActionResult
@@ -71,6 +75,14 @@ data class DocDate(val what: String, val date: String)
 data class DocAnswer(val question: String, val answer: String)
 /** A task the PC found in the document, proposed to the user: added only the ones chosen, after "Aggiungi". */
 data class ProposedTaskUi(val title: String, val due: String?, val chosen: Boolean = true)
+
+/** A file chosen on the phone, not read yet: [read] gives its bytes when its turn comes. */
+class UploadItem(val name: String, val size: Long, val read: suspend () -> ByteArray) {
+    val extension: String get() = name.substringAfterLast('.', "").let { if (it.isEmpty() || it == name) "" else ".$it" }
+    val baseName: String get() = name.dropLast(extension.length)
+}
+
+data class UploadProgress(val number: Int, val total: Int, val name: String)
 
 /** Which model did the work: the user sees whether the text left the PC. */
 data class DocModelUsed(val name: String, val local: Boolean)
@@ -94,6 +106,14 @@ data class DocumentsUiState(
     // choosing a document
     val pickQuery: String = "",
     val pickResults: List<FoundFile> = emptyList(),
+    // uploading
+    /** Chosen on the phone, waiting for "Carica": empty = no question open. */
+    val toUpload: List<UploadItem> = emptyList(),
+    val uploadName: String = "",
+    val uploadFolder: String = "",
+    val uploadSubfolder: String = DocumentsController.UPLOAD_SUBFOLDER,
+    val uploading: UploadProgress? = null,
+    val recent: List<FoundFile> = emptyList(),
     // creating
     val request: String = "",
     val basedOnDocument: Boolean = false,
@@ -159,6 +179,68 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
             .onFailure { e -> fail(CommandCenterController.explain(e)) }
     }
 
+    // ---- uploading ----
+
+    /** Files just chosen or a photo just taken: asks name and folder before sending them. */
+    fun offerUpload(items: List<UploadItem>) {
+        val fits = items.filter { it.size <= MAX_UPLOAD && it.extension.lowercase() in UPLOADABLE }
+        val error = when {
+            fits.size == items.size -> null
+            items.any { it.size > MAX_UPLOAD } -> "Il file è troppo grande (massimo 20 MB)"
+            else -> "Posso caricare foto, PDF, Word, PowerPoint, Excel e file di testo"
+        }
+        _state.update { it.copy(toUpload = fits, uploadName = fits.singleOrNull()?.baseName.orEmpty(), error = error, notice = null) }
+    }
+
+    fun setUploadName(name: String) = _state.update { it.copy(uploadName = name.take(80)) }
+    fun setUploadFolder(name: String) = _state.update { it.copy(uploadFolder = name) }
+    fun setUploadSubfolder(s: String) = _state.update { it.copy(uploadSubfolder = s.take(250)) }
+    fun cancelUpload() = _state.update { it.copy(toUpload = emptyList()) }
+
+    suspend fun loadRecent() {
+        val a = api() ?: return
+        // An older agent has no uploads: the list just stays empty.
+        attempt { a.uploads() }.onSuccess { r -> _state.update { it.copy(recent = r) } }
+    }
+
+    /** Sends the chosen files one at a time; the last one saved is then selected, ready for a summary or a question. */
+    suspend fun upload() {
+        val s = _state.value
+        val items = s.toUpload
+        if (items.isEmpty() || s.uploading != null) return
+        val a = api() ?: return fail(NO_PC)
+        if (s.uploadFolder.isBlank()) return fail("Autorizza prima una cartella in File → Cartelle autorizzate")
+        val to = place(s.uploadFolder, s.uploadSubfolder)
+        _state.update { it.copy(toUpload = emptyList(), error = null, notice = null) }
+        val saved = mutableListOf<FoundFile>()
+        var problem: String? = null
+        try {
+            for ((i, item) in items.withIndex()) {
+                val name = s.uploadName.trim().takeIf { items.size == 1 && it.isNotEmpty() }?.let { it + item.extension } ?: item.name
+                _state.update { it.copy(uploading = UploadProgress(i + 1, items.size, name)) }
+                val r = attempt { a.upload(name, java.util.Base64.getEncoder().encodeToString(item.read()), to) }
+                r.onSuccess { saved += it }.onFailure { e -> problem = "«$name» non caricato: ${uploadProblem(e)}" }
+                if (problem != null) break
+            }
+        } finally {
+            _state.update { it.copy(uploading = null) }
+        }
+        saved.lastOrNull()?.let { last ->
+            choose(last)
+            val what = if (saved.size == 1) "Caricato" else "Caricati ${saved.size} file"
+            _state.update { it.copy(notice = "$what in ${last.place}") }
+        }
+        problem?.let { p -> _state.update { it.copy(error = p) } }
+        loadRecent()
+    }
+
+    private fun uploadProblem(e: Throwable): String = when {
+        e is com.pcc.core.net.HttpException && (e.status == 404 || e.status == 405) -> "aggiorna l'agent sul PC"
+        e is com.pcc.core.net.HttpException && e.status != 401 -> e.message ?: "il PC l'ha rifiutato"
+        e is IllegalArgumentException -> e.message ?: "non riesco a leggerlo"
+        else -> CommandCenterController.explain(e)
+    }
+
     // ---- local model ----
 
     suspend fun loadModel() = modelCall { it.model() }
@@ -175,7 +257,11 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
     suspend fun loadFolders() {
         val f = files() ?: return
         attempt { f.folders() }.onSuccess { r ->
-            _state.update { s -> s.copy(folders = r.folders, folder = s.folder.ifBlank { r.folders.firstOrNull()?.name.orEmpty() }) }
+            _state.update { s ->
+                val preferred = r.folders.firstOrNull { it.name.equals("Documenti", ignoreCase = true) } ?: r.folders.firstOrNull()
+                s.copy(folders = r.folders, folder = s.folder.ifBlank { r.folders.firstOrNull()?.name.orEmpty() },
+                    uploadFolder = s.uploadFolder.takeIf { n -> r.folders.any { it.name == n } } ?: preferred?.name.orEmpty())
+            }
         }
     }
 
@@ -351,12 +437,19 @@ class DocumentsController(private val api: () -> DocumentsApi?, private val file
     companion object {
         const val NO_PC = "Collega il PC: i documenti si leggono e si elaborano lì"
 
+        const val UPLOAD_SUBFOLDER = "Dal telefono"
+        /** Same limit as the PC. */
+        const val MAX_UPLOAD = 20L * 1024 * 1024
+
         /** A document with text, or a picture the local model looks at. */
         fun canRead(f: FoundFile): Boolean = f.picture || f.extension.lowercase() in READABLE
 
         /** Files the PC can read the text of. */
         val READABLE = setOf(".pdf", ".docx", ".odt", ".xlsx", ".ods", ".pptx", ".odp", ".txt", ".md", ".markdown", ".rtf", ".csv", ".tsv",
             ".html", ".htm", ".json", ".xml", ".log", ".tex", ".srt")
+
+        /** What the PC accepts from the app. */
+        val UPLOADABLE = READABLE + setOf(".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
 
         /** "Documenti/Casa" from the folder picked and the optional subfolders. */
         fun place(folder: String, sub: String): String =

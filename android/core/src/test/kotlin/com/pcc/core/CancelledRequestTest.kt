@@ -23,6 +23,8 @@ class CancelledRequestTest {
         override suspend fun setModel(name: String): LocalModelInfo = awaitCancellation()
         override suspend fun pull(): LocalModelInfo = awaitCancellation()
         override suspend fun installOllama() = awaitCancellation()
+        override suspend fun uploads(): List<FoundFile> = awaitCancellation()
+        override suspend fun upload(name: String, base64: String, place: String): FoundFile = awaitCancellation()
         override suspend fun execute(action: ActionDefinition, confirmationToken: String?): ActionResult = awaitCancellation()
     }
 

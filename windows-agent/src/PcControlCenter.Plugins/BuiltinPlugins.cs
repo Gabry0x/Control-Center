@@ -100,7 +100,10 @@ public static class BuiltinPlugins
         // Search by meaning: EmbeddingGemma in the same local Ollama, used only once the user has downloaded it
         // (the multimodal 740M when search in pictures is on and installed).
         fileSearch.Embedder ??= new PcControlCenter.Core.FileSearch.OllamaEmbedder(ollama, p.Time, () => fileSearch.Folders.Options.ImagesByMeaning);
-        var documents = new PcControlCenter.Core.Documents.DocumentService(fileSearch);
+        var documents = new PcControlCenter.Core.Documents.DocumentService(fileSearch)
+        {
+            Uploads = new PcControlCenter.Core.Documents.UploadLog(Path.Combine(dataDirectory, "documents", "uploads.json")),
+        };
         // Circuits: the simulator and the big local model never run together.
         var velxio = new PcControlCenter.Core.Circuits.VelxioSimulator(p.Docker, p.VelxioHandler,
             () => PcControlCenter.Core.Circuits.VelxioSimulator.ReadAddress(Path.Combine(dataDirectory, "velxio.txt")));

@@ -36,6 +36,17 @@ class DocumentsTest {
         override suspend fun setModel(name: String) = model.copy(model = name).also { model = it }
         override suspend fun pull() = model.copy(pulling = model.model, pullPercent = 0).also { model = it }
         override suspend fun installOllama() {}
+        val uploaded = mutableListOf<Triple<String, String, String>>()
+        var uploadFailsAt = -1
+        var listed = emptyList<FoundFile>()
+        override suspend fun uploads() = listed
+        override suspend fun upload(name: String, base64: String, place: String): FoundFile {
+            if (uploaded.size == uploadFailsAt) throw com.pcc.core.net.HttpException(400, "Scegli una cartella autorizzata")
+            uploaded += Triple(name, base64, place)
+            val file = FoundFile(50L + uploaded.size, name, place.replace("/", " › "), ".txt")
+            listed = listOf(file) + listed
+            return file
+        }
         override suspend fun execute(action: ActionDefinition, confirmationToken: String?): ActionResult {
             executed += action to confirmationToken
             val cloud = action.parameters["cloud"]?.jsonPrimitive?.booleanOrNull == true
@@ -257,5 +268,41 @@ class DocumentsTest {
         assertEquals("boh", DocumentsController.italianDate("boh"))
         assertEquals("Documenti", DocumentsController.place("Documenti", " / "))
         assertEquals("Disdetta · Contratto_esempio", DocumentsController.eventTitle(DocDate("Disdetta", "2028-07-31"), FoundFile(1, "Contratto_esempio.docx", "")))
+    }
+
+    private fun item(name: String, size: Long = 3) = com.pcc.core.commands.UploadItem(name, size) { "abc".encodeToByteArray() }
+
+    @Test
+    fun uploadAsksNameAndFolderThenSelectsTheFile() = runTest {
+        val api = FakeDocs()
+        val c = DocumentsController({ api }, { null })
+        c.offerUpload(listOf(item("Bolletta di prova.txt")))
+        assertEquals("Bolletta di prova", c.state.value.uploadName)
+        c.upload()
+        assertTrue(api.uploaded.isEmpty(), "no folder yet: nothing is sent")
+        c.setUploadFolder("Documenti")
+        c.setUploadName("Luce")
+        c.upload()
+        assertEquals(Triple("Luce.txt", "YWJj", "Documenti/Dal telefono"), api.uploaded.single())
+        assertEquals("Luce.txt", c.state.value.document?.name)
+        assertEquals("Caricato in Documenti › Dal telefono", c.state.value.notice)
+        assertEquals(1, c.state.value.recent.size)
+        assertNull(c.state.value.uploading)
+        assertTrue(c.state.value.toUpload.isEmpty())
+    }
+
+    @Test
+    fun uploadRefusesWhatThePcWouldNotTakeAndKeepsWhatWasSaved() = runTest {
+        val api = FakeDocs().apply { uploadFailsAt = 1 }
+        val c = DocumentsController({ api }, { null })
+        c.offerUpload(listOf(item("programma.exe"), item("grande.pdf", 30L * 1024 * 1024)))
+        assertTrue(c.state.value.toUpload.isEmpty())
+        assertEquals("Il file è troppo grande (massimo 20 MB)", c.state.value.error)
+        c.offerUpload(listOf(item("uno.txt"), item("due.txt"), item("tre.txt")))
+        c.setUploadFolder("Documenti")
+        c.upload()
+        assertEquals(1, api.uploaded.size)
+        assertEquals("uno.txt", c.state.value.document?.name)
+        assertEquals("«due.txt» non caricato: Scegli una cartella autorizzata", c.state.value.error)
     }
 }

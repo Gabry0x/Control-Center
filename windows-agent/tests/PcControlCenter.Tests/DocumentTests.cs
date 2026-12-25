@@ -227,3 +227,69 @@ public class DocumentTests
         Assert.Contains(ToolSelector.Select(all, request, Array.Empty<string>()), t => t.Name == tool);
     }
 }
+
+/// <summary>Files sent by the app. Invented names and texts only.</summary>
+public class DocumentUploadTests
+{
+    private static (TestHost Host, DocumentService Docs, string Root) Setup()
+    {
+        var host = new TestHost();
+        var root = Path.Combine(Directory.CreateTempSubdirectory("pcc-up-").FullName, "Documenti");
+        Directory.CreateDirectory(root);
+        host.FileSearch!.Folders.Add(root);
+        var log = new UploadLog(Path.Combine(Directory.CreateTempSubdirectory("pcc-uplog-").FullName, "uploads.json"));
+        return (host, new DocumentService(host.FileSearch!) { Uploads = log }, root);
+    }
+
+    private static byte[] Text(string s) => Encoding.UTF8.GetBytes(s);
+
+    [Fact]
+    public void Upload_SavesIndexesAndNeverOverwrites()
+    {
+        var (_, docs, root) = Setup();
+        var first = docs.Upload("Bolletta di prova.txt", Text("Totale 10 euro"), "Documenti/Dal telefono");
+        var second = docs.Upload("Bolletta di prova.txt", Text("Totale 20 euro"), "Documenti/Dal telefono");
+
+        Assert.Equal("Bolletta di prova (2).txt", second.Name);
+        Assert.Equal("Documenti › Dal telefono", first.Place);
+        Assert.Equal("Totale 10 euro", File.ReadAllText(Path.Combine(root, "Dal telefono", "Bolletta di prova.txt")));
+        Assert.Contains("10 euro", docs.Read(first.Id)!.Text);
+        Assert.Equal(new[] { second.Id, first.Id }, docs.RecentUploads().Select(u => u.Id));
+    }
+
+    [Fact]
+    public void Upload_KeepsInsideAuthorisedFolderAndOnlyKnownTypes()
+    {
+        var (_, docs, root) = Setup();
+        var saved = docs.Upload("../../fuori.txt", Text("x"), "Documenti");
+        Assert.Equal("fuori.txt", saved.Name);
+        Assert.True(File.Exists(Path.Combine(root, "fuori.txt")));
+        Assert.Throws<ArgumentException>(() => docs.Upload("a.txt", Text("x"), "Documenti/.."));
+        Assert.Throws<ArgumentException>(() => docs.Upload("a.txt", Text("x"), "Altro"));
+        Assert.Throws<ArgumentException>(() => docs.Upload("a.txt", Text("x"), "Documenti/.nascosta"));
+        Assert.Throws<ArgumentException>(() => docs.Upload("a.txt", Text("x"), "Documenti/node_modules"));
+        Assert.Throws<ArgumentException>(() => docs.Upload("programma.exe", Text("x"), "Documenti"));
+        Assert.Throws<ArgumentException>(() => docs.Upload("vuoto.txt", Array.Empty<byte>(), "Documenti"));
+        Assert.Throws<ArgumentException>(() => docs.Upload("grande.txt", new byte[DocumentService.MaxUploadBytes + 1], "Documenti"));
+    }
+
+    [Fact]
+    public void Upload_DoesNotFollowALinkOutOfTheFolder()
+    {
+        var (_, docs, root) = Setup();
+        var outside = Directory.CreateTempSubdirectory("pcc-out-").FullName;
+        try { Directory.CreateSymbolicLink(Path.Combine(root, "link"), outside); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; } // Windows without the right to make links
+        Assert.Throws<ArgumentException>(() => docs.Upload("a.txt", Text("x"), "Documenti/link/sotto"));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(outside));
+    }
+
+    [Fact]
+    public void RecentUploads_SkipsDeletedFiles()
+    {
+        var (_, docs, root) = Setup();
+        docs.Upload("nota.txt", Text("x"), "Documenti");
+        File.Delete(Path.Combine(root, "nota.txt"));
+        Assert.Empty(docs.RecentUploads());
+    }
+}

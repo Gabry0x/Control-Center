@@ -42,6 +42,8 @@ public sealed class FileSearchService : IClearableData, IDisposable
         "node_modules", "bin", "obj", "__pycache__", "$RECYCLE.BIN", "System Volume Information", "build", ".gradle", "venv", ".venv",
     };
 
+    public static bool IsSkippedFolder(string name) => SkippedDirs.Contains(name);
+
     private readonly IRecycleBin _recycle;
     private readonly ILogger _log;
     private readonly TimeProvider _time;

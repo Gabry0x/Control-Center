@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Mvc;
 using PcControlCenter.Core.Documents;
+using PcControlCenter.Core.Plugins;
+using PcControlCenter.Core.Security;
 using PcControlCenter.Core.Platform;
 using PcControlCenter.Plugins.Documents;
 
@@ -11,6 +14,7 @@ namespace PcControlCenter.Agent.Api;
 public static class DocumentEndpoints
 {
     public sealed record ModelRequest(string? OllamaUrl, string? LocalModel);
+    public sealed record UploadRequest(string? Name, string? File, string? Place);
 
     /// <summary>Models that run on a PC with a 6 GB graphics card, offered in the app.</summary>
     public static readonly object[] Suggested =
@@ -23,6 +27,25 @@ public static class DocumentEndpoints
 
     public static void Map(RouteGroupBuilder secured)
     {
+        secured.MapGet("/documents/uploads", (DocumentsPlugin docs) => Results.Ok(docs.Service.RecentUploads()));
+
+        // A file from the phone or tablet, saved on this PC in an authorised folder. Never sent anywhere else.
+        secured.MapPost("/documents/upload", (UploadRequest body, DocumentsPlugin docs, PluginManager plugins) =>
+        {
+            var plugin = plugins.Get(DocumentsPlugin.PluginId);
+            if (!plugin.Enabled || !plugin.GrantedPermissions.Contains(Permissions.DocumentsCreate))
+                return Results.Json(new { error = "Sul PC il modulo Documenti è spento o non può creare file" }, statusCode: 403);
+            var data = body.File ?? "";
+            if (data.Length > DocumentService.MaxUploadBytes * 4L / 3 + 4) return Results.BadRequest(new { error = "Il file è troppo grande (massimo 20 MB)" });
+            try { return Results.Ok(docs.Service.Upload(body.Name ?? "", Convert.FromBase64String(data), body.Place ?? "")); }
+            catch (FormatException) { return Results.BadRequest(new { error = "File non valido" }); }
+            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return Results.Json(new { error = "Non riesco a salvare il file sul PC" }, statusCode: 503);
+            }
+        }).WithMetadata(new RequestSizeLimitAttribute(DocumentService.MaxUploadBytes * 4L / 3 + 64 * 1024));
+
         secured.MapGet("/documents/model", async (DocumentsPlugin docs, CancellationToken ct) => Results.Ok(await State(docs, ct)));
 
         secured.MapPut("/documents/model", async (ModelRequest body, DocumentsPlugin docs, CancellationToken ct) =>

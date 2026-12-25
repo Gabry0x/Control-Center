@@ -3,6 +3,7 @@ package com.pcc.app.features.auroraos
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -72,7 +73,7 @@ fun DocumentsSection(online: Boolean) {
     val scope = LocalContainer.current.scope // a request goes on if the screen is left
     var creating by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(online) { if (online) { dc.loadModel(); dc.loadFolders() } }
+    LaunchedEffect(online) { if (online) { dc.loadModel(); dc.loadFolders(); dc.loadRecent() } }
     LaunchedEffect(state.pickQuery, online) { if (online) { delay(350); dc.findDocuments() } }
     // While the PC downloads the model or is still asking Strata, follow it.
     LaunchedEffect(state.model?.pulling, state.model?.checking, online) {
@@ -103,7 +104,7 @@ fun DocumentsSection(online: Boolean) {
     }
     if (state.cloudOffer) CloudOffer(state)
 
-    if (creating) CreateView(state) else AnalyzeView(state)
+    if (creating) CreateView(state) else AnalyzeWithUpload(state)
 
     state.confirm?.let { message ->
         val online2 = message.contains("mandare", ignoreCase = true)
@@ -121,6 +122,30 @@ fun DocumentsSection(online: Boolean) {
             confirmButton = { Button(onClick = { scope.launch { dc.confirm(true) } }) { Text(if (online2) "Sì, solo questa volta" else "Sì, procedi") } },
             dismissButton = { TextButton(onClick = { scope.launch { dc.confirm(false) } }) { Text(if (online2) "No, lascialo sul PC" else "Annulla") } },
         )
+    }
+}
+
+/** Upload and search beside the analysis on wide screens; on a phone they give way to the chosen document. */
+@Composable
+private fun AnalyzeWithUpload(state: DocumentsUiState) {
+    val upload = rememberUploadLaunchers()
+    UploadSheet(state)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= 600.dp) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Tokens.gap)) {
+                UploadCard(state, upload)
+                DocumentSearch(state)
+                RecentUploads(state)
+            }
+            Column(Modifier.weight(1.3f), verticalArrangement = Arrangement.spacedBy(Tokens.gap)) { AnalyzeView(state) }
+        } else Column(verticalArrangement = Arrangement.spacedBy(Tokens.gap)) {
+            if (state.document == null || state.uploading != null) UploadCard(state, upload)
+            if (state.document == null) {
+                DocumentSearch(state)
+                RecentUploads(state)
+            }
+            AnalyzeView(state)
+        }
     }
 }
 
@@ -220,7 +245,7 @@ private fun WhereLine(state: DocumentsUiState) {
 }
 
 @Composable
-private fun DocumentPicker(state: DocumentsUiState) {
+private fun ChosenDocument(state: DocumentsUiState) {
     val dc = LocalContainer.current.documents
     val doc = state.document
     if (doc != null) {
@@ -234,8 +259,12 @@ private fun DocumentPicker(state: DocumentsUiState) {
                 TextButton(onClick = { dc.choose(null) }) { Text("Cambia") }
             }
         }
-        return
     }
+}
+
+@Composable
+private fun DocumentSearch(state: DocumentsUiState) {
+    val dc = LocalContainer.current.documents
     OutlinedTextField(
         value = state.pickQuery, onValueChange = dc::setPickQuery, modifier = Modifier.fillMaxWidth(), singleLine = true,
         placeholder = { Text("Cerca il documento, es. «contratto affitto»") },
@@ -263,7 +292,7 @@ private fun AnalyzeView(state: DocumentsUiState) {
     val scope = LocalContainer.current.scope // a request goes on if the screen is left
     // Also after a proposal made online (when the local model is missing): the projects to choose from.
     LaunchedEffect(state.proposal != null) { if (state.proposal != null && state.projects.isEmpty()) dc.loadProjects() }
-    DocumentPicker(state)
+    ChosenDocument(state)
     if (state.document == null) {
         Text("Puoi anche chiederlo ad Aurora: «riassumimi il contratto d'affitto», «che scadenze ha la polizza?».",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

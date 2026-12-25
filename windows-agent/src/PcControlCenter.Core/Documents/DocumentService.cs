@@ -34,6 +34,12 @@ public sealed class DocumentService(FileSearchService files)
 
     public FileSearchService Files => files;
 
+    /// <summary>Which files arrived from the app, to list the latest ones; null = not remembered.</summary>
+    public UploadLog? Uploads { get; init; }
+
+    /// <summary>Largest file the app can send.</summary>
+    public const int MaxUploadBytes = 20 * 1024 * 1024;
+
     /// <summary>The text of an indexed file, or null when it is gone, unauthorised or has no readable text.</summary>
     public DocumentText? Read(long id)
     {
@@ -251,6 +257,67 @@ public sealed class DocumentService(FileSearchService files)
             files.Folders.Options.ReadContents ? TextExtractor.Extract(path) : null);
         var placeText = string.Join(" › ", new[] { dest.Folder.Name }.Concat((Path.GetDirectoryName(rel) ?? "").Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries)));
         return (Path.GetFileName(path), placeText, id);
+    }
+
+    /// <summary>
+    /// Saves a file sent by the app inside an authorised folder, indexes it and returns it. Only documents and pictures
+    /// the search can use; never overwrites (adds " (2)" etc.). Neither name nor content is logged.
+    /// </summary>
+    public UploadedFile Upload(string name, byte[] bytes, string place)
+    {
+        if (bytes.Length == 0) throw new ArgumentException("Il file è vuoto");
+        if (bytes.Length > MaxUploadBytes) throw new ArgumentException("Il file è troppo grande (massimo 20 MB)");
+        var file = Path.GetFileName((name ?? "").Replace('\\', '/'));
+        var ext = Path.GetExtension(file).ToLowerInvariant();
+        if (!TextExtractor.CanRead(ext) && !ImagePrep.IsReadable(ext)) throw new ArgumentException("Posso caricare foto, PDF, Word, PowerPoint, Excel e file di testo");
+        if (files.Folders.ResolvePlace(place ?? "") is not { } dest) throw new ArgumentException("Scegli una cartella autorizzata (es. «Documenti/Dal telefono»)");
+        CheckPlainFolders(dest.Folder.Path, dest.FullPath);
+        var baseName = SafeName(Path.GetFileNameWithoutExtension(file));
+        if (baseName.StartsWith('.')) baseName = SafeName(baseName.TrimStart('.'));
+        Directory.CreateDirectory(dest.FullPath);
+        var path = Path.Combine(dest.FullPath, baseName + ext);
+        for (var i = 2; File.Exists(path) || Directory.Exists(path); i++) path = Path.Combine(dest.FullPath, $"{baseName} ({i}){ext}");
+        var written = false;
+        try
+        {
+            using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+            {
+                written = true;
+                stream.Write(bytes);
+            }
+        }
+        catch (IOException) when (written)
+        {
+            File.Delete(path); // disk full: no half file
+            throw;
+        }
+        var rel = Path.GetRelativePath(dest.Folder.Path, path).Replace('\\', '/');
+        var info = new FileInfo(path);
+        var id = files.Index.Upsert(dest.Folder.Id, dest.Folder.Name, rel, info.Length, new DateTimeOffset(info.LastWriteTimeUtc.Ticks, TimeSpan.Zero),
+            files.Folders.Options.ReadContents ? TextExtractor.Extract(path) : null);
+        Uploads?.Add(id);
+        return Uploaded(id) ?? throw new IOException("Il file non si trova dopo il salvataggio");
+    }
+
+    /// <summary>The latest uploads that are still there, newest first.</summary>
+    public IReadOnlyList<UploadedFile> RecentUploads(int max = 5) =>
+        (Uploads?.Ids() ?? Array.Empty<long>()).Select(Uploaded).OfType<UploadedFile>().Take(max).ToList();
+
+    private UploadedFile? Uploaded(long id) => files.Resolve(id) is not { } r ? null
+        : new UploadedFile(id, r.File.Name, FileSearchService.Place(r.Folder, r.File), r.File.Extension, ImagePrep.IsReadable(r.File.Extension));
+
+    /// <summary>Under the authorised folder no link (it could lead outside) and no folder the index never reads.</summary>
+    private static void CheckPlainFolders(string root, string folder)
+    {
+        var current = root;
+        foreach (var part in Path.GetRelativePath(root, folder).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part == ".") continue;
+            if (part.StartsWith('.') || FileSearchService.IsSkippedFolder(part)) throw new ArgumentException($"La cartella «{part}» non viene indicizzata: scegline un'altra");
+            current = Path.Combine(current, part);
+            if (Directory.Exists(current) && (File.GetAttributes(current) & (FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System)) != 0)
+                throw new ArgumentException($"Non posso salvare in «{part}»: scegli un'altra cartella");
+        }
     }
 
     public static string SafeName(string title)

@@ -135,6 +135,8 @@ addresses are accepted.
 
 | Method | Path | Notes |
 |---|---|---|
+| GET | `/documents/uploads` | the latest files sent by the app that are still there: `[{id, name, place, extension, picture}]` |
+| POST | `/documents/upload` | `{name, file (base64, max 20 MB), place: "Folder/subfolder"}` → `{id, name, place, extension, picture}`; documents and pictures only, inside an authorised folder, never overwrites; name and content are not logged. |
 | GET | `/documents/model` | `{state: ready\|modelMissing\|notInstalled\|checking, engine: ollama\|strata, detail?, installCommand?, model, installed: [..], pulling?, pullPercent?, pullError?, ollamaUrl, suggested: [{name, label, size, note}]}` |
 | PUT | `/documents/model` | `{ollamaUrl?, localModel?}`; `strata:qwen4-35b-compact` runs in Strata, any other name in Ollama (400 for a non-local address or a bad name) |
 | POST | `/documents/model/pull?model=` | downloads the chosen model through Ollama in the background (progress in GET); `model=embedding` downloads the embedding model instead. GET also reports `embeddingModel` and `embeddingReady`. |

@@ -400,6 +400,10 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
             json.encodeToString(JsonObject.serializer(), buildJsonObject { put("localModel", name) }), timeoutMs = 10_000)
         override suspend fun pull() = call("POST", "/documents/model/pull", info, "{}", timeoutMs = 15_000)
         override suspend fun installOllama() { call("POST", "/documents/model/install", JsonElement.serializer(), "{}", timeoutMs = 10_000) }
+        override suspend fun uploads() = call("GET", "/documents/uploads", ListSerializer(com.pcc.core.commands.FoundFile.serializer()), timeoutMs = 10_000)
+        /** A large photo from outside home takes a while. */
+        override suspend fun upload(name: String, base64: String, place: String) = call("POST", "/documents/upload", com.pcc.core.commands.FoundFile.serializer(),
+            json.encodeToString(JsonObject.serializer(), buildJsonObject { put("name", name); put("file", base64); put("place", place) }), timeoutMs = 300_000)
         /** A long document on a small local model can take minutes: wait longer than for other actions. */
         override suspend fun execute(action: ActionDefinition, confirmationToken: String?) = call("POST", "/actions/execute", ActionResult.serializer(),
             json.encodeToString(ExecuteBody.serializer(), ExecuteBody(action, ActionSource.USER, confirmationToken)), timeoutMs = 900_000)
