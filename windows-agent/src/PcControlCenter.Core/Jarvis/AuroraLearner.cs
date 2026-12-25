@@ -55,7 +55,9 @@ public sealed class AuroraLearner(AuroraNotes notes, ILlmClient llm, Func<DateTi
             Una decisione definitiva cambia solo se l'utente la smentisce chiaramente. Testi brevi, in terza persona ("Preferisce…").
             "riassunto": una frase su cosa si è fatto, deciso o lasciato in sospeso, solo se la conversazione riguardava un'attività
             o un argomento da riprendere (non per semplici comandi); altrimenti "". Serve a continuare dopo, anche con un altro modello.
-            Rispondi solo con JSON: {"fatti":[{"area":"…","titolo":"…","testo":"…","stato":"…","giorni":0}],"riassunto":""}
+            "argomento": con il riassunto, un titolo di 2-6 parole su di cosa si parlava (es. "Progetto circuito Arduino"), senza
+            date né la parola "conversazione"; se continua una conversazione già negli appunti, usa lo stesso titolo.
+            Rispondi solo con JSON: {"fatti":[{"area":"…","titolo":"…","testo":"…","stato":"…","giorni":0}],"riassunto":"","argomento":""}
             """);
         if (profile is not null) system.Append("\nGià nel profilo scritto dall'utente (non ripeterlo): ").Append(Short(profile.Text, 400));
         if (known.Count > 0)
@@ -69,35 +71,78 @@ public sealed class AuroraLearner(AuroraNotes notes, ILlmClient llm, Func<DateTi
             new() { ["role"] = "user", ["content"] = "Conversazione:\n" + conversation },
         }, new JsonArray(), ct);
 
-        var (facts, summary) = Parse(reply.Content);
+        var (facts, summary, topic) = Parse(reply.Content);
         var saved = new List<AuroraNote>();
         foreach (var fact in facts.Take(MaxFacts))
         {
             if (AuroraNotes.NormalizeArea(fact.Area) == AuroraNotes.Conversations) continue;
             if (fact.Title.Length == 0 || fact.Text.Length == 0 || Sensitive(fact.Title + " " + fact.Text)) continue;
             var area = AuroraNotes.NormalizeArea(fact.Area);
-            var existing = notes.Find(fact.Title) ?? notes.Similar(fact.Title, area);
+            var same = notes.Find(fact.Title);
+            var existing = (same?.Area == AuroraNotes.Conversations ? null : same) ?? notes.Similar(fact.Title, area);
             if (existing is not null && (!existing.Learned || AuroraNotes.IsProfile(existing))) continue; // the user's own words win
             var status = AuroraNotes.NormalizeStatus(fact.Status);
             DateTime? expires = status == AuroraNotes.Temporary ? _now().Date.AddDays(Math.Clamp(fact.Days is > 0 ? fact.Days.Value : AuroraNotes.DefaultTemporaryDays, 1, 60)) : null;
             saved.Add(notes.Save(existing?.Title ?? fact.Title, fact.Text, area, status, expires, learned: true));
         }
-        if (summary.Length > 0 && !Sensitive(summary)) saved.Add(notes.AddConversationSummary(summary));
+        if (summary.Length > 0 && !Sensitive(summary)) saved.Add(notes.AddConversationSummary(summary, Sensitive(topic) ? null : topic));
         return saved;
+    }
+
+    /// <summary>Summaries per AI call when old conversation notes are retitled.</summary>
+    public const int RetitleBatch = 40;
+
+    /// <summary>
+    /// Gives a topic title to the conversations still named "Conversazioni del …" (asked with "sincronizza la memoria").
+    /// If the AI fails or gives no title, those keep their date. No AI call when there is nothing to rename.
+    /// </summary>
+    public async Task<IReadOnlyList<AuroraNote>> RetitleAsync(CancellationToken ct = default)
+    {
+        var titled = new List<(AuroraNotes.DatedSummary Summary, string? Topic)>();
+        var topics = new List<string>();
+        foreach (var batch in notes.DatedSummaries().Where(s => !Sensitive(s.Line)).Chunk(RetitleBatch))
+        {
+            var system = """
+                Ricevi riassunti numerati di conversazioni passate. Dai a ciascuno un titolo di 2-6 parole sull'argomento
+                (es. "Progetto circuito Arduino"), senza date né la parola "conversazione". Riassunti sullo stesso argomento
+                hanno lo stesso identico titolo. Rispondi solo con JSON: {"titoli":[{"n":1,"titolo":"…"}]}
+                """;
+            if (topics.Count > 0) system += "\nTitoli già usati: " + string.Join("; ", topics);
+            var reply = await llm.CompleteAsync(new List<JsonObject>
+            {
+                new() { ["role"] = "system", ["content"] = system },
+                new() { ["role"] = "user", ["content"] = string.Join("\n", batch.Select((s, i) => $"{i + 1}. {Short(s.Line.TrimStart('-', ' '), 300)}")) },
+            }, new JsonArray(), ct);
+            if (Json(reply.Content)?["titoli"] is not JsonArray list) continue;
+            foreach (var item in list.OfType<JsonObject>())
+            {
+                if (!int.TryParse(item["n"]?.ToString(), out var n) || n < 1 || n > batch.Length) continue;
+                var topic = AuroraNotes.TopicTitle(item["titolo"]?.ToString());
+                if (topic is null || Sensitive(topic) || titled.Any(t => t.Summary == batch[n - 1])) continue;
+                titled.Add((batch[n - 1], topic));
+                if (!topics.Contains(topic)) topics.Add(topic);
+            }
+        }
+        if (titled.Count == 0) return Array.Empty<AuroraNote>();
+        // The lines without a title too, so a day note is rewritten with them instead of deleted.
+        return notes.Retitle(notes.DatedSummaries().Select(s => (s, titled.FirstOrDefault(t => t.Summary == s).Topic)).ToList());
     }
 
     private sealed record Fact(string Area, string Title, string Text, string Status, int? Days);
 
-    private static (List<Fact> Facts, string Summary) Parse(string? content)
+    private static JsonNode? Json(string? content)
     {
-        var none = (new List<Fact>(), "");
-        if (string.IsNullOrWhiteSpace(content)) return none;
+        if (string.IsNullOrWhiteSpace(content)) return null;
         var start = content.IndexOf('{');
         var end = content.LastIndexOf('}');
-        if (start < 0 || end <= start) return none;
-        JsonNode? root;
-        try { root = JsonNode.Parse(content[start..(end + 1)]); }
-        catch (JsonException) { return none; }
+        if (start < 0 || end <= start) return null;
+        try { return JsonNode.Parse(content[start..(end + 1)]); }
+        catch (JsonException) { return null; }
+    }
+
+    private static (List<Fact> Facts, string Summary, string Topic) Parse(string? content)
+    {
+        var root = Json(content);
         var facts = new List<Fact>();
         if ((root?["fatti"] ?? root?["facts"]) is JsonArray list)
             foreach (var f in list.OfType<JsonObject>())
@@ -107,7 +152,7 @@ public sealed class AuroraLearner(AuroraNotes notes, ILlmClient llm, Func<DateTi
                 facts.Add(new Fact(S("area"), Short(S("titolo", "title"), 100), Short(S("testo", "text"), 600), S("stato", "status"), days));
             }
         var summary = Short((root?["riassunto"] ?? root?["summary"])?.ToString() ?? "", 300);
-        return (facts, summary);
+        return (facts, summary, (root?["argomento"] ?? root?["topic"])?.ToString() ?? "");
     }
 
     private static string Short(string s, int max)

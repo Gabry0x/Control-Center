@@ -88,6 +88,16 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [4.8.4] - 2026-12-25
+
+Aggiornare l'agent sul PC.
+
+### Modificato
+
+- Memoria: le conversazioni salvate si chiamano con l'argomento (per esempio «Progetto circuito Arduino») e non più
+  «Conversazioni del» con la data; la data resta solo se non si capisce l'argomento.
+- Memoria: «sincronizza la memoria» dà un titolo anche alle conversazioni già salvate con la data.
+
 ## [4.8.3] - 2026-12-24
 
 Aggiornare l'agent sul PC e l'app.

@@ -1130,6 +1130,32 @@ public sealed class JarvisAssistant
         finally { _learning.Release(); }
     }
 
+    /// <summary>"Sincronizza la memoria": syncs the folder, then names by topic the conversations still named by date.</summary>
+    private async Task<(string Result, string Status)> SyncAndRetitleAsync(JsonObject args, CancellationToken ct)
+    {
+        var sync = NoteTool(SyncMemoryTool, args);
+        if (sync.Status != "succeeded") return sync;
+        string titles;
+        await _learning.WaitAsync(ct);
+        try
+        {
+            var fast = FastModel?.Invoke();
+            using var _ = fast is not null && _llm is ILlmModelScope scoped ? scoped.Use(fast) : null;
+            var renamed = await new AuroraLearner(Notes!, _llm, () => _time.GetLocalNow().DateTime).RetitleAsync(ct);
+            var left = Notes!.DatedSummaries().Count;
+            titles = renamed.Count > 0 ? $"Conversations named by topic: {string.Join("; ", renamed.Select(n => n.Title))}." : "";
+            if (left > 0) titles += $" {left} old summaries still have the date as title: try again later.";
+            if (renamed.Count > 0) Notes.Store.Record($"conversazioni con un nuovo titolo: {renamed.Count}");
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            titles = "Old conversations keep the date as title (the AI did not answer): try again later.";
+        }
+        finally { _learning.Release(); }
+        if (titles.Length == 0) return sync;
+        return (ToolResult("succeeded", $"{StatusLine(Notes!.SyncStatus())} {titles.Trim()}", null), "succeeded");
+    }
+
     // ================================================================ tools
 
     private const string RememberTool = "remember_preference";
@@ -1281,7 +1307,7 @@ public sealed class JarvisAssistant
             if (Regex.IsMatch(IntentRouter.Norm(userText), @"sincronizz|\bdrive\b|memoria|backup|conflitt"))
             {
                 byName[SyncMemoryTool] = null;
-                tools.Add(Tool(SyncMemoryTool, "Checks the memory folder now (Google Drive), sends the changes made offline, links related notes to each other ([[links]], Obsidian graph) and reports its state: online, queued changes, conflicts, last backup.",
+                tools.Add(Tool(SyncMemoryTool, "Checks the memory folder now (Google Drive), sends the changes made offline, links related notes to each other ([[links]], Obsidian graph), renames by topic the old conversation notes still named by date, and reports its state: online, queued changes, conflicts, last backup.",
                     new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() }));
             }
             if (Regex.IsMatch(IntentRouter.Norm(userText), @"dimentic|scord|cancell|elimin|togli|rimuov"))
@@ -1396,6 +1422,7 @@ public sealed class JarvisAssistant
         }
         // Memory changes cannot be taken back: "annulla" must say so instead of undoing something older.
         if (def is null && call.Name is SaveNoteTool or DeleteNoteTool or RememberTool or ForgetTool) Journal.Record(_turnNumber, "memory." + call.Name, null);
+        if (def is null && call.Name == SyncMemoryTool && Notes is not null) return await SyncAndRetitleAsync(args, ct);
         if (def is null && call.Name is SaveNoteTool or SearchNotesTool or DeleteNoteTool or ListNotesTool or SyncMemoryTool) return NoteTool(call.Name, args);
         if (def is null) // memory tools
         {

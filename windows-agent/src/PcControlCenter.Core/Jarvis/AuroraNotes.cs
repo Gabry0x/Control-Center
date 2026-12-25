@@ -32,7 +32,7 @@ public sealed partial class AuroraNotes
     public const string General = "generale";
     /// <summary>Areas, one subfolder each, so a temporary detail of one part of life is not mixed with the rest.</summary>
     public static readonly IReadOnlyList<string> Areas = new[] { "personale", "universita", "progetti", "preferenze", "routine", Conversations };
-    /// <summary>Short summaries of past conversations (what was done, decided, left pending), one note per day, kept 30 days.</summary>
+    /// <summary>Short summaries of past conversations (what was done, decided, left pending), one note per topic, kept 30 days.</summary>
     public const string Conversations = "conversazioni";
     public const int ConversationDays = 30;
     public const string Definitive = "definitiva";
@@ -193,6 +193,8 @@ public sealed partial class AuroraNotes
             // No rescan here: if the file changed elsewhere since Aurora last read it, the store keeps both versions.
             if (_loadedFrom != Folder) Load();
             var existing = Find(title);
+            // A note of another area never takes the place of a conversation that happens to have the same title.
+            if (existing?.Area == Conversations && area is not null && NormalizeArea(area) != Conversations) existing = null;
             var now = _now();
             var a = area is null ? existing?.Area ?? General : NormalizeArea(area);
             var st = status is null ? existing?.Status ?? Definitive : NormalizeStatus(status);
@@ -221,21 +223,125 @@ public sealed partial class AuroraNotes
         }
     }
 
-    /// <summary>Adds a line to today's conversation summary (learned, archived after <see cref="ConversationDays"/> days).</summary>
-    public AuroraNote AddConversationSummary(string summary)
+    /// <summary>
+    /// Adds a line to the summary of a conversation: in the note named after its topic <paramref name="topic"/>, or, when
+    /// there is no usable title, in today's "Conversazioni del …" note. Archived after <see cref="ConversationDays"/> days.
+    /// </summary>
+    public AuroraNote AddConversationSummary(string summary, string? topic = null)
     {
         lock (_lock)
         {
             var now = _now();
-            var title = $"Conversazioni del {now:dd/MM/yyyy}";
-            var before = Find(title)?.Text;
-            var text = (before is null ? "" : before + "\n") + $"- {now:HH:mm} {summary.Trim()}";
-            return Save(title, text, Conversations, Temporary, now.Date.AddDays(ConversationDays), learned: true);
+            var title = TopicTitle(topic) is { } t ? ConversationTitle(t) : null;
+            var line = title is null ? $"- {now:HH:mm} {summary.Trim()}" : $"- {now:dd/MM HH:mm} {summary.Trim()}";
+            title ??= $"Conversazioni del {now:dd/MM/yyyy}";
+            var before = Find(title);
+            var lines = (before?.Text.Split('\n') ?? Array.Empty<string>()).Append(line);
+            return Save(before?.Title ?? title, Newest(lines), Conversations, Temporary, now.Date.AddDays(ConversationDays), learned: true);
+        }
+    }
+
+    /// <summary>A topic usable as a title (tidied, short), or null: empty or as generic as "Conversazione".</summary>
+    public static string? TopicTitle(string? topic)
+    {
+        var t = Regex.Replace(topic ?? "", @"[\[\]#\p{Cc}]", " ");
+        t = Regex.Replace(t, @"\s+", " ").Trim(' ', '.', ',', ':', ';', '"', '\'', '«', '»', '“', '”', '-');
+        if (t.Length > 60) t = t[..(t.LastIndexOf(' ', 60) is > 20 and var cut ? cut : 60)];
+        if (t.Length < 3 || Regex.IsMatch(Fold(t), @"^(?:conversazion[ei](?: del\b.*)?|chiacchierata|argomento|titolo|varie|generico|riassunto)$")) return null;
+        return char.ToUpperInvariant(t[0]) + t[1..];
+    }
+
+    /// <summary>The title to use for a conversation on this topic, never the one of another note; null when both are taken.</summary>
+    private string? ConversationTitle(string topic)
+    {
+        foreach (var title in new[] { topic, topic + " (conversazione)" })
+            if (Find(title) is not { } other || other.Area == Conversations && other.Learned)
+                return title;
+        return null;
+    }
+
+    /// <summary>The last lines that fit in a note: when it is full the oldest summaries go, not the newest.</summary>
+    private static string Newest(IEnumerable<string> lines)
+    {
+        var list = lines.ToList();
+        while (list.Count > 1 && list.Sum(l => l.Length + 1) > MaxNoteChars) list.RemoveAt(0);
+        return string.Join("\n", list);
+    }
+
+    /// <summary>One summary line of a note still named after its day, with that day.</summary>
+    public sealed record DatedSummary(AuroraNote Note, DateTime Day, string Line);
+
+    /// <summary>The summaries still in notes called "Conversazioni del …", oldest first.</summary>
+    public IReadOnlyList<DatedSummary> DatedSummaries()
+    {
+        lock (_lock)
+        {
+            Load();
+            var list = new List<DatedSummary>();
+            foreach (var note in _notes.Select(n => n.Note).Where(n => n.Area == Conversations && n.Learned))
+            {
+                var m = Regex.Match(note.Title, @"^Conversazion[ei] del (\d{2}/\d{2}/\d{4})$", RegexOptions.IgnoreCase);
+                if (!m.Success || !DateTime.TryParseExact(m.Groups[1].Value, "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) continue;
+                // A line that does not start with "- " goes on from the one above.
+                list.AddRange(Regex.Split(note.Text.Trim(), @"\n(?=- )").Where(l => l.Trim().Length > 0).Select(l => new DatedSummary(note, day, l.Trim())));
+            }
+            return list.OrderBy(s => s.Day).ToList();
+        }
+    }
+
+    /// <summary>
+    /// Moves summaries from the notes named after a day to notes named after their topic. A summary without a usable
+    /// topic stays where it is; an emptied day note is deleted. Returns the topic notes written.
+    /// </summary>
+    public IReadOnlyList<AuroraNote> Retitle(IReadOnlyList<(DatedSummary Summary, string? Topic)> summaries)
+    {
+        lock (_lock)
+        {
+            Load();
+            var moved = new HashSet<DatedSummary>();
+            var written = new List<AuroraNote>();
+            // Written oldest first, so the most recent topic is also the most recently saved.
+            var topics = summaries.Where(s => TopicTitle(s.Topic) is not null)
+                .GroupBy(s => Fold(TopicTitle(s.Topic)!), s => s).OrderBy(g => g.Max(s => s.Summary.Day));
+            foreach (var group in topics)
+            {
+                if (ConversationTitle(TopicTitle(group.First().Topic)!) is not { } title) continue;
+                var existing = Find(title);
+                var lines = group.Select(s => Regex.Replace(s.Summary.Line, @"^- (?=\d{2}:\d{2} )", $"- {s.Summary.Day:dd/MM} "))
+                    .Concat(existing?.Text.Split('\n') ?? Array.Empty<string>());
+                var until = group.Max(s => s.Summary.Note.Expires) ?? _now().Date.AddDays(ConversationDays);
+                if (existing?.Expires > until) until = existing.Expires.Value;
+                written.Add(Save(existing?.Title ?? title, Newest(lines), Conversations, Temporary, until, learned: true));
+                moved.UnionWith(group.Select(s => s.Summary));
+            }
+            foreach (var day in summaries.Select(s => s.Summary).GroupBy(s => s.Note.Title).ToList())
+            {
+                if (!day.Any(moved.Contains)) continue;
+                var left = day.Where(s => !moved.Contains(s)).Select(s => s.Line).ToList();
+                if (left.Count == 0) Delete(day.Key);
+                else Save(day.Key, string.Join("\n", left), Conversations, Temporary, day.First().Note.Expires, learned: true);
+            }
+            return written;
         }
     }
 
     /// <summary>The most recent conversation summary, or null.</summary>
-    public AuroraNote? LastConversation() { lock (_lock) { Load(); return _notes.Select(n => n.Note).Where(n => n.Area == Conversations).MaxBy(n => n.Updated); } }
+    public AuroraNote? LastConversation() { lock (_lock) { Load(); return _notes.Select(n => n.Note).Where(n => n.Area == Conversations).MaxBy(LastSaid); } }
+
+    /// <summary>When the last line of a conversation note was said (retitling rewrites old ones, so not the file's date).</summary>
+    private static DateTime LastSaid(AuroraNote note)
+    {
+        var day = Regex.Match(note.Title, @"\d{2}/\d{2}/\d{4}");
+        DateTime? last = null;
+        foreach (Match m in Regex.Matches(note.Text, @"^- (?:(\d{2}/\d{2}) )?(\d{2}:\d{2}) ", RegexOptions.Multiline))
+        {
+            var date = m.Groups[1].Success ? $"{m.Groups[1].Value}/{note.Updated.Year}" : day.Success ? day.Value : $"{note.Updated:dd/MM/yyyy}";
+            if (!DateTime.TryParseExact($"{date} {m.Groups[2].Value}", "dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) continue;
+            if (at > note.Updated.AddDays(1)) at = at.AddYears(-1); // said in December, saved in January
+            if (last is null || at > last) last = at;
+        }
+        return last ?? note.Updated;
+    }
 
     /// <summary>The note with this title (case and accents ignored), or null.</summary>
     public AuroraNote? Find(string title)
@@ -244,7 +350,8 @@ public sealed partial class AuroraNotes
         {
             Load();
             var t = Fold(title.Trim());
-            return _notes.Select(n => n.Note).FirstOrDefault(n => Fold(n.Title) == t);
+            // A fact and a conversation may share a title: the fact wins.
+            return _notes.Select(n => n.Note).Where(n => Fold(n.Title) == t).OrderBy(n => n.Area == Conversations).FirstOrDefault();
         }
     }
 
