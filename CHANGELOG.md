@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.8.5](#485---2026-12-25) | 2026-12-25 | Le note rinominate si aprono di nuovo dall'app |
 | [4.8.4](#484---2026-12-25) | 2026-12-25 | Conversazioni salvate con l'argomento; Lezioni: Qwen esce dalla memoria, voce scelta nell'app, Aurora non più coperta |
 | [4.8.2](#482---2026-12-24) | 2026-12-24 | Lezioni e documenti non fermano più la prova di un circuito |
 | [4.8.1](#481---2026-12-24) | 2026-12-24 | Le Lezioni non si fermano più dopo 15 minuti |
@@ -88,7 +89,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Unreleased]
+## [4.8.5] - 2026-12-25
 
 Aggiornare l'agent sul PC e l'app.
 
@@ -1549,6 +1550,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.8.5]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.8.5
 [4.8.4]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.8.4
 [4.8.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.8.2
 [4.8.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.8.1
