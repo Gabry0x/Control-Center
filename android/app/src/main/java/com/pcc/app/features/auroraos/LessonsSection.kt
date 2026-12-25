@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -228,9 +228,11 @@ internal fun LessonsScreen(close: () -> Unit) {
     Dialog(onDismissRequest = {
         val page = web
         if (page == null) close() else page.evaluateJavascript("window.__back()") { if (it != "true") close() }
-    }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // The window reaches the edges of the screen: what is in it stays clear of the system bars, the cut-out and the
+        // keyboard, so Aurora under the slide is never behind the navigation bar.
         Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.imePadding()) {
+            Column(Modifier.safeDrawingPadding()) {
                 AndroidView(
                     modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
                     factory = { ctx ->
@@ -252,7 +254,7 @@ internal fun LessonsScreen(close: () -> Unit) {
                     },
                     onRelease = { web = null; it.destroy() },
                 )
-                if (dock) LessonDock(mode, sentence, script, { voice.level.value }, Modifier.fillMaxWidth())
+                if (dock) LessonDock(mode, sentence, script, { voice.level.value }, Modifier.fillMaxWidth().padding(bottom = 8.dp))
             }
         }
     }

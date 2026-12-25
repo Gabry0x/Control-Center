@@ -98,6 +98,7 @@ Aggiornare l'agent sul PC e l'app.
   2 minuti senza richieste; una domanda fatta più tardi aspetta che si ricarichi.
 - Lezioni: ora leggono con la voce scelta nell'app, come le risposte di Aurora, anche se sul telefono c'è una voce
   offline (per questa serve aggiornare l'app).
+- Lezioni sul telefono: Aurora in basso non finisce più sotto la barra di navigazione (serve aggiornare l'app).
 
 ## [4.8.2] - 2026-12-24
 
