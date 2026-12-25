@@ -1,5 +1,7 @@
 package com.pcc.app
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -234,7 +236,10 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
     // Landscape phones and tablets: the tabs become a side rail so the content keeps its height.
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     val showTabs = tabs.any { it.route == route }
+    // Lezioni takes the whole window, over the tabs.
+    var lessons by rememberSaveable { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(com.pcc.app.features.auroraos.LocalOpenLessons provides { lessons = true }) {
     AppBackdrop()
     Row(Modifier.fillMaxSize()) {
     if (wide && showTabs) NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.82f)) {
@@ -321,6 +326,8 @@ private fun Root(snackbar: SnackbarHostState, pairingLink: Uri?, onPairingHandle
         }
     }
     }
+    }
+    if (lessons) com.pcc.app.features.auroraos.LessonsScreen { lessons = false }
     }
     ConfirmationDialog()
     com.pcc.app.features.jarvis.JarvisConfirmDialog()

@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 
@@ -42,7 +42,7 @@ fun LessonDock(mode: AuroraMode, sentence: String, script: String, level: () -> 
             AuroraHologram(mode, level, Modifier.size(104.dp))
             val short = sentence.ifEmpty { if (mode == AuroraMode.LISTENING) "Ti ascolto" else if (mode == AuroraMode.THINKING) "Sto preparando la risposta" else "" }
             Column(Modifier.weight(1f).clickable(enabled = script.isNotEmpty()) { whole = true }.padding(start = 8.dp)) {
-                if (short.isNotEmpty()) Text(short, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.heightIn(max = 72.dp))
+                if (short.isNotEmpty()) Text(short, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 if (script.isNotEmpty()) Text("Tocca per leggere tutto", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 4.dp))
             }

@@ -159,9 +159,8 @@ fun AuroraOsScreen() {
     }
 
     // Lezioni is a screen of its own: its tile opens it straight away, over the hub, with no page in between.
-    var lessonsOpen by rememberSaveable { mutableStateOf(false) }
-    val open: (Int) -> Unit = { if (it == OsModule.LEZIONI.index && online) lessonsOpen = true else module = it }
-    if (lessonsOpen) LessonsScreen { lessonsOpen = false }
+    val openLessons = LocalOpenLessons.current
+    val open: (Int) -> Unit = { if (it == OsModule.LEZIONI.index && online) openLessons() else module = it }
     // Declared before the pages, so a page's own back (an open note, an editor) wins over it.
     BackHandler(enabled = module != 0) { module = 0 }
 

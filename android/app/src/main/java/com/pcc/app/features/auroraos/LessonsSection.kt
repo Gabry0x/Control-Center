@@ -1,5 +1,7 @@
 package com.pcc.app.features.auroraos
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.activity.compose.BackHandler
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -40,15 +42,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -70,21 +69,23 @@ import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.io.File
 
+/** Opens [LessonsScreen]; provided by the app's root, which draws it over the tabs. */
+val LocalOpenLessons = staticCompositionLocalOf<() -> Unit> { {} }
+
 /**
  * The page of Lezioni, seen only when the PC is not connected: with the PC there, the tile opens [LessonsScreen]
  * (university lessons written by the model on the PC, told by Aurora on the phone) directly.
  */
 @Composable
 fun LessonsSection(online: Boolean) {
-    var open by rememberSaveable { mutableStateOf(false) }
+    val openLessons = LocalOpenLessons.current
     PccCard(Modifier.fillMaxWidth()) {
         Column {
             Text(if (online) "Chiedi una lezione, o dammi una foto o un documento da spiegare." else "Le lezioni stanno sul PC: collegalo per aprirle.",
                 style = MaterialTheme.typography.bodyMedium)
         }
     }
-    OsActions { Button(enabled = online, onClick = { open = true }, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Apri le lezioni") } }
-    if (open && online) LessonsScreen { open = false }
+    OsActions { Button(enabled = online, onClick = openLessons, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) { Text("Apri le lezioni") } }
 }
 
 /** What an upload from the page needs while the camera or the file picker is open. */
@@ -225,37 +226,36 @@ internal fun LessonsScreen(close: () -> Unit) {
         onDispose { owner.lifecycle.removeObserver(observer); voice.holdSpeaking(false); voice.stop() }
     }
 
-    Dialog(onDismissRequest = {
+    BackHandler {
         val page = web
         if (page == null) close() else page.evaluateJavascript("window.__back()") { if (it != "true") close() }
-    }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        // The window reaches the edges of the screen: what is in it stays clear of the system bars, the cut-out and the
-        // keyboard, so Aurora under the slide is never behind the navigation bar.
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding()) {
-                AndroidView(
-                    modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                            setBackgroundColor(0xFF06050B.toInt())
-                            settings.javaScriptEnabled = true // our own page from the app's assets only
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            settings.blockNetworkLoads = true
-                            addJavascriptInterface(bridge, "Aurora")
-                            // The page never goes anywhere else: the bridge stays with it.
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
-                            }
-                            loadUrl(PAGE)
-                            web = this
+    }
+    // Drawn in the app's own window, not in a dialog: a dialog can be laid out as tall as the whole screen while
+    // starting under the status bar, which cut Aurora off at the bottom.
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.safeDrawingPadding()) {
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().weight(1f).clipToBounds(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        setBackgroundColor(0xFF06050B.toInt())
+                        settings.javaScriptEnabled = true // our own page from the app's assets only
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.blockNetworkLoads = true
+                        addJavascriptInterface(bridge, "Aurora")
+                        // The page never goes anywhere else: the bridge stays with it.
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
                         }
-                    },
-                    onRelease = { web = null; it.destroy() },
-                )
-                if (dock) LessonDock(mode, sentence, script, { voice.level.value }, Modifier.fillMaxWidth().padding(bottom = 8.dp))
-            }
+                        loadUrl(PAGE)
+                        web = this
+                    }
+                },
+                onRelease = { web = null; it.destroy() },
+            )
+            if (dock) LessonDock(mode, sentence, script, { voice.level.value }, Modifier.fillMaxWidth().padding(bottom = 12.dp))
         }
     }
 }
