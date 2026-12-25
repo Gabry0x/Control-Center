@@ -429,7 +429,8 @@ public sealed partial class AuroraNotes
     /// <summary>The note with this id, or null (ids outside the memory folder are refused).</summary>
     public AuroraNote? ById(string id)
     {
-        if (string.IsNullOrWhiteSpace(id) || id.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(id)) return null;
+        // ".." only as a folder of the path: a title such as "Aspetta... e poi" is a normal file name.
+        if (string.IsNullOrWhiteSpace(id) || id.Split('/', '\\').Contains("..") || Path.IsPathRooted(id)) return null;
         lock (_lock)
         {
             Load();

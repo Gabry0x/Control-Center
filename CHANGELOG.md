@@ -88,6 +88,16 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Unreleased]
+
+Aggiornare l'agent sul PC e l'app.
+
+### Corretto
+
+- Note sul telefono o sul tablet: dopo «sincronizza la memoria» toccare una nota rinominata non dà più «Non riesco a
+  leggere la nota»: il grafo si aggiorna con i nomi nuovi.
+- Note con «..» nel titolo: ora si aprono.
+
 ## [4.8.4] - 2026-12-25
 
 Aggiornare l'agent sul PC e l'app.

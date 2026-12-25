@@ -83,6 +83,22 @@ public sealed class AuroraConversationTitleTests : IDisposable
     }
 
     [Fact]
+    public void Every_renamed_note_can_be_opened_from_the_app()
+    {
+        var notes = Open();
+        notes.AddConversationSummary("Provato il circuito.");
+        var summary = Assert.Single(notes.DatedSummaries());
+        notes.Retitle(new[] { (summary, (string?)"Circuito... e C# / l'università?") });
+
+        foreach (var fresh in new[] { notes, Open() })
+        {
+            var note = Assert.Single(fresh.All());
+            Assert.NotNull(fresh.ById(fresh.IdOf(note)));
+        }
+        Assert.Null(notes.ById("../fuori.md"));
+    }
+
+    [Fact]
     public async Task If_the_AI_gives_no_titles_nothing_is_lost()
     {
         var notes = Open();
