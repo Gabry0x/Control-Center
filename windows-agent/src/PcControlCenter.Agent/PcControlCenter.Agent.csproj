@@ -43,7 +43,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Pure managed: also used by the API (Smart Life login QR), not only the tray. -->
-    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="QRCoder" Version="1.10.0" />
   </ItemGroup>
   <ItemGroup Condition="'$(WindowsDesktop)' != 'true'">
     <Compile Remove="Desktop\**" />
