@@ -134,6 +134,29 @@ public static class ToolSelector
 
     private static Regex Rx(string p) => new(p, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+    private const string Shops = @"(?:amazon|ebay|zalando|subito|aliexpress|temu|shein|booking|airbnb|trenitalia|italo|ryanair|easyjet|skyscanner|mediaworld|unieuro|euronics|ikea|decathlon|vinted|idealista|immobiliare|just ?eat|glovo|deliveroo|thefork)";
+    private static readonly Regex OwnBrowser = Rx(@"\b(?:(?:il )?tuo browser|browser di aurora|browser integrato)\b");
+    private static readonly Regex OnSite = Rx(@"\b(?:su|sul|sull |in|da|sito di|apri|aprimi|vai su|vai sul sito di) (?:il sito di )?" + Shops + @"\b");
+    private static readonly Regex SiteVerbs = Rx(@"\b(?:cerc\w+|ricerc\w+|trov\w+|guard\w+|compr\w+|ordin\w+|prenot\w+|mostr\w+|vedi|controll\w+|confront\w+|quanto cost\w+|prezz[oi]|fai vedere|fammi vedere|metti\w* (?:nel|al) carrello|acced\w+|accesso|login)\b");
+
+    /// <summary>Something to do on a site ("cercami una tastiera su Amazon", "apri il tuo browser"): work for Aurora's own
+    /// browser, not for an address opened in the user's one.</summary>
+    public static bool IsSiteTask(string request)
+    {
+        var text = IntentRouter.Norm(request);
+        return OwnBrowser.IsMatch(text) || OnSite.IsMatch(text) && SiteVerbs.IsMatch(text) && !IsMailRequest(request);
+    }
+
+    private static readonly HashSet<string> OtherWebTools = new(StringComparer.Ordinal)
+    { "open_url", "search_browser", "open_website", "open_search_result", "research_web", "search_web", "get_page_content" };
+
+    /// <summary>For a site task only Aurora's browser is offered among the web tools: the model cannot pick the user's one.</summary>
+    public static IReadOnlyList<AiToolDefinition> ForSiteTask(IReadOnlyList<AiToolDefinition> selected, IReadOnlyList<AiToolDefinition> all, string request)
+    {
+        if (!IsSiteTask(request) || all.FirstOrDefault(t => t.Name == "use_browser") is not { } browser) return selected;
+        return selected.Where(t => !OtherWebTools.Contains(t.Name) && t.Name != browser.Name).Prepend(browser).ToList();
+    }
+
     /// <param name="activeCategories">Categories a recent operation keeps offered (follow-ups such as "leggimi la seconda").</param>
     public static IReadOnlyList<AiToolDefinition> Select(IReadOnlyList<AiToolDefinition> all, string request, IEnumerable<string> usedRecently, int max = 30,
         IEnumerable<string>? activeCategories = null)

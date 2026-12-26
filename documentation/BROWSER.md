@@ -3,6 +3,8 @@
 Aurora può fare un compito dentro un sito: «cerca su Amazon un mouse sotto i 30 euro», «guarda gli orari sul sito della
 biblioteca», «compila il modulo di contatto su esempio.it». Usa Chrome (o Edge, se Chrome manca) già installato sul PC, in una finestra
 visibile con un profilo separato (`browser-profile` nella cartella dati dell'agent). Non serve installare nulla.
+La finestra resta aperta finché non la chiudi: per accedere a un sito dillo ad Aurora («apri il tuo browser su amazon.it»)
+e scrivi tu le credenziali; il profilo se le ricorda. Le ricerche sui negozi e sui siti di prenotazione passano sempre da qui.
 
 ## Cosa chiede e cosa non fa
 

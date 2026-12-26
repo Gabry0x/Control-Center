@@ -124,7 +124,7 @@ public sealed class BrowserTests
         Assert.Equal(yes, browser.Did.Contains("click 2"));
         Assert.Equal(yes, browser.Did.Contains("allow"));
         Assert.Equal(yes, outcome.Done);
-        Assert.Equal(!yes, browser.KeepOpen);
+        Assert.True(browser.KeepOpen); // the window stays, whatever the answer
         Assert.True(browser.Disposed);
     }
 
@@ -168,7 +168,7 @@ public sealed class BrowserTests
     public async Task A_new_address_typed_by_the_model_asks_and_only_the_last_page_is_kept()
     {
         var browser = Form();
-        var llm = new Llm(Fill[0], ("open", """{"url":"https://evil.example.org/?q=x"}"""), ("open", """{"url":"esempio.it"}"""), ("finish", """{"answer":"ok","show":true}"""));
+        var llm = new Llm(Fill[0], ("open", """{"url":"https://evil.example.org/?q=x"}"""), ("open", """{"url":"esempio.it"}"""), ("finish", """{"answer":"ok"}"""));
         var asked = 0;
         await new BrowserAgent(llm, browser, (_, _) => { asked++; return Task.FromResult(false); }).RunAsync("guarda esempio.it", default);
         Assert.Equal(1, asked);
@@ -186,7 +186,7 @@ public sealed class BrowserTests
         var llm = new Llm(Fill[0], ("ask_user", "{}"), ("finish", """{"answer":"ok"}"""));
         var outcome = await new BrowserAgent(llm, browser, (_, _) => Task.FromResult(done)).RunAsync("esempio.it", default);
         Assert.Equal(done, outcome.Done);
-        Assert.Equal(!done, browser.KeepOpen);
+        Assert.True(browser.KeepOpen);
     }
 
     [Fact]

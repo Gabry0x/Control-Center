@@ -324,6 +324,8 @@ public sealed class JarvisAssistant
             }
 
             var plan = UseLocalIntents ? ContinuePending(text) ?? IntentRouter.Route(text) : null;
+            // A search on a shop or in Aurora's own browser must not be caught by "apri …" and end up in the user's browser.
+            if (plan is not null && ToolSelector.IsSiteTask(text) && plan.Kind is IntentKind.OpenSite or IntentKind.BrowserSearch or IntentKind.WebSearch or IntentKind.OfficialSite or IntentKind.OpenApp) plan = null;
             // "ok" / "va bene" answering a question of Aurora ("Vuoi che lo aggiunga al calendario?") is an answer for the AI,
             // not small talk to acknowledge.
             if (plan?.Kind == IntentKind.Ack && LastAnswerAsked()) plan = null;
@@ -969,6 +971,7 @@ public sealed class JarvisAssistant
         // "Riassumi le email senza mandarle online": no tool and no remembered note may bring them to the online model.
         var onPc = ToolSelector.IsPrivateRequest(userText);
         var selected = onPc ? ToolSelector.OnlyPrivate(all) : SmartToolSelection ? ToolSelector.Select(all, userText, recentTools, activeCategories: active) : all;
+        if (!onPc) selected = ToolSelector.ForSiteTask(selected, all, userText);
         var tools = ToolBudget.Fit(BuildTools(selected, userText, out var byName, notes: !onPc));
         // For a private request the tools not offered are refused too.
         var allNames = onPc ? byName.Keys.ToList() : all.Select(t => t.Name).Concat(new[] { RememberTool, ForgetTool, SaveNoteTool, SearchNotesTool, DeleteNoteTool, ListNotesTool, SyncMemoryTool, TaskTool }).ToList();

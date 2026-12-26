@@ -35,7 +35,7 @@ public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> ll
         {
             Type = "browser.task", Title = "Use the browser", Category = "browser", Timeout = TimeSpan.FromMinutes(15),
             Description = "Does a task on web sites in a browser: open a site and look, fill in a form, book, fill a cart. " +
-                          "task = the whole request with every detail the user gave. Not for simple questions (research_web).",
+                          "Also searching a shop or a site like Amazon. task = the whole request with every detail the user gave. Not for simple questions (research_web).",
             RequiredPermissions = new[] { P.BrowserUse }, AiToolName = "use_browser",
             Parameters = new[] { Builtin.Str("task", "What to do, with all the user's details", maxLength: 1000) with { Private = true } },
         }, async (ctx, ct) =>

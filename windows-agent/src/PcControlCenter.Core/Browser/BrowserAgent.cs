@@ -56,6 +56,8 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             new() { ["role"] = "user", ["content"] = task },
         };
         await using var browser = await launcher.LaunchAsync(ct);
+        // The window is never closed under the user's eyes: they read the page, sign in to their accounts, close it themselves.
+        browser.KeepOpen = true;
         BrowserOutcome? outcome = null;
         try { return outcome = await LoopAsync(browser, run, messages, ct); }
         // Also when stopped or failed: the phone closes its "sta navigando" screen.
@@ -105,7 +107,6 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
                 messages.Add(message);
             }
         }
-        browser.KeepOpen = true;
         return new(false, $"Mi sono fermata dopo {MaxSteps} passi senza finire. La finestra è aperta sul PC: {run.Page?.Url}", MaxSteps);
     }
 
@@ -141,8 +142,6 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             switch (call.Name)
             {
                 case "finish":
-                    // "Aprimi la pagina", "mostramelo": the window stays for the user to look at.
-                    if (args["show"]?.ToString().Equals("true", StringComparison.OrdinalIgnoreCase) == true) browser.KeepOpen = true;
                     return new("", new BrowserOutcome(true, args["answer"]?.ToString().Trim() is { Length: > 0 } a ? a : "Ho finito.", 0));
                 case "open": return await OpenAsync(browser, run, args["url"]?.ToString() ?? "", ct);
                 case "ask_user": return await HandOverAsync(browser, run, ct);
@@ -158,7 +157,6 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             if (call.Name == "click") return await ClickAsync(browser, run, page, element, ct);
             if (BrowserGuard.IsSecretField(element))
             {
-                browser.KeepOpen = true;
                 return new("", new BrowserOutcome(false, $"Su {Host(page.Url)} c'è il campo «{element.Name}», che non compilo io (password, carte, documenti). " +
                     "La finestra è aperta sul PC: compilalo tu, poi se serve richiedimelo.", 0));
             }
@@ -196,14 +194,12 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
     /// </summary>
     private async Task<StepResult> HandOverAsync(IBrowserSession browser, Run run, CancellationToken ct)
     {
-        browser.KeepOpen = true;
         var host = Host(run.Page?.Url ?? "");
         browser.AllowFormPost(TimeSpan.FromMinutes(2));
         if (++run.HumanChecks > 2 || !await confirm(new("Serve il tuo aiuto",
                 $"{host} chiede un controllo che devi fare tu. Risolvilo nella finestra sul PC, poi dimmi «fatto». Hai fatto?", host,
                 Array.Empty<BrowserField>(), null) { Yes = "Fatto", Done = true }, ct))
             return new("", new BrowserOutcome(false, $"{host} chiede un controllo «non sono un robot». La finestra è aperta sul PC: risolvilo tu, poi richiedimelo.", 0));
-        browser.KeepOpen = false;
         // The window belongs to the same visit: what the user did there may have sent its form.
         return await PageAsync(browser, run, ct, "L'utente ha fatto il controllo. Continua.");
     }
@@ -231,7 +227,6 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
     {
         if (BrowserGuard.IsPayment(element, page))
         {
-            browser.KeepOpen = true;
             return new("", new BrowserOutcome(false, $"Su {Host(page.Url)} è tutto pronto fino al pagamento. Il pulsante «{element.Name}» premilo tu, nella finestra aperta sul PC.", 0));
         }
         if (!BrowserGuard.NeedsConfirmation(element, page, run.Typed))
@@ -247,8 +242,7 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             host, fields, await browser.ScreenshotAsync(element.Id, ct));
         if (!await confirm(question, ct))
         {
-            browser.KeepOpen = run.Typed;
-            return new("", new BrowserOutcome(false, $"Va bene, non ho premuto «{element.Name}» su {host}." + (run.Typed ? " La finestra è aperta sul PC." : ""), 0));
+            return new("", new BrowserOutcome(false, $"Va bene, non ho premuto «{element.Name}» su {host}." + " La finestra è aperta sul PC.", 0));
         }
         // The user approved what they saw: if the page changed meanwhile, ask again about the new one.
         var now = await browser.SnapshotAsync(ct);
@@ -325,7 +319,6 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             Tool("choose", "Sceglie una voce dal menu [id].", ("id", "integer", true), ("text", "string", true)),
             Tool("ask_user", "Passa all'utente un controllo umano (captcha) e aspetta."),
             Tool("back", "Torna alla pagina precedente."),
-            Tool("finish", "Chiude il compito con la risposta; show=true lascia la pagina aperta sul PC (se l'utente vuole vederla o continuare lui).",
-                ("answer", "string", true), ("show", "boolean", false)));
+            Tool("finish", "Chiude il compito con la risposta. La finestra resta aperta sul PC.", ("answer", "string", true)));
     }
 }
