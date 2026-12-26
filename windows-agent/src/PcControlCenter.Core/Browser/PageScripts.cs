@@ -12,7 +12,8 @@ internal static class PageScripts
           const walk = root => { for (const e of root.querySelectorAll('*')) { all.push(e); if (e.shadowRoot) walk(e.shadowRoot); } };
           walk(document);
           for (const e of all) e.removeAttribute('data-aurora-id');
-          const label = e => clean(e.getAttribute('aria-label') || (e.labels && e.labels[0] && e.labels[0].innerText) || e.placeholder
+          const referred = e => clean((e.getAttribute('aria-labelledby') || '').split(' ').map(i => { const x = i && document.getElementById(i); return x ? x.innerText || x.textContent : ''; }).join(' '));
+          const label = e => clean(e.getAttribute('aria-label') || referred(e) || (e.labels && e.labels[0] && e.labels[0].innerText) || e.placeholder
             || (e.tagName === 'INPUT' && ['submit', 'button', 'reset'].includes(e.type) ? e.value : '')
             || (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.tagName) ? '' : e.innerText) || e.title || e.alt
             || (e.querySelector && e.querySelector('img[alt]') && e.querySelector('img[alt]').alt) || e.name || e.id).slice(0, 80);
@@ -22,7 +23,7 @@ internal static class PageScripts
             const fields = [...f.elements].filter(x => x.tagName === 'TEXTAREA' || (x.tagName === 'INPUT' && !['hidden', 'submit', 'button', 'reset', 'image'].includes(x.type)));
             return fields.length === 1 && (fields[0].type === 'search' || /^(q|query|s|search|k|keyword|search_query)$/i.test(fields[0].name || '') || f.getAttribute('role') === 'search');
           };
-          const out = [];
+          const found = [], links = new Set();
           for (const e of all) {
             const tag = e.tagName, role = e.getAttribute('role'), type = (e.getAttribute('type') || '').toLowerCase();
             let kind = null;
@@ -34,7 +35,7 @@ internal static class PageScripts
             else if (role === 'link' || role === 'tab' || role === 'option' || role === 'menuitem' || e.hasAttribute('onclick')) kind = 'button';
             else if (role === 'checkbox' || role === 'radio' || role === 'switch') kind = 'check';
             if (!kind || e.disabled || !(visible(e) || (kind === 'check' && e.labels && e.labels[0] && visible(e.labels[0])))) continue;
-            const item = { id: out.length + 1, kind, name: label(e), type: tag === 'INPUT' ? (e.type || 'text') : '', autocomplete: e.getAttribute('autocomplete') || '' };
+            const item = { kind, name: label(e), type: tag === 'INPUT' ? (e.type || 'text') : '', autocomplete: e.getAttribute('autocomplete') || '' };
             if (kind === 'field') item.value = e.type === 'password' ? (e.value ? '••••' : '') : clean(e.value ?? e.innerText).slice(0, 200);
             if (kind === 'check') item.value = (e.checked || e.getAttribute('aria-checked') === 'true') ? 'sì' : '';
             if (kind === 'select') { item.value = clean(e.selectedOptions[0] && e.selectedOptions[0].text); item.options = [...e.options].slice(0, 20).map(o => clean(o.text)); }
@@ -42,11 +43,21 @@ internal static class PageScripts
             const form = e.form || e.closest('form');
             item.submit = !!form && ((tag === 'BUTTON' && (e.getAttribute('type') || 'submit').toLowerCase() === 'submit') || (tag === 'INPUT' && (type === 'submit' || type === 'image')));
             item.search = searchForm(form);
-            e.setAttribute('data-aurora-id', item.id);
-            out.push(item);
-            if (out.length >= 80) break;
+            // The same address twice (a product's picture and its title) is one link.
+            if (kind === 'link') { if (!item.name || links.has(item.href)) continue; links.add(item.href); }
+            // A shop's page has hundreds of things to press: the menus at the top must not crowd out "add to cart".
+            const rank = kind === 'field' || kind === 'select' || kind === 'check'
+              || /carrello|add to (cart|basket)|aggiungi|prosegui|continua|prenota|invia|accedi|accetta|rifiuta/i.test(item.name) ? 0
+              : e.closest('header,nav,footer,[role=navigation],[role=banner],[role=contentinfo]') ? 2 : 1;
+            found.push({ e, item, rank, at: found.length });
           }
-          return JSON.stringify({ url: location.href, title: document.title, text: (document.body ? document.body.innerText : '').slice(0, 6000), elements: out });
+          const out = found.sort((a, b) => a.rank - b.rank || a.at - b.at).slice(0, 60).sort((a, b) => a.at - b.at)
+            .map((f, i) => { f.item.id = i + 1; f.e.setAttribute('data-aurora-id', i + 1); return f.item; });
+          // The text of the page's own content, when the page says which part that is.
+          const main = document.querySelector('main,[role=main],#dp,#search,#centerCol');
+          const body = document.body ? document.body.innerText : '';
+          const text = main && main.innerText.length > 400 ? main.innerText : body;
+          return JSON.stringify({ url: location.href, title: document.title, text: text.slice(0, 6000), elements: out });
         })()
         """;
 

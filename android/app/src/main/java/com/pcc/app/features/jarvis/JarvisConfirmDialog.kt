@@ -1,7 +1,15 @@
 package com.pcc.app.features.jarvis
 
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.BitmapFactory
 import android.util.Base64
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import com.pcc.app.MainActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
@@ -72,7 +80,13 @@ fun JarvisConfirmDialog() {
 /** The browser's screens fill the phone (a centered card on a tablet). */
 @Composable
 private fun BrowserWindow(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) { content() }
+    var context: Context? = LocalContext.current
+    while (context is ContextWrapper && context !is MainActivity) context = context.baseContext
+    val activity = context as? MainActivity
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+        // Scrolling here must not count as leaving the phone alone (the screen would dim while being read).
+        Box(Modifier.pointerInput(activity) { awaitPointerEventScope { while (true) { awaitPointerEvent(PointerEventPass.Initial); activity?.keepBright() } } }) { content() }
+    }
 }
 
 @Composable

@@ -35,18 +35,24 @@ public static class BrowserGuard
         return e.Submit && page.Elements.Any(x => x.Autocomplete.StartsWith("cc-", StringComparison.OrdinalIgnoreCase));
     }
 
+    private static readonly Regex Cart = new(@"^\W*(?:aggiungi al (?:carrello|cestino)|metti nel carrello|add to (?:cart|basket))\W*$", I);
+
     /// <summary>Whether pressing <paramref name="e"/> needs the user's yes. <paramref name="typed"/>: something was written on this site.</summary>
     public static bool NeedsConfirmation(PageElement e, PageSnapshot page, bool typed)
     {
         if (e.Kind is "field" or "select") return false;
         if (e.Kind == "check") return Risky.IsMatch(e.Name);
         if (e.Submit && e.SearchForm) return false;
+        // Putting something in the cart sends and spends nothing, and is undone from the cart.
+        if (!typed && IsAddToCart(e)) return false;
         if (Risky.IsMatch(e.Name)) return true;
         if (e.Submit) return true;
         if (e.Kind == "link")
             return typed && e.Href.Length > 0 && !e.Href.StartsWith('#') && !SameSite(e.Href, page.Url);
         return typed; // any button after something was written: sites often send with scripts
     }
+
+    public static bool IsAddToCart(PageElement e) => e.Kind == "button" && Cart.IsMatch(e.Name);
 
     public static bool SameSite(string a, string b) =>
         Uri.TryCreate(a, UriKind.Absolute, out var x) && Uri.TryCreate(b, UriKind.Absolute, out var y) && Site(x.Host) == Site(y.Host);

@@ -90,6 +90,8 @@ import androidx.compose.ui.text.font.FontWeight
 import com.pcc.app.ui.theme.Tokens
 import com.pcc.core.model.RiskLevel
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 val LocalContainer = staticCompositionLocalOf<AppContainer> { error("No container") }
@@ -126,6 +128,13 @@ class MainActivity : ComponentActivity() {
             container.settings.state.collect { screenAwake.configure(it.keepScreenOn, it.dimAfterSeconds) }
         }
         lifecycleScope.launch { container.jarvis.wakeEvents.collect { screenAwake.wake() } }
+        // A question from Aurora, or the end of a browser task, is something to look at: full brightness.
+        lifecycleScope.launch {
+            container.jarvis.ui.map { it.confirmations.firstOrNull()?.id }.distinctUntilChanged().collect { if (it != null) screenAwake.wake() }
+        }
+        lifecycleScope.launch {
+            container.jarvis.browse.map { it?.running }.distinctUntilChanged().collect { if (it == false) screenAwake.wake() }
+        }
         setContent {
             val settings by container.settings.state.collectAsStateWithLifecycle()
             PccTheme(settings.theme, settings.accent, effects = settings.hudEffects) {
@@ -137,8 +146,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean =
-        if (::screenAwake.isInitialized && screenAwake.onTouch(ev)) true else super.dispatchTouchEvent(ev)
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        keepBright()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** Also for touches on a dialog, which the activity does not get. */
+    fun keepBright() { if (::screenAwake.isInitialized) screenAwake.onTouch() }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (::screenAwake.isInitialized) screenAwake.wake()

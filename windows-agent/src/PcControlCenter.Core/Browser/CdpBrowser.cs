@@ -171,7 +171,8 @@ internal sealed class CdpSession(Stream input, Stream output, Func<Uri, Cancella
                 for (var end = Array.IndexOf(buffer, (byte)0, from, read - from); end >= 0; end = Array.IndexOf(buffer, (byte)0, from, read - from))
                 {
                     message.Write(buffer, from, end - from);
-                    Handle(Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length));
+                    try { Handle(Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length)); }
+                    catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException or ArgumentException) { }
                     message.SetLength(0);
                     from = end + 1;
                 }

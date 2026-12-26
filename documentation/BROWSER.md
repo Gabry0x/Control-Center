@@ -12,6 +12,7 @@ e scrivi tu le credenziali; il profilo se le ricorda. Le ricerche sui negozi e s
 |---|---|
 | Invio di un modulo, pulsanti come «Invia», «Prenota», «Elimina», o un pulsante dopo aver scritto | chiede conferma sul telefono (tasto o voce); senza risposta in 2 minuti non fa nulla |
 | Apertura di un sito nuovo che non hai nominato, dopo aver letto una pagina | chiede conferma |
+| «Aggiungi al carrello», se non ha scritto nulla nel sito | lo preme senza chiedere: non invia e non spende |
 | Password, numeri di carta, codici, documenti | non li scrive: lo fai tu nella finestra |
 | Pagamento o conferma dell'ordine | non lo preme mai |
 | Captcha | non lo risolve: lo fai tu, poi dici «fatto» |
@@ -43,4 +44,4 @@ Il testo delle pagine e la tua richiesta vanno al modello online, come il resto 
 ## Token
 
 Ogni passo manda solo l'ultima pagina letta, ridotta a testo breve e pulsanti numerati (circa 2.000 token al massimo).
-Un compito tipico usa circa 5-10 passi; il limite è 15. È una stima, da controllare sui siti veri.
+Un compito tipico usa circa 5-10 passi; il limite è 25. È una stima, da controllare sui siti veri.

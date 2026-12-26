@@ -67,6 +67,7 @@ public sealed class BrowserTests
         public PageSnapshot Current = new("about:blank", "", "", []);
         public readonly List<string> Did = [];
         public bool KeepOpen { get; set; }
+        public bool Alive { get; set; } = true;
         public bool Disposed;
         public bool IsAvailable => true;
         public Task<IBrowserSession> LaunchAsync(CancellationToken ct) => Task.FromResult<IBrowserSession>(this);
@@ -256,6 +257,8 @@ public sealed class BrowserTests
                 var html = ctx.Request.Url!.AbsolutePath switch
                 {
                     "/" => TestPage,
+                    "/negozio" => "<title>Negozio</title><header>" + string.Concat(Enumerable.Range(0, 90).Select(i => $"<a href='/m{i}'>Menu {i}</a> ")) +
+                        "</header><main><h1>Mouse di prova</h1><p>" + new string('x', 500) + "</p><form method=post action=/carrello><input type=submit aria-labelledby=t><span id=t>Aggiungi al carrello</span></form></main>",
                     "/invio" => "<title>Grazie</title>Inviato",
                     "/cerca" => "<title>Risultati</title>Trovato",
                     _ => "<title>Due</title>Seconda pagina",
@@ -310,6 +313,16 @@ public sealed class BrowserTests
         await browser.EnterAsync(By("Cerca").Id, default);
         Assert.Equal("Risultati", (await browser.SnapshotAsync(default)).Title);
         await Assert.ThrowsAsync<InvalidOperationException>(() => browser.OpenAsync(new Uri("http://127.0.0.1:1/"), default));
+
+        // A shop's page: the cart button comes after a long menu and is still seen, named and pressed.
+        await browser.OpenAsync(new Uri(home, "negozio"), default);
+        page = await browser.SnapshotAsync(default);
+        Assert.True(page.Elements.Count <= 60);
+        Assert.Contains("Mouse di prova", page.Text);
+        var cart = By("Aggiungi al carrello");
+        Assert.True(BrowserGuard.IsAddToCart(cart));
+        Assert.False(BrowserGuard.NeedsConfirmation(cart, page, typed: false));
+        Assert.True(BrowserGuard.NeedsConfirmation(cart, page, typed: true));
 
         // Left to the user: the window stays, unchecked, and the next task uses it again.
         browser.KeepOpen = true;

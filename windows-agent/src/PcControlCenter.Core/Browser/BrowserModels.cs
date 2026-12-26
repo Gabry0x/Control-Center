@@ -26,6 +26,8 @@ public interface IBrowserSession : IAsyncDisposable
     void AllowFormPost(TimeSpan? window = null);
     /// <summary>Leave the window open when disposed: the user has something to finish in it.</summary>
     bool KeepOpen { get; set; }
+    /// <summary>False once the window is closed or the browser is gone.</summary>
+    bool Alive { get; }
 }
 
 public interface IBrowserLauncher
