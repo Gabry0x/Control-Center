@@ -296,10 +296,45 @@ public sealed class JarvisConfirmations : IConfirmationBroker
 
     public IReadOnlyList<JsonObject> Pending => _pending.Values.Select(p => p.Info).ToList();
 
-    public async Task<bool> ConfirmAsync(string title, string message, RiskLevel risk, CancellationToken ct)
+    public Task<bool> ConfirmAsync(string title, string message, RiskLevel risk, CancellationToken ct) => ConfirmAsync(title, message, risk, null, ct);
+
+    /// <summary>A send from the browser: the phone shows site, data and a picture, reads it out and takes a spoken yes too.</summary>
+    public Task<bool> AskAsync(PcControlCenter.Core.Browser.BrowserQuestion q, CancellationToken ct)
+    {
+        var extra = new JsonObject
+        {
+            ["voice"] = true,
+            ["site"] = q.Site,
+            ["yes"] = q.Yes,
+            ["no"] = q.No,
+            ["done"] = q.Done,
+            ["fields"] = new JsonArray(q.Fields.Select(f => (JsonNode)new JsonObject { ["label"] = f.Label, ["value"] = f.Value }).ToArray()),
+        };
+        if (q.Screenshot is not null) extra["image"] = Convert.ToBase64String(q.Screenshot);
+        return ConfirmAsync(q.Title, q.Message, RiskLevel.Sensitive, extra, ct);
+    }
+
+    /// <summary>
+    /// What the user said to a question that can be answered by voice: yes or no are decided here from their words
+    /// (never by a model); anything else leaves the question waiting. Null = no such question.
+    /// </summary>
+    public PcControlCenter.Core.Jarvis.ConfirmationAnswer? Say(string id, string text)
+    {
+        if (!_pending.TryGetValue(id, out var p) || p.Info["voice"] is null) return null;
+        var answer = PcControlCenter.Core.Jarvis.PendingActions.Classify(text);
+        if (answer == PcControlCenter.Core.Jarvis.ConfirmationAnswer.Other && p.Info["done"]?.GetValue<bool>() == true
+            && System.Text.RegularExpressions.Regex.IsMatch(text.Trim(), @"^(?:(?:s[iì]|ok|ho)[, ]+)?(?:l'ho )?fatto[.!]?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            answer = PcControlCenter.Core.Jarvis.ConfirmationAnswer.Yes;
+        if (answer != PcControlCenter.Core.Jarvis.ConfirmationAnswer.Other)
+            p.Answer.TrySetResult(answer == PcControlCenter.Core.Jarvis.ConfirmationAnswer.Yes);
+        return answer;
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string message, RiskLevel risk, JsonObject? extra, CancellationToken ct)
     {
         var id = Convert.ToHexString(RandomNumberGenerator.GetBytes(8));
         var info = new JsonObject { ["id"] = id, ["title"] = title, ["message"] = message, ["risk"] = risk.ToString().ToLowerInvariant() };
+        foreach (var (key, value) in extra ?? new JsonObject()) info[key] = value?.DeepClone();
         var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[id] = (tcs, info);
         Requested?.Invoke(info);

@@ -1,0 +1,38 @@
+# Aurora e il browser
+
+Aurora può fare un compito dentro un sito: «cerca su Amazon un mouse sotto i 30 euro», «guarda gli orari sul sito della
+biblioteca», «compila il modulo di contatto su esempio.it». Usa Chrome (o Edge, se Chrome manca) già installato sul PC, in una finestra
+visibile con un profilo separato (`browser-profile` nella cartella dati dell'agent). Non serve installare nulla.
+
+## Cosa chiede e cosa non fa
+
+| Situazione | Cosa succede |
+|---|---|
+| Invio di un modulo, pulsanti come «Invia», «Prenota», «Elimina», o un pulsante dopo aver scritto | chiede conferma sul telefono (tasto o voce); senza risposta in 2 minuti non fa nulla |
+| Apertura di un sito nuovo che non hai nominato, dopo aver letto una pagina | chiede conferma |
+| Password, numeri di carta, codici, documenti | non li scrive: lo fai tu nella finestra |
+| Pagamento o conferma dell'ordine | non lo preme mai |
+| Captcha | non lo risolve: lo fai tu, poi dici «fatto» |
+
+Le regole stanno nel codice dell'agent, non nelle istruzioni al modello. Indirizzi del PC e della rete di casa,
+scaricamenti, finestre a comparsa e invii non approvati sono bloccati. Durante il compito il modello ha solo i comandi
+del browser, e la risposta finale va a te ma non alla chat, che può usare email e file.
+
+Nessuna regola riconosce ogni pulsante di ogni sito: guarda la finestra quando Aurora compila qualcosa di importante.
+Il testo delle pagine e la tua richiesta vanno al modello online, come il resto della chat.
+
+## Sicurezza
+
+- Il profilo è separato da quello normale: parte senza accessi, password o carte. Entri solo nei siti che vuoi, una volta.
+- Aurora comanda il browser con un canale privato (pipe) aperto all'avvio: non c'è nessuna porta di rete, quindi né
+  altri dispositivi né altri programmi possono collegarsi.
+- Cosa resta a rischio: chi controlla il telefono abbinato può chiedere ad Aurora di agire nei siti in cui sei entrato
+  e approvare la conferma; un programma malevolo già sul PC con il tuo utente può leggere il profilo, come quello di
+  qualsiasi browser; una pagina può ingannare il modello, o chiamare un pulsante in modo da non farlo riconoscere.
+  Nei siti con soldi o dati importanti, entra solo se serve.
+- La finestra lasciata aperta si chiude quando l'agent si riavvia.
+
+## Token
+
+Ogni passo manda solo l'ultima pagina letta, ridotta a testo breve e pulsanti numerati (circa 2.000 token al massimo).
+Un compito tipico usa circa 5-10 passi; il limite è 15. È una stima, da controllare sui siti veri.

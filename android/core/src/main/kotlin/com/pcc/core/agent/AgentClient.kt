@@ -261,6 +261,8 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun jarvisClear(): JsonElement = jarvis("POST", "/clear")
     suspend fun jarvisClearMemory(): JsonElement = jarvis("DELETE", "/memory")
     suspend fun jarvisConfirm(id: String, approve: Boolean): JsonElement = jarvis("POST", "/confirm/$id", buildJsonObject { put("approve", approve) })
+    /** A spoken answer to a question: the PC decides if it is a yes, a no or something else ("other"). */
+    suspend fun jarvisSay(id: String, text: String): JsonElement = jarvis("POST", "/confirm/$id/say", buildJsonObject { put("text", text) })
     /** The user's own phrases ("buonanotte Aurora" → spegni il PC), kept on the PC. */
     suspend fun auroraPhrases(): com.pcc.core.jarvis.AuroraPhraseList = call("GET", "/jarvis/phrases", com.pcc.core.jarvis.AuroraPhraseList.serializer())
     suspend fun setAuroraPhrases(list: List<com.pcc.core.jarvis.AuroraPhrase>): com.pcc.core.jarvis.AuroraPhraseList =

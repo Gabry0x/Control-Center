@@ -122,6 +122,8 @@ class JarvisController(
             ui.collect { u ->
                 u.confirmations.filter { notifiedConfirmations.add(it.id) }.forEach { runCatching { onConfirmationRequested(it) } }
                 notifiedConfirmations.retainAll(u.confirmations.map { it.id }.toSet())
+                if (spokenQuestion != null && u.confirmations.none { it.id == spokenQuestion }) endSpokenQuestion()
+                if (spokenQuestion == null) u.confirmations.firstOrNull { it.voice && it.id !in askedByVoice }?.let(::askByVoice)
             }
         }
         // Aurora's neural voice: each sentence is read on the PC (edge-tts) and played by the phone.
@@ -212,6 +214,7 @@ class JarvisController(
             streamed = 0
             val response = runCatching { client().jarvisAsk(request, rid, runCatching { place() }.getOrNull()) as? JsonObject }
             val answeredAt = System.currentTimeMillis()
+            endSpokenQuestion()
             _asking.value = false
             response.onSuccess { o ->
                 logAiProblems(request, o?.get("timing") as? JsonObject)
@@ -237,6 +240,52 @@ class JarvisController(
                 resumeWaiting()
             }
         }
+    }
+
+    /** The question being asked out loud (its answer is listened for), and the ones already asked. */
+    private var spokenQuestion: String? = null
+    private val askedByVoice = mutableSetOf<String>()
+
+    /**
+     * A question from the browser while a request of this phone is running: Aurora says it and listens, so "sì" or "no"
+     * is enough; the buttons on screen still work.
+     */
+    private fun askByVoice(question: com.pcc.core.jarvis.JarvisConfirmation) {
+        if (!_asking.value || !foreground || !canListen()) return
+        askedByVoice.add(question.id)
+        spokenQuestion = question.id
+        // The answer that follows is said whole: the sentences streamed so far are cut by the question.
+        streamRid = null
+        streamed = 0
+        voice.speak(question.message) { listenForAnswer(question.id, 0) }
+    }
+
+    private fun listenForAnswer(id: String, tries: Int) {
+        if (spokenQuestion != id || !foreground) return
+        _ears.value = Ears.REQUEST
+        _heard.value = null
+        input.listen(wake = false, onPartial = { _heard.value = it }, onLevel = { _micLevel.value = it }) { attempt ->
+            if (_ears.value != Ears.REQUEST || spokenQuestion != id) return@listen
+            _ears.value = Ears.OFF
+            _heard.value = null
+            _micLevel.value = 0f
+            val outcome = HeardRequest.resolve(attempt, tries > 0)
+            scope.launch {
+                val answer = (outcome as? HeardRequest.Outcome.Send)?.let { heard ->
+                    runCatching { client().jarvisSay(id, heard.text) as? JsonObject }.getOrNull()
+                        ?.let { (it["answer"] as? JsonPrimitive)?.contentOrNull }
+                }
+                // Silence or something else: listen twice more, then only the buttons.
+                if (answer != "yes" && answer != "no" && tries < 2) { delay(300); listenForAnswer(id, tries + 1) }
+            }
+        }
+    }
+
+    private fun endSpokenQuestion() {
+        if (spokenQuestion == null) return
+        spokenQuestion = null
+        voice.stop()
+        if (_ears.value == Ears.REQUEST) { input.cancel(); _ears.value = Ears.OFF; _heard.value = null; _micLevel.value = 0f }
     }
 
     /** Request being answered and how many of its sentences arrived (the PC sends them while it writes). */

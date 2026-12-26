@@ -8,7 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
-| [4.8.7](#487---2026-12-26) | 2026-12-26 | La voce di Elsa parte prima dopo una pausa |
+| [4.8.7](#487---2026-12-26) | 2026-12-26 | Aurora usa il browser: legge i siti, compila moduli, chiede conferma a voce o col tasto; la voce di Elsa parte prima dopo una pausa |
 | [4.8.6](#486---2026-12-25) | 2026-12-25 | Documenti: carichi file e foto dal telefono al PC; Lezioni: Aurora non più tagliata in basso |
 | [4.8.5](#485---2026-12-25) | 2026-12-25 | Le note rinominate si aprono di nuovo dall'app |
 | [4.8.4](#484---2026-12-25) | 2026-12-25 | Conversazioni salvate con l'argomento; Lezioni: Qwen esce dalla memoria, voce scelta nell'app, Aurora non più coperta |
@@ -93,7 +93,16 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 ## [4.8.7] - 2026-12-26
 
-Aggiornare l'agent.
+Aggiornare l'agent e l'app.
+
+### Aggiunto
+
+- Aurora usa il browser: «cerca su Amazon…», «compila il modulo su…». Guida Chrome (o Edge, se Chrome manca) già
+  installato sul PC, in una finestra visibile con un profilo suo; non serve installare nulla e a riposo non usa memoria.
+- Prima di inviare qualcosa chiede conferma, sul telefono con sito, dati e foto della pagina: rispondi col tasto o a
+  voce («sì», «no»). Password, carte e documenti li scrivi tu, e il pagamento lo premi tu.
+- Davanti a un captcha si ferma: lo risolvi tu, dici «fatto» e continua.
+- Dettagli in [documentation/BROWSER.md](documentation/BROWSER.md).
 
 ### Migliorato
 

@@ -18,7 +18,14 @@ data class JarvisDeal(val code: String, val discount: String?, val conditions: L
 data class JarvisOffer(val title: String, val expires: String?, val source: String)
 data class JarvisDeals(val codes: List<JarvisDeal>, val offers: List<JarvisOffer>)
 data class JarvisAction(val tool: String, val status: String, val message: String?)
-data class JarvisConfirmation(val id: String, val title: String, val message: String, val risk: String)
+data class JarvisConfirmation(
+    val id: String, val title: String, val message: String, val risk: String,
+    /** Read it out and take a spoken answer too (browser questions). */
+    val voice: Boolean = false,
+    /** For browser questions: the site, what was written, a JPEG of the page (base64) and the buttons' words. */
+    val site: String? = null, val fields: List<Pair<String, String>> = emptyList(), val image: String? = null,
+    val yes: String? = null, val no: String? = null,
+)
 
 /** Everything the JARVIS screen shows, rebuilt from the agent's state and its live "jarvis" events. */
 data class JarvisUi(
@@ -58,7 +65,11 @@ object JarvisReducer {
         val offers = list("offers").mapNotNull { f -> f.s("title")?.let { JarvisOffer(it, f.s("expires"), f.s("source") ?: "") } }
         return if (codes.isEmpty() && offers.isEmpty()) null else JarvisDeals(codes, offers)
     }
-    private fun confirmation(o: JsonObject?) = o.s("id")?.let { JarvisConfirmation(it, o.s("title") ?: "Azione", o.s("message") ?: "", o.s("risk") ?: "sensitive") }
+    private fun confirmation(o: JsonObject?) = o.s("id")?.let { id ->
+        val fields = (o?.get("fields") as? JsonArray)?.mapNotNull { f -> f.obj().s("label")?.let { it to (f.obj().s("value") ?: "") } }.orEmpty()
+        JarvisConfirmation(id, o.s("title") ?: "Azione", o.s("message") ?: "", o.s("risk") ?: "sensitive",
+            o.b("voice") == true, o.s("site"), fields, o.s("image"), o.s("yes"), o.s("no"))
+    }
 
     /** Full snapshot from GET /jarvis/state. */
     fun fromState(json: JsonElement?): JarvisUi {
@@ -98,6 +109,7 @@ object JarvisReducer {
 
     /** Italian label for a tool, for the "action in progress" chip. */
     fun describe(tool: String): String = when (tool) {
+        "use_browser" -> "Uso il browser"
         "spotify_play_music" -> "Metto la musica"
         "research_web" -> "Cerco e leggo le pagine"
         "find_discounts" -> "Cerco codici sconto"

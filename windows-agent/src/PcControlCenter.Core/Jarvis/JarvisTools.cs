@@ -79,6 +79,9 @@ public static class ToolSelector
         (CalendarWords, new[] { "calendar" }, Array.Empty<string>()),
         (Rx(@"organizz\w* (?:la |la mia )?(?:giornata|mattina|settimana)|prepar\w* (?:alla|per la|la) (?:riunion|call|lezion|incontr)|cosa (?:ho|c e) (?:di nuovo|oggi)"), new[] { "gmail", "calendar" }, Array.Empty<string>()),
         (Rx(@"luc[ei]|lampad|led|stris|presa|prese|smart|tapo|condizionator|clima|telecomando|tv\b|televis|accend|spegn|colore|luminosit|termostat|riscald|caldaia|gradi|in casa|umidit|sensor|tapparell|tend[ae]\b|scenari|deumidific|stufa|broadlink"), new[] { "smarthome" }, Array.Empty<string>()),
+        // The browser: "vai su … e compila", "prenota", "guarda sul sito quanto costa".
+        (Rx(@"compil|modulo|\bform\b|prenot|iscriv|carrello|ordina\w* .*(?:su|dal sito)|compra\w* .*su|naviga|col browser|nel browser|con il browser|(?:vai|entra) (?:su|sul|nel) (?:sito|[a-z0-9-]+\.[a-z]{2,})|sul sito"),
+            Array.Empty<string>(), new[] { "use_browser" }),
         // Circuits: "progettami un circuito con arduino", "fammi lo schema di un filtro".
         // Lessons: "fammi una lezione sulla fotosintesi", "interrogami", "cosa devo ripassare".
         (Rx(@"lezion|ripass|interrogami|spiegami|insegnami"), new[] { "lessons" }, Array.Empty<string>()),

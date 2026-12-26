@@ -63,6 +63,11 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public PcControlCenter.Core.Kaggle.KaggleJobs? Kaggle { get; init; }
     /// <summary>Reads web pages as text for get_page_content; null = not available.</summary>
     public IPageReader? PageReader { get; init; } = new HttpPageReader();
+    /// <summary>The browser Aurora drives; null = the installed Edge or Chrome with a profile in the data directory.</summary>
+    public PcControlCenter.Core.Browser.IBrowserLauncher? Browser { get; init; }
+    /// <summary>The AI and the phone confirmation for browser tasks (created after the plugins, so asked when needed).</summary>
+    public Func<PcControlCenter.Core.Jarvis.ILlmClient?>? BrowserModel { get; init; }
+    public Func<PcControlCenter.Core.Browser.BrowserQuestion, CancellationToken, Task<bool>>? BrowserConfirm { get; init; }
     /// <summary>Web result lists for search_web; null = only open the results page.</summary>
     public IWebSearch? WebSearch { get; init; } = new FallbackWebSearch(new DuckDuckGoSearch(), new BingSearch());
     /// <summary>Smart-home devices and their secrets; null = in-memory (tests), created from the data directory.</summary>
@@ -137,6 +142,9 @@ public static class BuiltinPlugins
                 return await ollama.QwenAsync(system, user, json: true, maxTokens: 800, TimeSpan.FromSeconds(60), limit.Token);
             },
         },
+        new Browser.BrowserPlugin(
+            p.Browser ?? new PcControlCenter.Core.Browser.CdpBrowserLauncher(Path.Combine(dataDirectory, "browser-profile")) { IsAllowed = Browser.BrowserPlugin.IsPublicAsync },
+            p.BrowserModel ?? (() => null), p.BrowserConfirm),
         new WindowsPlugin(p.Windows),
         new FilesPlugin(p.Shell),
         new WindowsSettings.SettingsPagesPlugin(p.Shell),

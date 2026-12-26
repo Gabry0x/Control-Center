@@ -37,6 +37,7 @@ public static class Permissions
     public const string Reminders = "reminders.manage";
     public const string Fridge = "fridge.manage";
     public const string ScreenRead = "screen.read";
+    public const string BrowserUse = "browser.use";
     public const string CircuitsDesign = "circuits.design";
     public const string Lessons = "lessons.study";
     public const string KaggleRun = "kaggle.run";
@@ -75,6 +76,7 @@ public static class Permissions
         [ProjectsRead] = "Read your projects and tasks",
         [ProjectsWrite] = "Create and change projects and tasks — changes proposed by Aurora need your approval",
         [Reminders] = "Set, list and cancel reminders and timers that arrive as notifications on your phone",
+        [BrowserUse] = "Use a browser window of its own to read sites and fill in forms — every send needs your yes; passwords and payments are yours",
         [ScreenRead] = "Take a picture of the screen when you ask about it — read on the PC; sent online only with your yes each time",
         [CircuitsDesign] = "Design circuits with the model on the PC and run the Velxio simulator in Docker (saved in Documents\\Aurora\\Circuiti)",
         [Lessons] = "Prepare lessons with Qwen on the PC, keep them with their quiz and remind you what to review",

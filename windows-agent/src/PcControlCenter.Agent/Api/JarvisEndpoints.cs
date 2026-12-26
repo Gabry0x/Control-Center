@@ -10,6 +10,7 @@ namespace PcControlCenter.Agent.Api;
 /// <param name="Place">Where the phone is (the place of its weather widget), for the weather of the day's briefing.</param>
 public sealed record JarvisAskRequest(string Text, string? Rid = null, BriefingPlace? Place = null);
 public sealed record JarvisConfirmRequest(bool Approve);
+public sealed record JarvisSayRequest(string Text);
 public sealed record JarvisPhrasesRequest(List<AuroraPhrase>? Phrases);
 public sealed record JarvisTtsRequest(string Text, string Voice, string Rate = "+0%", string Pitch = "+0Hz");
 public sealed record JarvisEvalRequest(List<string>? Models);
@@ -158,6 +159,10 @@ public static class JarvisEndpoints
 
         j.MapPost("/confirm/{id}", (string id, JarvisConfirmRequest req, JarvisConfirmations confirm) =>
             confirm.Answer(id, req.Approve) ? Results.Ok(new { id, approved = req.Approve }) : Results.NotFound(new { error = "This request has expired or was already answered" }));
+
+        j.MapPost("/confirm/{id}/say", (string id, JarvisSayRequest req, JarvisConfirmations confirm) =>
+            confirm.Say(id, req.Text ?? "") is { } answer ? Results.Ok(new { id, answer = answer.ToString().ToLowerInvariant() })
+                : Results.NotFound(new { error = "This request has expired or was already answered" }));
 
         // The user's own phrases ("buonanotte Aurora" → spegni il PC): the app sends the whole list.
         j.MapGet("/phrases", ([Microsoft.AspNetCore.Mvc.FromServices] AuroraPhrases phrases) => Results.Ok(PhrasesJson(phrases.Current)));
