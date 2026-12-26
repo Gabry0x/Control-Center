@@ -32,18 +32,31 @@ cd Control-Center/server
 `setup.sh` crea la chiave che cifra i segreti (`server/secret/aurora.key`: fanne una copia al sicuro, senza la chiave
 gli accessi salvati vanno rifatti), avvia Aurora e programma l'aggiornamento notturno.
 
-### Collegare il PC
+### Collegare il PC e copiare le impostazioni
 
 Sul PC, dall'icona vicino all'orologio:
 
 1. Attiva **Access from outside home (Tailscale)**: senza, il PC rifiuta le richieste che arrivano da Tailscale.
-2. Apri **Pair a phone (QR code)…** e leggi il codice e l'indirizzo alla riga *Outside home (Tailscale)* (inizia con `100.`).
+2. Apri **Set up the Linux server…**: mostra un comando già completo, con l'indirizzo Tailscale e due codici.
 
-Poi sul server, con quell'indirizzo:
+Sul server, nella cartella `Control-Center/server`, esegui quel comando entro 10 minuti:
 
 ```bash
-sudo docker compose exec agent aurora link --host 100.101.102.103 --code 123456
+./link.sh 100.101.102.103 123456 12345678
 ```
+
+Collega il PC e copia sul server, dentro la connessione cifrata: chiavi Gemini, FreeLLM API e OpenAI, accessi ChatGPT e
+Google, impostazioni di Aurora, frasi, promemoria, casa smart e Firebase. Il codice di copia si ottiene solo davanti al
+PC, vale una volta sola, e niente finisce nel repository o nei log. Sul PC ChatGPT viene scollegato, perché lo stesso
+accesso usato da due macchine le farebbe uscire entrambe.
+
+**Da rifare a mano:**
+
+- gli accessi ai siti nel browser di Aurora (dalla pagina del server, vedi sotto);
+- il telefono e il tablet (un QR ciascuno);
+- se la casa smart smette di rispondere, ricollega quell'account.
+
+Spotify resta sul PC e non va rifatto.
 
 ### Collegare telefono e tablet
 
@@ -55,9 +68,7 @@ Compare un QR nel terminale: inquadralo con l'app (vale 10 minuti, un dispositiv
 indirizzo sbagliato, scrivi quello del server in `server/.env` come `AURORA_HOST=192.168.1.20` e riavvia con
 `sudo docker compose up -d`.
 
-Poi nell'app, con il server come PC attivo, rimetti le impostazioni di Aurora (chiave Gemini, FreeLLM API, accesso
-ChatGPT), Google, casa smart e notifiche: quelle del PC restano sul PC. Togli il telefono dai dispositivi del PC, così
-non ricevi le notifiche doppie.
+Togli poi il telefono dai dispositivi del PC, così non ricevi le notifiche doppie.
 
 ### Accessi che si aprono nel browser (ChatGPT, Google)
 
@@ -92,10 +103,32 @@ Con Tailscale già sul server, nell'app attiva **Accesso da fuori casa** e tieni
 
 ## Browser e "fammi vedere"
 
-Il browser di Aurora gira sul server e si chiude da solo dopo 5 minuti senza uso (accessi e carrelli restano salvati).
+Il browser di Aurora gira sul server e si chiude da solo dopo 10 minuti senza uso, ma mai mentre lo stai guardando;
+accessi e carrelli restano salvati.
 Con "fammi vedere" si apre sul PC la sua vista dal vivo: lì puoi risolvere un captcha, accedere a un sito o premere tu
 il tasto di pagamento. La prima volta il browser del PC avvisa del certificato, che è quello del tuo server. Il link
 vale due ore.
+
+## Pagina del server: browser di Aurora o Velxio
+
+Scegli una password (una volta sola):
+
+```bash
+sudo docker compose exec agent aurora password
+```
+
+La pagina sta all'indirizzo del server, porta 5287 (`https://INDIRIZZO-DEL-SERVER:5287`). Dopo la password scegli
+**Browser di Aurora**, per accedere ai siti (gli accessi restano salvati), oppure **Velxio**. Per il secondo pulsante
+scrivi in `server/.env` l'indirizzo di Velxio, per esempio `VELXIO_URL=http://INDIRIZZO-DEL-SERVER:3080`, e poi
+`sudo docker compose up -d`.
+
+Per averla con un indirizzo Tailscale senza avvisi sul certificato, senza toccare quello di Velxio:
+
+```bash
+sudo tailscale serve --bg --https=8443 https+insecure://localhost:5287
+```
+
+Non usare mai `tailscale funnel`: pubblicherebbe la pagina su Internet (Aurora comunque la rifiuta).
 
 ## Accendere il PC da spento
 

@@ -69,6 +69,50 @@ public sealed class CdpBrowserLauncher(string profileDirectory, Func<string?>? e
     /// </summary>
     public async Task<IBrowserSession> LaunchAsync(CancellationToken ct)
     {
+        // One browser per profile, also when a task and "show me" start it together.
+        await _starting.WaitAsync(ct);
+        try { return await StartAsync(ct); }
+        finally { _starting.Release(); }
+    }
+
+    private readonly SemaphoreSlim _starting = new(1, 1);
+
+    /// <summary>Opens the window for the user (to sign in to sites), if it is not already there.</summary>
+    public async Task ShowAsync(CancellationToken ct)
+    {
+        if (_live is { Alive: true }) return;
+        var session = await LaunchAsync(ct);
+        session.KeepOpen = true;
+        await session.DisposeAsync();
+    }
+
+    /// <summary>Closes the browser cleanly (it saves its sign-ins).</summary>
+    public async Task ShutdownAsync()
+    {
+        _idle?.Cancel();
+        if (_live is { } session) await session.ShutdownAsync();
+    }
+
+    /// <summary>
+    /// When the browser is closed to save memory, sites that only give a "session" sign-in must stay signed in: the
+    /// browser is told to carry on where it left off.
+    /// </summary>
+    private void KeepSignedIn()
+    {
+        var path = Path.Combine(profileDirectory, "Default", "Preferences");
+        try
+        {
+            var prefs = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? new JsonObject() : new JsonObject();
+            if (prefs["session"] is not JsonObject session) prefs["session"] = session = new JsonObject();
+            session["restore_on_startup"] = 1;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, prefs.ToJsonString());
+        }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
+    }
+
+    private async Task<IBrowserSession> StartAsync(CancellationToken ct)
+    {
         _idle?.Cancel();
         // A window left open for the user by an earlier task is used again.
         if (_live is { Alive: true } running)
@@ -79,6 +123,7 @@ public sealed class CdpBrowserLauncher(string profileDirectory, Func<string?>? e
         }
         var exe = Executable ?? throw new InvalidOperationException("Chrome o Edge non trovato");
         Directory.CreateDirectory(profileDirectory);
+        if (CloseAfterIdle is not null) KeepSignedIn();
         var toBrowser = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
         var fromBrowser = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
         var reads = toBrowser.GetClientHandleAsString();
@@ -147,7 +192,20 @@ internal sealed class CdpSession(Stream input, Stream output, Func<Uri, Cancella
     {
         if (!Alive) return;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        // Only an empty tab is left, so the next start does not load the old pages again.
+        try
+        {
+            await SendAsync("Target.createTarget", new JsonObject { ["url"] = "about:blank" }, timeout.Token, root: true);
+            var targets = (await SendAsync("Target.getTargets", null, timeout.Token, root: true))["targetInfos"]!.AsArray();
+            var pages = targets.Where(t => t!["type"]!.ToString() == "page").ToList();
+            foreach (var page in pages.Where(t => t!["url"]!.ToString() != "about:blank"))
+                await SendAsync("Target.closeTarget", new JsonObject { ["targetId"] = page!["targetId"]!.ToString() }, timeout.Token, root: true);
+        }
+        catch (Exception e) when (e is InvalidOperationException or OperationCanceledException) { }
         await Quietly(SendAsync("Browser.close", null, timeout.Token, root: true));
+        // Wait for it to be gone, so its files are saved before anything starts it again.
+        try { await Task.Delay(TimeSpan.FromSeconds(5), _closed.Token); }
+        catch (OperationCanceledException) { }
         Close();
     }
 

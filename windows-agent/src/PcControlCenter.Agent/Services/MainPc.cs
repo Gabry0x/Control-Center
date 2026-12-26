@@ -215,6 +215,21 @@ public sealed class MainPc : IDisposable
         return online;
     }
 
+    /// <summary>Copies the PC's AI keys, sign-ins and settings here; needs the copy code shown by the PC's tray.</summary>
+    public async Task<IReadOnlyList<string>> ImportAsync(string code, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Post, "/api/v1/transfer", JsonContent.Create(new { code }, options: JsonOptions.Default), ct);
+        if (response.StatusCode == HttpStatusCode.Forbidden)
+            throw new InvalidOperationException("Codice di copia sbagliato o scaduto (o accesso Tailscale spento sul PC): prendine uno nuovo dall'icona sul PC");
+        if (response.StatusCode == HttpStatusCode.NotFound) throw new InvalidOperationException("L'agent sul PC è vecchio: aggiornalo");
+        if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"Il PC ha risposto {(int)response.StatusCode}");
+        var bundle = await response.Content.ReadFromJsonAsync<TransferBundle>(JsonOptions.Default, ct) ?? throw new InvalidOperationException("Risposta del PC non valida");
+        var written = TransferData.Write(_dir, bundle);
+        // Arrived: the PC can now let go of what only one machine may hold.
+        using var done = await SendAsync(HttpMethod.Post, "/api/v1/transfer/complete", null, ct);
+        return written;
+    }
+
     // ---- Actions ---------------------------------------------------------------------------
 
     /// <summary>Reads the PC's action types; false when the PC cannot be reached.</summary>

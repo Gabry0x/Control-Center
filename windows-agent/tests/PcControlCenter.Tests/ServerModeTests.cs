@@ -36,6 +36,7 @@ public class ServerModeTests
             object answer = path switch
             {
                 "/api/v1/pair" => new { token = "pc-token", agent = new { name = "PC-finto" } },
+                "/api/v1/transfer" => new TransferBundle(new() { new TransferFile("jarvis-key.bin", true, Convert.ToBase64String("chiave-finta"u8.ToArray())) }),
                 "/api/v1/network/wake" => new { macs = new[] { "02:00:00:00:00:02" } },
                 "/api/v1/actions/types" => new[] { Type("audio.mute", "com.pcc.audio"), Type("web.open", "com.pcc.web"), Type("web.search", "com.pcc.web"), Type("reminders.set", "com.pcc.reminders") },
                 "/api/v1/actions/execute" => AsksConfirmation && !body.Contains("\"confirmationToken\":\"t1\"")
@@ -224,5 +225,111 @@ public class ServerModeTests
         await Task.Delay(1500);
         await using var fresh = await launcher.LaunchAsync(default);
         Assert.NotSame(browser, fresh);
+    }
+
+    [Fact]
+    public async Task Sign_ins_stay_after_the_server_closes_the_browser()
+    {
+        if (Environment.GetEnvironmentVariable("PCC_BROWSER") is not { Length: > 0 } exe) return;
+        var port = 19000 + Random.Shared.Next(900);
+        var seen = new List<string>();
+        using var server = new HttpListener { Prefixes = { $"http://127.0.0.1:{port}/" } };
+        server.Start();
+        _ = Task.Run(async () =>
+        {
+            while (server.IsListening)
+            {
+                var ctx = await server.GetContextAsync();
+                if (ctx.Request.Url!.AbsolutePath == "/") seen.Add(ctx.Request.Headers["Cookie"] ?? "");
+                // A "session" cookie (no expiry), as many sign-ins use, and a lasting one.
+                if (ctx.Request.Url.AbsolutePath == "/entra")
+                {
+                    ctx.Response.Headers.Add("Set-Cookie", "sessione=finta; Path=/");
+                    ctx.Response.AppendHeader("Set-Cookie", "ricorda=finto; Path=/; Max-Age=3600");
+                }
+                ctx.Response.ContentType = "text/html";
+                await ctx.Response.OutputStream.WriteAsync("<title>x</title>x"u8.ToArray());
+                ctx.Response.Close();
+            }
+        });
+        var launcher = new CdpBrowserLauncher(Temp(), () => exe)
+        {
+            ExtraArguments = ["--headless=new", "--no-sandbox"],
+            IsAllowed = (u, _) => Task.FromResult(u.Port == port),
+            CloseAfterIdle = TimeSpan.FromMinutes(10),
+        };
+        await using (var first = await launcher.LaunchAsync(default))
+        {
+            first.KeepOpen = true;
+            await first.OpenAsync(new Uri($"http://127.0.0.1:{port}/entra"), default);
+        }
+        await launcher.ShutdownAsync();
+        await using var second = await launcher.LaunchAsync(default);
+        await second.OpenAsync(new Uri($"http://127.0.0.1:{port}/"), default);
+        Assert.Contains("ricorda=finto", seen[^1]);
+        Assert.Contains("sessione=finta", seen[^1]);
+    }
+
+    [Fact]
+    public void The_copy_to_the_server_carries_keys_and_settings_and_nothing_else()
+    {
+        string pc = Temp(), server = Temp();
+        SecretProtector.WriteProtected(Path.Combine(pc, "jarvis-key.bin"), "chiave-finta"u8.ToArray());
+        Directory.CreateDirectory(Path.Combine(pc, "push"));
+        SecretProtector.WriteProtected(Path.Combine(pc, "push", "secrets.bin"), """{"push.client":"c","push.devices":"d"}"""u8.ToArray());
+        File.WriteAllText(Path.Combine(pc, "jarvis.json"), """{"provider":"gemini","notesFolder":"G:\\finta"}""");
+        File.WriteAllText(Path.Combine(pc, "devices.json"), "[]");
+
+        var bundle = TransferData.Read(pc);
+        bundle.Files.Add(new TransferFile("../fuori.txt", false, Convert.ToBase64String("x"u8.ToArray())));
+        var written = TransferData.Write(server, bundle);
+
+        Assert.Equal(new[] { "jarvis-key.bin", "push/secrets.bin", "jarvis.json" }, written);
+        Assert.Equal("chiave-finta"u8.ToArray(), SecretProtector.ReadProtected(Path.Combine(server, "jarvis-key.bin")));
+        Assert.DoesNotContain("push.devices", Encoding.UTF8.GetString(SecretProtector.ReadProtected(Path.Combine(server, "push", "secrets.bin"))));
+        Assert.DoesNotContain("finta", File.ReadAllText(Path.Combine(server, "jarvis.json")));
+        Assert.False(File.Exists(Path.Combine(server, "..", "fuori.txt")));
+    }
+
+    [Fact]
+    public async Task Importing_writes_the_keys_and_then_tells_the_pc_it_arrived()
+    {
+        var fake = new FakePc();
+        var dir = Temp();
+        var pc = new MainPc(dir, fake);
+        await pc.LinkAsync("192.0.2.10", 5287, "123456", "AB", default);
+        Assert.Equal(new[] { "jarvis-key.bin" }, await pc.ImportAsync("12345678", default));
+        Assert.Equal("chiave-finta"u8.ToArray(), SecretProtector.ReadProtected(Path.Combine(dir, "jarvis-key.bin")));
+        Assert.Equal("/api/v1/transfer/complete", fake.Calls[^1].Path);
+    }
+
+    [Fact]
+    public void A_copy_code_works_once_and_only_shortly()
+    {
+        var codes = new TransferCodes();
+        Assert.False(codes.Take("00000000", "a"));
+        var code = codes.New();
+        Assert.True(codes.Take(code, "a"));
+        Assert.False(codes.Take(code, "a"));
+        Assert.False(codes.Complete("b"));
+        Assert.True(codes.Complete("a"));
+        Assert.False(codes.Complete("a"));
+
+        code = codes.New();
+        for (var i = 0; i < 5; i++) Assert.False(codes.Take("sbagliato", "a"));
+        Assert.False(codes.Take(code, "a"));
+    }
+
+    [Fact]
+    public void The_server_page_needs_its_password_and_slows_guessing()
+    {
+        var door = new WebDoor(Temp());
+        Assert.Null(door.SignIn("qualsiasi"));
+        Assert.Throws<InvalidOperationException>(() => door.SetPassword("corta"));
+        door.SetPassword("password-di-prova");
+        Assert.True(door.SignedIn(door.SignIn("password-di-prova")));
+        Assert.False(door.SignedIn("inventata"));
+        for (var i = 0; i < 5; i++) Assert.Null(door.SignIn("sbagliata"));
+        Assert.Null(door.SignIn("password-di-prova"));
     }
 }

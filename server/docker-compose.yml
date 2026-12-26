@@ -14,6 +14,8 @@ services:
       TZ: ${TZ:-Europe/Rome}
       # Indirizzo scritto nel QR; vuoto = il primo della rete di casa.
       Agent__PublicHost: ${AURORA_HOST:-}
+      # Indirizzo di Velxio, per il pulsante nella pagina di scelta.
+      Agent__VelxioUrl: ${VELXIO_URL:-}
     volumes:
       - ./data:/data
       - ./secret/aurora.key:/run/secrets/aurora.key:ro

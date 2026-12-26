@@ -43,10 +43,11 @@ if (OperatingSystem.IsWindows())
 if (mainPc is not null) platform = platform with { Shell = new ServerShellOpener(mainPc) };
 // On the server the browser is closed when nobody uses it any more, to free its memory.
 LiveView? liveView = mainPc is null ? null : new LiveView(options.NoVncDirectory, options.VncPort);
+PcControlCenter.Core.Browser.CdpBrowserLauncher? serverBrowser = null;
 if (mainPc is not null || !string.IsNullOrWhiteSpace(options.BrowserArguments))
     platform = platform with
     {
-        Browser = new PcControlCenter.Core.Browser.CdpBrowserLauncher(Path.Combine(options.DataDirectory, "browser-profile"))
+        Browser = serverBrowser = new PcControlCenter.Core.Browser.CdpBrowserLauncher(Path.Combine(options.DataDirectory, "browser-profile"))
         {
             IsAllowed = PcControlCenter.Plugins.Browser.BrowserPlugin.IsPublicAsync,
             ExtraArguments = (options.BrowserArguments ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries),
@@ -145,6 +146,7 @@ builder.Services.AddSingleton(new DeviceRegistry(options.DataDirectory));
 builder.Services.AddSingleton(new DeviceProfileStore(options.DataDirectory));
 var remoteAccess = new RemoteAccess(options.DataDirectory);
 builder.Services.AddSingleton(remoteAccess);
+builder.Services.AddSingleton(new TransferCodes());
 builder.Services.AddSingleton(sp => new AgentRuntime(options, AgentRuntime.LoadOrCreateAgentId(options.DataDirectory), fingerprint));
 builder.Services.AddSingleton(platform.Hardware);
 builder.Services.AddSingleton(platform.SystemInfo);
@@ -291,7 +293,9 @@ if (mainPc is not null)
 {
     mainPc.Confirm = (question, ct) => jarvisConfirmations.ConfirmAsync("Conferma per il PC", question, PcControlCenter.Core.Actions.RiskLevel.Sensitive, ct);
     ServerSetup.RegisterActions(app.Services.GetRequiredService<ActionEngine>(), mainPc, liveView!,
-        () => $"{(options.UseHttps ? "https" : "http")}://{PublicHost()}:{options.Port}");
+        () => $"{(options.UseHttps ? "https" : "http")}://{PublicHost()}:{options.Port}", serverBrowser!.ShowAsync);
+    Chooser.Map(app, new WebDoor(options.DataDirectory), liveView!, options.VelxioUrl, serverBrowser!.ShowAsync);
+    app.Lifetime.ApplicationStopping.Register(() => serverBrowser!.ShutdownAsync().Wait(TimeSpan.FromSeconds(8)));
 }
 
 // LAN only by default: requests from public addresses are refused unless explicitly allowed. With "access from outside

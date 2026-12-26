@@ -10,6 +10,7 @@ namespace PcControlCenter.Agent.Api;
 public sealed record PairRequest(string Code, string DeviceName);
 public sealed record ExecuteRequest(ActionDefinition Action, ActionSource Source = ActionSource.User, string? ConfirmationToken = null);
 public sealed record RemoteAccessChange(bool Enabled);
+public sealed record TransferRequest(string? Code);
 public sealed record PermissionChange(List<string>? Grant, List<string>? Revoke);
 
 public static class Endpoints
@@ -97,6 +98,24 @@ public static class Endpoints
 
         // For the server that wakes this PC (Wake-on-LAN): paired devices only, never in /info.
         secured.MapGet("/network/wake", () => Results.Ok(new { macs = NetworkCards.WakeAddresses(NetworkCards.OfThisPc()) }));
+
+        // Settings and accesses for the server (see TransferCodes): a paired device AND the code shown by the PC's tray.
+        secured.MapPost("/transfer", (TransferRequest req, HttpContext http, TransferCodes codes, AgentOptions o, ILogger<TransferCodes> log) =>
+        {
+            var device = (PairedDevice)http.Items["device"]!;
+            if (!codes.Take(req.Code ?? "", device.Id))
+                return Results.Json(new { error = "Codice di copia sbagliato o scaduto" }, statusCode: 403);
+            log.LogWarning("Settings and accesses copied to {Device}", device.Name);
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(TransferData.Read(o.DataDirectory));
+        });
+        secured.MapPost("/transfer/complete", (HttpContext http, TransferCodes codes, PcControlCenter.Plugins.ChatGpt.ChatGptAccount chatGpt) =>
+        {
+            if (!codes.Complete(((PairedDevice)http.Items["device"]!).Id)) return Results.BadRequest(new { error = "Nessuna copia in corso" });
+            // ChatGPT renews its sign-in at each use: two machines on the same one would log each other out.
+            chatGpt.SignOut();
+            return Results.Ok(new { chatGptSignedOut = true });
+        });
 
         secured.MapGet("/devices", (DeviceRegistry d) => Results.Ok(d.List().Select(x => new { x.Id, x.Name, x.PairedAt, x.LastSeen })));
         secured.MapDelete("/devices/{id}", (string id, DeviceRegistry d, DeviceProfileStore profiles, PcControlCenter.Plugins.Notifications.PushService push) =>

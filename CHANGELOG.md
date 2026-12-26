@@ -97,6 +97,8 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 ## [Non rilasciato]
 
 ### Aggiunto
+- **Copia sul server** di chiavi, accessi e impostazioni con un comando, e **pagina del server** con password per
+  scegliere tra il browser di Aurora e Velxio.
 - **Aurora sul server Linux** (Docker): sempre accesa anche a PC spento, con ricerche, browser e memoria; il PC
   principale, quando è acceso, fa volume, Sonar, Spotify, app, macro, file e modelli locali. Accensione del PC a
   distanza, vista dal vivo del browser, Google Drive con rclone, aggiornamento automatico dalle release.

@@ -10,6 +10,12 @@ while [ ! -e /tmp/.X11-unix/X99 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); 
 # La vista dal vivo passa dall'agent (cifrata, con un indirizzo che scade): x11vnc ascolta solo su 127.0.0.1.
 x11vnc -display :99 -localhost -rfbport "${Agent__VncPort:-5999}" -forever -shared -nopw -quiet >/dev/null 2>&1 &
 
+# La finestra del browser riempie lo schermo virtuale.
+Agent__BrowserArguments="--window-position=0,0 --window-size=1280,800 ${Agent__BrowserArguments:-}"
+export Agent__BrowserArguments
+# Dopo un riavvio brusco il profilo può restare "in uso" da un contenitore che non c'è più.
+rm -f /data/browser-profile/Singleton*
+
 # Il browser tiene la sua protezione (sandbox) quando il server la permette; altrimenti si avvisa e si continua senza.
 if ! unshare --user --map-root-user true >/dev/null 2>&1; then
   echo "ATTENZIONE: il sandbox del browser non è disponibile su questo server (vedi documentation/SERVER-LINUX.md)."

@@ -7,7 +7,7 @@ using QRCoder;
 namespace PcControlCenter.Agent.Desktop;
 
 /// <summary>System tray icon: status, pairing QR code, paired devices, updates, data folder, exit.</summary>
-public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceRegistry devices, UpdateService updates, IHostApplicationLifetime lifetime, DesktopPrompts prompts, RemoteAccess remote) : IHostedService
+public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceRegistry devices, UpdateService updates, IHostApplicationLifetime lifetime, DesktopPrompts prompts, RemoteAccess remote, TransferCodes transfers) : IHostedService
 {
     private Thread? _thread;
     private NotifyIcon? _icon;
@@ -27,6 +27,7 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         var menu = new ContextMenuStrip();
         menu.Items.Add("Pair a phone (QR code)…", null, (_, _) => ShowPairing());
+        menu.Items.Add("Set up the Linux server…", null, (_, _) => ShowServerSetup());
         menu.Items.Add("Paired devices…", null, (_, _) =>
         {
             var list = devices.List();
@@ -79,6 +80,27 @@ public sealed class TrayIcon(AgentOptions options, AgentRuntime runtime, DeviceR
         };
         form.Controls.Add(label);
         form.Controls.Add(picture);
+        form.ShowDialog();
+    }
+
+    /// <summary>The command that links the Linux server and copies settings and accesses to it, with its one-time codes.</summary>
+    private void ShowServerSetup()
+    {
+        var away = remote.Enabled ? remote.TailscaleAddress() : null;
+        var address = away ?? PairingUri.LocalAddress();
+        var command = $"./link.sh {address} {devices.CurrentPairingCode()} {transfers.New()}";
+        using var form = new Form { Text = "Linux server", Width = 560, Height = 300, StartPosition = FormStartPosition.CenterScreen, TopMost = true };
+        var box = new TextBox { Text = command, ReadOnly = true, Dock = DockStyle.Top, Font = new Font(FontFamily.GenericMonospace, 12) };
+        var label = new Label
+        {
+            Dock = DockStyle.Fill, Font = new Font(FontFamily.GenericSansSerif, 11),
+            Text = "On the server, in the folder Control-Center/server, run this command within 10 minutes.\n\n" +
+                   "It links this PC and copies the AI keys, sign-ins and settings to the server, over an encrypted connection. " +
+                   "ChatGPT is then signed out on this PC.\n\n" +
+                   (away is null ? "To use the Tailscale address, first turn on \"Access from outside home\"." : "Uses the Tailscale address of this PC."),
+        };
+        form.Controls.Add(label);
+        form.Controls.Add(box);
         form.ShowDialog();
     }
 

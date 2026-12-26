@@ -21,8 +21,10 @@ public sealed class AgentOptions
     /// <summary>Extra switches for the browser Aurora drives (space separated).</summary>
     public string? BrowserArguments { get; set; }
     /// <summary>On the server: the browser closes after this many minutes without use (0 = never).</summary>
-    public int BrowserIdleMinutes { get; set; } = 5;
+    public int BrowserIdleMinutes { get; set; } = 10;
     /// <summary>The noVNC web page and the local VNC server that show that browser on the server.</summary>
     public string NoVncDirectory { get; set; } = "/usr/share/novnc";
     public int VncPort { get; set; } = 5900;
+    /// <summary>Where Velxio answers, for the button on the server's chooser page.</summary>
+    public string? VelxioUrl { get; set; }
 }

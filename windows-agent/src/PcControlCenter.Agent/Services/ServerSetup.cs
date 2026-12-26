@@ -10,7 +10,7 @@ namespace PcControlCenter.Agent.Services;
 public static class ServerSetup
 {
     /// <summary>"Accendi il PC" and "fammi vedere": available to Aurora only on the server.</summary>
-    public static void RegisterActions(ActionEngine engine, MainPc pc, LiveView view, Func<string> viewBase)
+    public static void RegisterActions(ActionEngine engine, MainPc pc, LiveView view, Func<string> viewBase, Func<CancellationToken, Task> openBrowser)
     {
         engine.Register(new DelegateActionHandler(new ActionTypeDescriptor
         {
@@ -22,10 +22,12 @@ public static class ServerSetup
         {
             Type = "browser.show", Title = "Mostra il browser sul PC", Category = "web", PluginId = CorePlugin.Id, AiToolName = "show_browser_on_pc",
             Description = "Shows on the main PC, live, the browser Aurora is using on the server, with the pages and carts as they are. " +
-                          "Use it when the user asks to see the pages, or has to finish a payment, a captcha or a sign-in.",
+                          "Use it when the user asks to see the pages, to sign in to a site in Aurora's browser, or has to finish a payment or a captcha.",
         }, async (_, ct) =>
         {
             if (!view.Available) return ActionResult.Fail("La vista dal vivo non è installata su questo server");
+            try { await openBrowser(ct); }
+            catch (InvalidOperationException e) { return ActionResult.Fail(e.Message); }
             var url = viewBase() + view.NewLink();
             var action = new ActionDefinition { Type = "web.open", Parameters = new JsonObject { ["url"] = url } };
             var opened = await pc.ExecuteAsync(action, ActionSource.User, confirmed: true, ct);
@@ -36,7 +38,7 @@ public static class ServerSetup
         }));
     }
 
-    public static bool IsCommand(string[] args) => args.Length > 0 && args[0] is "link" or "pair" or "callback";
+    public static bool IsCommand(string[] args) => args.Length > 0 && args[0] is "link" or "pair" or "callback" or "import" or "password";
 
     /// <summary>
     /// link: pairs the server with the main PC. pair: shows the QR code for a phone or tablet. callback: finishes a
@@ -58,6 +60,29 @@ public static class ServerSetup
                     var linked = await pc.LinkAsync(host, port, code, Value(args, "--fingerprint"), CancellationToken.None);
                     output.WriteLine($"Collegato a {linked.Name} ({linked.Host}). Impronta del certificato: {linked.Fingerprint}");
                     output.WriteLine(linked.Mac is null ? "Scheda di rete non ancora letta: ci pensa il server." : $"Scheda di rete per l'accensione: {linked.Mac}");
+                    return 0;
+                }
+                case "import":
+                {
+                    var code = Value(args, "--code");
+                    using var pc = new MainPc(options.DataDirectory);
+                    if (code is null || pc.Settings is null) { output.WriteLine("Prima collega il PC (link), poi: import --code <codice di copia>"); return 2; }
+                    var files = await pc.ImportAsync(code, CancellationToken.None);
+                    output.WriteLine($"Copiati dal PC: {string.Join(", ", files)}");
+                    output.WriteLine("Riavvia Aurora per usarli: sudo docker compose restart agent");
+                    return 0;
+                }
+                case "password":
+                {
+                    output.Write("Nuova password della pagina del server (almeno 8 caratteri): ");
+                    var first = ReadSecret();
+                    output.WriteLine();
+                    output.Write("Ripetila: ");
+                    var second = ReadSecret();
+                    output.WriteLine();
+                    if (first != second) { output.WriteLine("Le due password non coincidono."); return 1; }
+                    new WebDoor(options.DataDirectory).SetPassword(first);
+                    output.WriteLine("Password salvata.");
                     return 0;
                 }
                 case "pair":
@@ -96,6 +121,19 @@ public static class ServerSetup
             output.WriteLine("Non riuscito: " + e.Message);
             return 1;
         }
+    }
+
+    /// <summary>Typed without showing it on the screen (and never on the command line, which is remembered).</summary>
+    private static string ReadSecret()
+    {
+        if (Console.IsInputRedirected) return Console.ReadLine() ?? "";
+        var text = new System.Text.StringBuilder();
+        while (Console.ReadKey(intercept: true) is var key && key.Key != ConsoleKey.Enter)
+        {
+            if (key.Key == ConsoleKey.Backspace) { if (text.Length > 0) text.Length--; }
+            else if (!char.IsControl(key.KeyChar)) text.Append(key.KeyChar);
+        }
+        return text.ToString();
     }
 
     private static string? Value(string[] args, string name)
