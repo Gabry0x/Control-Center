@@ -23,6 +23,13 @@ internal static class PageScripts
             const fields = [...f.elements].filter(x => x.tagName === 'TEXTAREA' || (x.tagName === 'INPUT' && !['hidden', 'submit', 'button', 'reset', 'image'].includes(x.type)));
             return fields.length === 1 && (fields[0].type === 'search' || /^(q|query|s|search|k|keyword|search_query)$/i.test(fields[0].name || '') || f.getAttribute('role') === 'search');
           };
+          // A shop's results (Amazon's markup): one short line each, to compare them without opening every product.
+          const cards = [...document.querySelectorAll('[data-component-type="s-search-result"]')].slice(0, 20);
+          const inCard = (c, q) => { const x = c.querySelector(q); return x ? clean(x.getAttribute('aria-label') || x.innerText || x.textContent) : ''; };
+          const productName = c => inCard(c, 'h2').slice(0, 60);
+          const results = cards.map((c, i) => [i + 1 + '. ' + productName(c), inCard(c, '.a-icon-alt'),
+            inCard(c, 'a[href*="customerReviews"]'), inCard(c, '.a-price .a-offscreen'),
+            /sponsorizzat|sponsored/i.test(c.innerText) ? 'sponsorizzato' : ''].filter(x => x).join(' | ')).join('\n');
           const found = [], links = new Set();
           for (const e of all) {
             const tag = e.tagName, role = e.getAttribute('role'), type = (e.getAttribute('type') || '').toLowerCase();
@@ -43,6 +50,9 @@ internal static class PageScripts
             const form = e.form || e.closest('form');
             item.submit = !!form && ((tag === 'BUTTON' && (e.getAttribute('type') || 'submit').toLowerCase() === 'submit') || (tag === 'INPUT' && (type === 'submit' || type === 'image')));
             item.search = searchForm(form);
+            // Every result has the same cart button: say which product each one is for.
+            const card = e.closest('[data-component-type="s-search-result"]');
+            if (card && kind === 'button' && productName(card)) item.name = item.name + ' (' + productName(card) + ')';
             // The same address twice (a product's picture and its title) is one link.
             if (kind === 'link') { if (!item.name || links.has(item.href)) continue; links.add(item.href); }
             // A shop's page has hundreds of things to press: the menus at the top must not crowd out "add to cart".
@@ -57,7 +67,8 @@ internal static class PageScripts
           const main = document.querySelector('main,[role=main],#dp,#search,#centerCol');
           const body = document.body ? document.body.innerText : '';
           const text = main && main.innerText.length > 400 ? main.innerText : body;
-          return JSON.stringify({ url: location.href, title: document.title, text: text.slice(0, 6000), elements: out });
+          return JSON.stringify({ url: location.href, title: document.title,
+            text: (results ? 'Risultati:\n' + results + '\n' : '') + text.slice(0, 6000), elements: out });
         })()
         """;
 

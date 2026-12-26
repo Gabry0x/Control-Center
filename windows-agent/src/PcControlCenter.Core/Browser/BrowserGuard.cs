@@ -35,7 +35,7 @@ public static class BrowserGuard
         return e.Submit && page.Elements.Any(x => x.Autocomplete.StartsWith("cc-", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static readonly Regex Cart = new(@"^\W*(?:aggiungi al (?:carrello|cestino)|metti nel carrello|add to (?:cart|basket))\W*$", I);
+    private static readonly Regex Cart = new(@"^\W*(?:aggiungi al (?:carrello|cestino)|metti nel carrello|add to (?:cart|basket))\W*(?:\(.*\))?$", I);
 
     /// <summary>Whether pressing <paramref name="e"/> needs the user's yes. <paramref name="typed"/>: something was written on this site.</summary>
     public static bool NeedsConfirmation(PageElement e, PageSnapshot page, bool typed)

@@ -102,6 +102,8 @@ Aggiornare l'agent e l'app.
 - Il browser di Aurora vede il pulsante «Aggiungi al carrello» anche nelle pagine piene di menu, come quelle di Amazon, e
   lo preme senza chiedere conferma (non invia e non spende nulla). Ha più passi per finire (25 invece di 15) e, se la
   finestra si chiude, si ferma e lo dice.
+- «Qual è il mouse migliore?»: confronta voto e numero di recensioni dall'elenco dei risultati e, se i passi finiscono,
+  risponde con quello che ha trovato.
 - «Schermo sempre acceso»: con lo schermo abbassato il tocco lo rialza anche quando sopra c'è una finestra, come quella
   del browser o una conferma. Una domanda di Aurora lo rialza da sola.
 
