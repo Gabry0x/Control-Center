@@ -95,6 +95,9 @@ public static class Endpoints
             return Results.Ok(remote.Status());
         });
 
+        // For the server that wakes this PC (Wake-on-LAN): paired devices only, never in /info.
+        secured.MapGet("/network/wake", () => Results.Ok(new { macs = NetworkCards.WakeAddresses(NetworkCards.OfThisPc()) }));
+
         secured.MapGet("/devices", (DeviceRegistry d) => Results.Ok(d.List().Select(x => new { x.Id, x.Name, x.PairedAt, x.LastSeen })));
         secured.MapDelete("/devices/{id}", (string id, DeviceRegistry d, DeviceProfileStore profiles, PcControlCenter.Plugins.Notifications.PushService push) =>
         {

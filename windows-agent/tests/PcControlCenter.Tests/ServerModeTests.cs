@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -35,6 +36,7 @@ public class ServerModeTests
             object answer = path switch
             {
                 "/api/v1/pair" => new { token = "pc-token", agent = new { name = "PC-finto" } },
+                "/api/v1/network/wake" => new { macs = new[] { "02:00:00:00:00:02" } },
                 "/api/v1/actions/types" => new[] { Type("audio.mute", "com.pcc.audio"), Type("web.open", "com.pcc.web"), Type("web.search", "com.pcc.web"), Type("reminders.set", "com.pcc.reminders") },
                 "/api/v1/actions/execute" => AsksConfirmation && !body.Contains("\"confirmationToken\":\"t1\"")
                     ? new ActionResult { Status = ActionStatus.ConfirmationRequired, ConfirmationToken = "t1", Message = "Sicuro?" }
@@ -119,6 +121,34 @@ public class ServerModeTests
         engine.Register(new MacroRunHandler(new PcMacroStore(Path.Combine(Temp(), "macros.json"))) { Unavailable = _ => Task.FromResult<string?>(MainPc.OffMessage) });
         var result = await engine.ExecuteAsync(new ActionRequest { Action = new ActionDefinition { Type = "macro.run", Parameters = new() { ["macro"] = "x" } } });
         Assert.Equal(MainPc.OffMessage, result.Message);
+    }
+
+    [Fact]
+    public async Task Linked_by_tailscale_address_the_pc_itself_says_which_card_to_wake()
+    {
+        var pc = new MainPc(Temp(), new FakePc());
+        var linked = await pc.LinkAsync("100.64.0.10", 5287, "123456", "AB", default);
+        Assert.Equal("02:00:00:00:00:02", linked.Mac);
+    }
+
+    [Fact]
+    public void The_wired_card_in_use_is_woken_and_the_packet_goes_to_the_home_network()
+    {
+        NetworkCard Card(string name, NetworkInterfaceType type, bool gateway, int n) => new(name, name, type, gateway, $"02:00:00:00:00:0{n}");
+        Assert.Equal(new[] { "02:00:00:00:00:03", "02:00:00:00:00:01" }, NetworkCards.WakeAddresses(new[]
+        {
+            Card("Ethernet 2", NetworkInterfaceType.Ethernet, false, 1),
+            Card("vEthernet (WSL)", NetworkInterfaceType.Ethernet, true, 2),
+            Card("Ethernet", NetworkInterfaceType.Ethernet, true, 3),
+            Card("Wi-Fi", NetworkInterfaceType.Wireless80211, true, 4),
+            Card("Tailscale", NetworkInterfaceType.Unknown, false, 5),
+        }));
+
+        Assert.Equal(new[] { "255.255.255.255", "192.168.1.255" }, MainPc.Broadcasts(new[]
+        {
+            (IPAddress.Parse("192.168.1.20"), IPAddress.Parse("255.255.255.0")),
+            (IPAddress.Parse("100.64.0.2"), IPAddress.Parse("255.255.255.255")),
+        }).Select(a => a.ToString()));
     }
 
     [Fact]

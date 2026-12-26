@@ -13,7 +13,10 @@ Il server ritrova il PC da solo quando si accende, e può accenderlo ("accendi i
 ## Cosa serve
 
 - Ubuntu Server (va bene con 8 GB di RAM), in casa, sulla stessa rete del PC.
-- PC principale con l'agent aggiornato, e nel router un **indirizzo IP fisso** per il PC (prenotazione DHCP).
+- PC principale con l'agent aggiornato.
+- [Tailscale](https://tailscale.com/download) sul server e sul PC, con lo stesso account: l'indirizzo del PC non cambia
+  mai, quindi non serve toccare il router. Sul server:
+  `curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up`.
 
 ## Installazione (una volta)
 
@@ -31,10 +34,15 @@ gli accessi salvati vanno rifatti), avvia Aurora e programma l'aggiornamento not
 
 ### Collegare il PC
 
-Sul PC, dall'icona vicino all'orologio: **Pair a phone (QR code)…**, e leggi indirizzo e codice. Poi sul server:
+Sul PC, dall'icona vicino all'orologio:
+
+1. Attiva **Access from outside home (Tailscale)**: senza, il PC rifiuta le richieste che arrivano da Tailscale.
+2. Apri **Pair a phone (QR code)…** e leggi il codice e l'indirizzo alla riga *Outside home (Tailscale)* (inizia con `100.`).
+
+Poi sul server, con quell'indirizzo:
 
 ```bash
-sudo docker compose exec agent aurora link --host 192.168.1.10 --code 123456
+sudo docker compose exec agent aurora link --host 100.101.102.103 --code 123456
 ```
 
 ### Collegare telefono e tablet
@@ -79,8 +87,8 @@ La prima sincronizzazione unisce le due parti senza cancellare niente. Per contr
 
 ## Fuori casa
 
-Sul server: `curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up`, poi nell'app attiva
-**Accesso da fuori casa** (vedi [FUORI-CASA.md](FUORI-CASA.md)). Il PC non ha bisogno di Tailscale.
+Con Tailscale già sul server, nell'app attiva **Accesso da fuori casa** e tieni Tailscale anche sul telefono (vedi
+[FUORI-CASA.md](FUORI-CASA.md)).
 
 ## Browser e "fammi vedere"
 
@@ -92,7 +100,9 @@ vale due ore.
 ## Accendere il PC da spento
 
 Attiva **Wake on LAN** nel BIOS del PC e nella scheda di rete di Windows (Proprietà → Avanzate e Risparmio energia), e
-disattiva l'avvio rapido. Poi: "Aurora, accendi il PC". Il PC va collegato via cavo.
+disattiva l'avvio rapido. Poi: "Aurora, accendi il PC". Il PC va collegato via cavo, sulla stessa rete di casa del
+server: il segnale di accensione passa da lì, non da Tailscale (da spento il PC non ha Tailscale). Il server impara da
+solo la scheda di rete del PC al collegamento.
 
 ## Aggiornamenti
 

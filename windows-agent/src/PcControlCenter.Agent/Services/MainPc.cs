@@ -117,13 +117,16 @@ public sealed class MainPc : IDisposable
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException(response.StatusCode == HttpStatusCode.Unauthorized
                 ? "Codice sbagliato o scaduto: prendine uno nuovo dall'icona sul PC"
-                : $"Il PC ha risposto {(int)response.StatusCode}");
+                : response.StatusCode == HttpStatusCode.Forbidden
+                    ? "Il PC rifiuta la richiesta: con l'indirizzo Tailscale attiva sul PC 'Access from outside home' (icona vicino all'orologio)"
+                    : $"Il PC ha risposto {(int)response.StatusCode}");
         var body = (await response.Content.ReadFromJsonAsync<JsonObject>(ct))!;
         var token = body["token"]!.GetValue<string>();
         var name = body["agent"]?["name"]?.GetValue<string>() ?? host;
         var settings = new MainPcSettings(host, port, (fingerprint ?? seen ?? "").ToUpperInvariant(), name, MacOf(host));
         Save(settings, token);
-        return settings;
+        await LearnMacAsync(ct);
+        return Settings ?? settings;
     }
 
     private HttpClient CreateClient(Func<string?> expected, Action<string>? saw = null)
@@ -283,6 +286,48 @@ public sealed class MainPc : IDisposable
 
     // ---- Wake-on-LAN -----------------------------------------------------------------------
 
+    /// <summary>
+    /// The address to wake: what the PC says of its wired card (works also when linked by its Tailscale address), else
+    /// what the home network's ARP table shows.
+    /// </summary>
+    public async Task LearnMacAsync(CancellationToken ct)
+    {
+        if (Settings is not { } pc) return;
+        string? mac = null;
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(10));
+            using var response = await SendAsync(HttpMethod.Get, "/api/v1/network/wake", null, limit.Token);
+            if (response.IsSuccessStatusCode)
+                mac = (await response.Content.ReadFromJsonAsync<JsonObject>(limit.Token))?["macs"]?.AsArray().FirstOrDefault()?.GetValue<string>();
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException && !ct.IsCancellationRequested) { }
+        mac ??= MacOf(pc.Host);
+        if (mac is not null && mac != pc.Mac) Save(pc with { Mac = mac });
+    }
+
+    /// <summary>
+    /// Where the magic packet goes: everyone on each home network the server is on. The PC's own address does not help,
+    /// it may be a Tailscale one, and Wake-on-LAN does not travel through Tailscale.
+    /// </summary>
+    public static IReadOnlyList<IPAddress> Broadcasts(IEnumerable<(IPAddress Address, IPAddress Mask)> cards) => cards
+        .Where(c => c.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(c.Address) && DiscoveryResponder.IsPrivate(c.Address))
+        .Select(c =>
+        {
+            var address = c.Address.GetAddressBytes();
+            var mask = c.Mask.GetAddressBytes();
+            return new IPAddress(address.Select((b, i) => (byte)(b | ~mask[i])).ToArray());
+        })
+        .Prepend(IPAddress.Broadcast).Distinct().ToList();
+
+    private static IEnumerable<(IPAddress, IPAddress)> HomeCards() => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+        .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up
+                    && !new[] { "docker", "br-", "veth", "tailscale" }.Any(p => n.Name.StartsWith(p, StringComparison.Ordinal)))
+        .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+        .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
+        .Select(a => (a.Address, a.IPv4Mask));
+
     /// <summary>The PC's network card address from the server's ARP table (same home network), or null.</summary>
     public static string? MacOf(string host, string arpFile = "/proc/net/arp")
     {
@@ -317,14 +362,7 @@ public sealed class MainPc : IDisposable
         if (pc.Mac is null) return ActionResult.Fail("Non conosco ancora l'indirizzo della scheda di rete del PC: accendilo una volta con il server attivo");
         using var udp = new UdpClient { EnableBroadcast = true };
         var packet = MagicPacket(pc.Mac);
-        var targets = new List<IPAddress> { IPAddress.Broadcast };
-        // The home network's own broadcast address too (/24, the usual one).
-        if (IPAddress.TryParse(pc.Host, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork)
-        {
-            var bytes = ip.GetAddressBytes();
-            bytes[3] = 255;
-            targets.Add(new IPAddress(bytes));
-        }
+        var targets = Broadcasts(HomeCards());
         foreach (var target in targets)
         {
             try { await udp.SendAsync(packet, new IPEndPoint(target, 9), ct); }
@@ -360,7 +398,7 @@ public sealed class MainPcMonitor(MainPc pc, ActionEngine engine, ILogger<MainPc
                     {
                         refreshedAt = DateTime.UtcNow;
                         engine.SetRemote(pc.Handlers());
-                        if (pc.Settings is { } s && MainPc.MacOf(s.Host) is { } mac && mac != s.Mac) pc.Save(s with { Mac = mac });
+                        await pc.LearnMacAsync(stoppingToken);
                     }
                     if (pc.Settings is null) engine.SetRemote(Array.Empty<IActionHandler>());
                     if (online != wasOnline) log.LogInformation("Main PC {State}", online ? "is on" : "is off");
