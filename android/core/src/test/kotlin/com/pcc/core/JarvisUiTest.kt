@@ -24,6 +24,17 @@ class JarvisUiTest {
         assertEquals("gemini-flash-latest", ui.model)
     }
 
+    @Test fun `an answer says which model wrote it and how many tokens it cost`() {
+        var ui = JarvisReducer.fromState(j("""{"lines":[{"role":"assistant","text":"Sereno.","usage":{"model":"gemini-2.5-flash","tokens":3412}}]}"""))
+        assertEquals("gemini-2.5-flash · 3.412 token", ui.lines.single().usage!!.label)
+        ui = JarvisReducer.apply(ui, "line", j("""{"role":"assistant","text":"Ecco.","usage":{"model":"llama","backup":true}}"""))
+        assertEquals("llama (riserva)", ui.lines.last().usage!!.label)
+        ui = JarvisReducer.apply(ui, "line", j("""{"role":"assistant","text":"Fatto.","usage":{"local":true}}"""))
+        assertEquals("comando sul PC · 0 token", ui.lines.last().usage!!.label)
+        ui = JarvisReducer.apply(ui, "line", j("""{"role":"assistant","text":"Ho finito."}"""))
+        assertNull(ui.lines.last().usage)
+    }
+
     @Test fun `a request flows through the six states`() {
         var ui = JarvisUi(loaded = true)
         ui = JarvisReducer.apply(ui, "state", j("""{"state":"listening"}"""))

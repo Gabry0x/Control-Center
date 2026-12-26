@@ -290,6 +290,10 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                         VoiceInput.OnDeviceWake.UNSUPPORTED -> Notice("«Aurora, svegliati» è spento: questo telefono non riconosce la voce senza server esterni. Usa il microfono o scrivi.", action = "Perché") { offlineHelp = true }
                         VoiceInput.OnDeviceWake.READY -> {}
                     }
+                    // Above the words she is saying: who wrote them. Only once the answer is complete (its line is the last one).
+                    if (!listening && speech != null) ui.lines.lastOrNull()?.takeIf { it.role == "assistant" }?.usage?.label?.let {
+                        UsageLabel(it, Modifier.padding(bottom = 8.dp))
+                    }
                     // The codes just found stay on screen (also while she says them), to be read and copied.
                     val found = ui.lines.lastOrNull()?.deals
                     when {
@@ -370,7 +374,8 @@ private fun Bubble(line: JarvisLine) {
         }
         return
     }
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = if (user) Arrangement.End else Arrangement.Start) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
+        if (!user) line.usage?.label?.let { UsageLabel(it, Modifier.padding(start = 14.dp, bottom = 3.dp)) }
         Box(
             Modifier.fillMaxWidth(0.85f).wrapContentWidth(if (user) Alignment.End else Alignment.Start)
                 .clip(RoundedCornerShape(18.dp))
@@ -380,6 +385,12 @@ private fun Bubble(line: JarvisLine) {
             Text(line.text, style = MaterialTheme.typography.bodyMedium, color = if (user) Color.White else MaterialTheme.colorScheme.onSurface)
         }
     }
+}
+
+/** The small line above an answer: model and tokens. */
+@Composable
+private fun UsageLabel(text: String, modifier: Modifier = Modifier) {
+    Text(text, modifier = modifier, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f))
 }
 
 @Composable

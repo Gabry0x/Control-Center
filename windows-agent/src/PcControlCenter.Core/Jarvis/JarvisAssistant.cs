@@ -27,7 +27,8 @@ public interface IConfirmationBroker
 
 /// <summary>A line of the conversation shown in the history (not the raw LLM messages).</summary>
 /// <param name="Deals">Discount codes found for this answer, shown as cards under it.</param>
-public sealed record JarvisLine(DateTimeOffset At, string Role, string Text, JsonObject? Deals = null);
+/// <summary>[Usage]: under an answer, the model that wrote it and the tokens of the whole request (see TurnUsage).</summary>
+public sealed record JarvisLine(DateTimeOffset At, string Role, string Text, JsonObject? Deals = null, JsonObject? Usage = null);
 
 /// <summary>Result of one tool execution as JARVIS sees it.</summary>
 public sealed record ToolOutcome(string Tool, string Status, string Message, JsonNode? Data)
@@ -283,6 +284,7 @@ public sealed class JarvisAssistant
         try
         {
             _deals = null;
+            (_turnCalls, _turnTokens, _turnUncounted, _turnModel, _turnBackup) = (0, 0, 0, null, false);
             AddLine("user", text);
             Composer.NoteInteraction();
             SetState(JarvisState.Thinking);
@@ -300,7 +302,7 @@ public sealed class JarvisAssistant
                 Write(reply);
                 Remember(new JsonObject { ["role"] = "user", ["content"] = text });
                 Remember(new JsonObject { ["role"] = "assistant", ["content"] = reply });
-                AddLine("assistant", reply);
+                AddLine("assistant", reply, TurnUsage(local));
                 Composer.NoteSpoken(reply);
                 SetState(JarvisState.Standby);
                 return;
@@ -316,7 +318,7 @@ public sealed class JarvisAssistant
                 Remember(new JsonObject { ["role"] = "user", ["content"] = text });
                 // What was read on the screen stays on the PC and the phone: the online model only learns that it was answered.
                 Remember(new JsonObject { ["role"] = "assistant", ["content"] = quick.Private ? ScreenPlaceholder : quick.Reply });
-                AddLine("assistant", quick.Reply);
+                AddLine("assistant", quick.Reply, TurnUsage(local));
                 // Recently spoken lines go into the online model's prompt: a private answer must not be among them.
                 if (!quick.Private) Composer.NoteSpoken(quick.Reply);
                 SetState(JarvisState.Standby);
@@ -391,7 +393,7 @@ public sealed class JarvisAssistant
                 Write(ask);
                 final += ask;
             }
-            AddLine("assistant", final);
+            AddLine("assistant", final, TurnUsage(local));
             if (!_shownPrivate) Composer.NoteSpoken(final);
             SetState(JarvisState.Standby);
         }
@@ -399,7 +401,7 @@ public sealed class JarvisAssistant
         {
             success = false;
             var stopped = Composer.Say(Situation.Cancelled);
-            AddLine("assistant", (answer.Length > 0 ? answer.ToString().Trim() + " … " : "") + "(interrotto)");
+            AddLine("assistant", (answer.Length > 0 ? answer.ToString().Trim() + " … " : "") + "(interrotto)", TurnUsage(local));
             SetState(JarvisState.Standby, "stopped");
             if (!ct.IsCancellationRequested) output.TryWrite((answer.Length > 0 ? " " : "") + stopped);
         }
@@ -408,7 +410,7 @@ public sealed class JarvisAssistant
             success = false;
             var msg = Composer.Say(Situation.AiUnavailable, Slots.Of(("reason", e.UserMessage ?? e.Message)));
             output.TryWrite((answer.Length > 0 ? " " : "") + msg);
-            AddLine("assistant", (answer.Length > 0 ? answer.ToString().Trim() + " " : "") + msg);
+            AddLine("assistant", (answer.Length > 0 ? answer.ToString().Trim() + " " : "") + msg, TurnUsage(local));
             LastError = DescribeFailure(e);
             Emit("error", new JsonObject { ["message"] = e.Message, ["detail"] = LastError });
             SetState(JarvisState.Error, e.Message);
@@ -1017,6 +1019,8 @@ public sealed class JarvisAssistant
             var content = new StringBuilder();
             IReadOnlyList<LlmToolCall> calls = Array.Empty<LlmToolCall>();
             var firstToken = true;
+            string? servedBy = null;
+            int? tokens = null;
 
             if (_llm is ILlmStreamingClient streaming)
             {
@@ -1029,12 +1033,15 @@ public sealed class JarvisAssistant
                         write(chunk.ContentDelta);
                     }
                     if (chunk.ToolCalls is { Count: > 0 } tc) calls = tc;
+                    servedBy = chunk.Model;
+                    tokens = chunk.Tokens ?? tokens;
                 }
             }
             else
             {
                 var reply = await _llm.CompleteAsync(messages, tools, ct);
                 calls = reply.ToolCalls;
+                (servedBy, tokens) = (reply.Model, reply.Tokens);
                 if (!string.IsNullOrWhiteSpace(reply.Content))
                 {
                     var text = reply.Content.Trim();
@@ -1043,6 +1050,7 @@ public sealed class JarvisAssistant
                 }
             }
             Diagnostics.Stage("llm", llmSw.Elapsed.TotalMilliseconds);
+            CountCall(servedBy, tokens);
 
             var assistant = new JsonObject { ["role"] = "assistant", ["content"] = content.Length > 0 ? content.ToString() : null };
             if (calls.Count > 0) assistant["tool_calls"] = OpenAiCompatibleClient.SerializeCalls(calls);
@@ -1742,13 +1750,40 @@ public sealed class JarvisAssistant
     /// <summary>The discount codes found while answering: they go with the answer as cards.</summary>
     private JsonObject? _deals;
 
-    private void AddLine(string role, string text)
+    // The online calls of the request being answered (one per tool step), shown above the answer.
+    private int _turnCalls, _turnTokens, _turnUncounted;
+    private string? _turnModel;
+    private bool _turnBackup;
+
+    private void CountCall(string? model, int? tokens)
+    {
+        _turnCalls++;
+        if (tokens is { } t) _turnTokens += t; else _turnUncounted++;
+        if (model is { Length: > 0 }) _turnModel = model.StartsWith("models/", StringComparison.Ordinal) ? model[7..] : model;
+        _turnBackup |= (_llm as OpenAiCompatibleClient)?.LastEndpoint == "backup";
+    }
+
+    /// <summary>
+    /// What goes above the answer: the model and the request's tokens (left out when any call did not report them: a
+    /// partial sum would look like the total), or "local" for a command done on the PC with no AI.
+    /// </summary>
+    private JsonObject? TurnUsage(bool local)
+    {
+        if (_turnCalls == 0) return local ? new JsonObject { ["local"] = true } : null;
+        var usage = new JsonObject { ["model"] = _turnModel };
+        if (_turnUncounted == 0) usage["tokens"] = _turnTokens;
+        if (_turnBackup) usage["backup"] = true;
+        return usage;
+    }
+
+    private void AddLine(string role, string text, JsonObject? usage = null)
     {
         var deals = role == "assistant" ? Interlocked.Exchange(ref _deals, null) : null;
-        var line = new JarvisLine(_time.GetUtcNow(), role, text, deals);
+        var line = new JarvisLine(_time.GetUtcNow(), role, text, deals, usage);
         lock (_lock) { _lines.Add(line); if (_lines.Count > 200) _lines.RemoveAt(0); }
         var data = new JsonObject { ["role"] = role, ["text"] = text, ["at"] = line.At.ToString("O") };
         if (deals is not null) data["deals"] = deals.DeepClone();
+        if (usage is not null) data["usage"] = usage.DeepClone();
         Emit("line", data);
     }
 

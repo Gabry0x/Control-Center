@@ -12,7 +12,7 @@ namespace PcControlCenter.Core.Jarvis;
 /// One piece of a streamed answer. Content arrives as deltas; tool calls are delivered only once they are complete
 /// (OpenAI-compatible servers send a call's name and its JSON arguments in many fragments, keyed by index).
 /// </summary>
-public sealed record LlmStreamChunk(string? ContentDelta, IReadOnlyList<LlmToolCall>? ToolCalls, string? FinishReason, string Model, string? RoutedVia);
+public sealed record LlmStreamChunk(string? ContentDelta, IReadOnlyList<LlmToolCall>? ToolCalls, string? FinishReason, string Model, string? RoutedVia, int? Tokens = null);
 
 /// <summary>
 /// A client that can be told the current request is a quick one (small talk, "rispondi veloce"): it then gives up on a
@@ -172,7 +172,7 @@ public sealed record LlmSettings(string BaseUrl, string? ApiKey, string Model, I
 public sealed record LlmToolCall(string Id, string Name, string Arguments, JsonObject? Extra = null);
 
 /// <summary>One assistant turn. [Message] is the raw assistant message, replayed as-is in the history.</summary>
-public sealed record LlmReply(string? Content, IReadOnlyList<LlmToolCall> ToolCalls, JsonObject Message, string Model, string? RoutedVia);
+public sealed record LlmReply(string? Content, IReadOnlyList<LlmToolCall> ToolCalls, JsonObject Message, string Model, string? RoutedVia, int? Tokens = null);
 
 public class LlmException(string message, bool retryable = false, string? userMessage = null) : Exception(message)
 {
@@ -306,6 +306,8 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests,
         AutomaticDecompression = DecompressionMethods.All,
     }) { Timeout = Timeout.InfiniteTimeSpan };
+
+    private static readonly TimeSpan UsageWait = TimeSpan.FromSeconds(1.5);
 
     /// <summary>Model that served the last successful request (for diagnostics).</summary>
     public string? LastModel { get; private set; }
@@ -493,17 +495,19 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                 var content = new StringBuilder();
                 IReadOnlyList<LlmToolCall> calls = Array.Empty<LlmToolCall>();
                 string? model = null;
+                int? tokens = null;
                 await foreach (var chunk in gpt.StreamAsync(messages, tools, CurrentTier, ct))
                 {
                     content.Append(chunk.ContentDelta);
                     if (chunk.ToolCalls is { Count: > 0 } tc) calls = tc;
                     model = chunk.Model;
+                    tokens = chunk.Tokens ?? tokens;
                 }
                 var text = content.Length > 0 ? content.ToString() : null;
                 var message = new JsonObject { ["role"] = "assistant", ["content"] = text };
                 if (calls.Count > 0) message["tool_calls"] = SerializeCalls(calls);
                 ServedByChatGpt(model);
-                return new LlmReply(text, calls, message, model ?? "chatgpt", "chatgpt");
+                return new LlmReply(text, calls, message, model ?? "chatgpt", "chatgpt", tokens);
             }
             catch (LlmException e) { SkippedChatGpt.Value = ChatGptBrief(e); }
         }
@@ -583,6 +587,20 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
     private static List<string> Models(LlmSettings s) =>
         new[] { (s.AllowModelOverride ? ModelOverride.Value : null) ?? s.Model, s.Model }.Concat(s.FallbackModels).Where(m => !string.IsNullOrWhiteSpace(m)).Distinct().ToList();
 
+    /// <summary>Tokens of one call (sent + answer, thinking included) as the service reports them, null when it says nothing.</summary>
+    internal static int? TotalTokens(JsonNode? usage)
+    {
+        if (usage is not JsonObject u) return null;
+        static int? Int(JsonNode? n) => n is JsonValue v && v.TryGetValue<int>(out var i) && i >= 0 ? i : null;
+        if ((Int(u["total_tokens"]) ?? 0) is var total and > 0) return total;
+        var sum = (Int(u["prompt_tokens"]) ?? Int(u["input_tokens"]) ?? 0) + (Int(u["completion_tokens"]) ?? Int(u["output_tokens"]) ?? 0);
+        return sum > 0 ? sum : null;
+    }
+
+    /// <summary>Services known to accept "stream_options": an unknown field could make another server refuse the request.</summary>
+    private static bool ReportsStreamUsage(LlmSettings s) =>
+        s.IsGemini || s.RouterManagesLimits || s.BaseUrl.Contains("api.openai.com", StringComparison.OrdinalIgnoreCase);
+
     private JsonObject Body(LlmSettings s, string model, IReadOnlyList<JsonObject> messages, JsonArray tools, bool stream)
     {
         var body = new JsonObject
@@ -591,6 +609,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             ["messages"] = new JsonArray(PrepareMessages(s, model, messages).Select(m => (JsonNode)m).ToArray()),
             ["stream"] = stream,
         };
+        if (stream && ReportsStreamUsage(s)) body["stream_options"] = new JsonObject { ["include_usage"] = true };
         if (s.Temperature is { } temperature) body["temperature"] = temperature;
         var offered = s.IsGemini ? GeminiTools.Sanitize(tools) : tools.DeepClone().AsArray();
         if (offered.Count > 0) { body["tools"] = offered; body["tool_choice"] = "auto"; }
@@ -748,7 +767,7 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
         if (calls.Count == 0 && content is not null && TextToolCalls.TryExtract(content, out var inline, out var remaining)) { calls.AddRange(inline); content = remaining; }
         var clean = new JsonObject { ["role"] = "assistant", ["content"] = content };
         if (calls.Count > 0) clean["tool_calls"] = SerializeCalls(calls);
-        return new LlmReply(content, calls, clean, root["model"]?.GetValue<string>() ?? model, routedVia);
+        return new LlmReply(content, calls, clean, root["model"]?.GetValue<string>() ?? model, routedVia, TotalTokens(root["usage"]));
     }
 
     public static JsonArray SerializeCalls(IEnumerable<LlmToolCall> calls) => new(calls.Select(c =>
@@ -1239,11 +1258,14 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
             using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true);
             var acc = new StreamAccumulator();
             var chunkModel = model;
+            int? tokens = null;
 
             while (true)
             {
                 string? line;
                 try { line = await reader.ReadLineAsync(timeout.Token); }
+                // The answer is complete: only the token count was still awaited, and it is not worth an error.
+                catch (Exception e) when (e is OperationCanceledException or IOException && acc.FinishReason is not null && !ct.IsCancellationRequested) { break; }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw NoAnswer(s, model, total.IsCancellationRequested ? s.Timeout : silence, TimeoutMessage(started)); }
                 catch (IOException e) { throw Tag(new LlmException("The AI stream was interrupted: " + e.Message, retryable: true), s, null, "risposta interrotta: " + e.Message); }
                 if (line is null) break;
@@ -1264,18 +1286,26 @@ public sealed class OpenAiCompatibleClient(Func<LlmSettings> settings, HttpMessa
                 }
 
                 chunkModel = root["model"]?.GetValue<string>() ?? chunkModel;
-                if (root["choices"] is not JsonArray { Count: > 0 } choices || choices[0] is not JsonObject choice) continue;
+                tokens = TotalTokens(root["usage"]) ?? tokens;
+                if (root["choices"] is not JsonArray { Count: > 0 } choices || choices[0] is not JsonObject choice)
+                {
+                    if (acc.FinishReason is not null && tokens is not null) break;
+                    continue;
+                }
 
                 var delta = acc.Feed(choice);
                 if (!string.IsNullOrEmpty(delta)) yield return new LlmStreamChunk(delta, null, null, chunkModel, routedVia);
-                if (acc.FinishReason is not null) break;
+                if (acc.FinishReason is null) continue;
+                if (tokens is not null || !ReportsStreamUsage(s)) break;
+                // The count comes in one more message after the last words: wait for it, but only a moment.
+                timeout.CancelAfter(UsageWait);
             }
 
             var tail = acc.Flush();
             if (!string.IsNullOrEmpty(tail)) yield return new LlmStreamChunk(tail, null, null, chunkModel, routedVia);
             var calls = acc.ToolCalls();
             if (calls.Count == 0 && TextToolCalls.TryExtract(acc.Content, out var inline, out _)) calls = inline;
-            yield return new LlmStreamChunk(null, calls.Count > 0 ? calls : null, calls.Count > 0 ? "tool_calls" : acc.FinishReason ?? "stop", chunkModel, routedVia);
+            yield return new LlmStreamChunk(null, calls.Count > 0 ? calls : null, calls.Count > 0 ? "tool_calls" : acc.FinishReason ?? "stop", chunkModel, routedVia, tokens);
         }
     }
 }

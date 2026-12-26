@@ -309,6 +309,7 @@ public sealed class ChatGptClient(IChatGptCredentials credentials, Func<ChatGptO
             var started = false;
             string? finish = null;
             var served = servedModel;
+            int? tokens = null;
             while (true)
             {
                 string? line;
@@ -343,9 +344,11 @@ public sealed class ChatGptClient(IChatGptCredentials credentials, Func<ChatGptO
                         break;
                     case "response.completed":
                         served = Str(ev["response"]?["model"]) ?? served;
+                        tokens = OpenAiCompatibleClient.TotalTokens(ev["response"]?["usage"]);
                         finish = "stop";
                         break;
                     case "response.incomplete":
+                        tokens = OpenAiCompatibleClient.TotalTokens(ev["response"]?["usage"]);
                         finish = "length";
                         break;
                     case "response.failed":
@@ -357,7 +360,7 @@ public sealed class ChatGptClient(IChatGptCredentials credentials, Func<ChatGptO
             }
             if (finish is null && !started && calls.Count == 0)
                 throw Named(new LlmException("ChatGPT closed the stream without an answer", retryable: true), null, "risposta vuota");
-            yield return new LlmStreamChunk(null, calls.Count > 0 ? calls : null, calls.Count > 0 ? "tool_calls" : finish ?? "stop", served, "chatgpt");
+            yield return new LlmStreamChunk(null, calls.Count > 0 ? calls : null, calls.Count > 0 ? "tool_calls" : finish ?? "stop", served, "chatgpt", tokens);
         }
     }
 

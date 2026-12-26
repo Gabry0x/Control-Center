@@ -92,6 +92,7 @@ public static class JarvisEndpoints
             {
                 var line = new JsonObject { ["role"] = l.Role, ["text"] = l.Text, ["at"] = l.At.ToString("O") };
                 if (l.Deals is not null) line["deals"] = l.Deals.DeepClone();
+                if (l.Usage is not null) line["usage"] = l.Usage.DeepClone();
                 return (JsonNode)line;
             }).ToArray()),
             ["pendingConfirmations"] = new JsonArray(confirm.Pending.Select(p => (JsonNode)p.DeepClone()).ToArray()),

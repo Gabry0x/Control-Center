@@ -8,7 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
-| [4.8.8](#488---2026-12-26) | 2026-12-26 | Aurora cerca su Amazon e sugli altri siti nel suo browser, e la finestra resta aperta |
+| [4.8.8](#488---2026-12-26) | 2026-12-26 | Aurora cerca su Amazon e sugli altri siti nel suo browser, e la finestra resta aperta; sopra le risposte, modello e token |
 | [4.8.7](#487---2026-12-26) | 2026-12-26 | Aurora usa il browser: legge i siti, compila moduli, chiede conferma a voce o col tasto; la voce di Elsa parte prima dopo una pausa |
 | [4.8.6](#486---2026-12-25) | 2026-12-25 | Documenti: carichi file e foto dal telefono al PC; Lezioni: Aurora non più tagliata in basso |
 | [4.8.5](#485---2026-12-25) | 2026-12-25 | Le note rinominate si aprono di nuovo dall'app |
@@ -94,7 +94,13 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 ## [4.8.8] - 2026-12-26
 
-Aggiornare l'agent.
+Aggiornare l'agent e l'app.
+
+### Aggiunto
+
+- Sopra ogni risposta di Aurora, in piccolo, il modello che l'ha scritta e i token consumati dall'intera richiesta
+  (anche i passaggi con gli strumenti). Se ha risposto la riserva lo dice; i comandi fatti sul PC sono a 0 token.
+  Se il servizio non comunica i token si vede solo il modello.
 
 ### Corretto
 

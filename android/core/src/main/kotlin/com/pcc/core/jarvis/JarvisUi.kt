@@ -12,7 +12,19 @@ enum class JarvisPhase { STANDBY, LISTENING, THINKING, EXECUTING, SPEAKING, INTE
     companion object { fun of(s: String?) = entries.firstOrNull { it.name.equals(s, ignoreCase = true) } ?: STANDBY }
 }
 
-data class JarvisLine(val role: String, val text: String, val at: String?, val deals: JarvisDeals? = null)
+data class JarvisLine(val role: String, val text: String, val at: String?, val deals: JarvisDeals? = null, val usage: JarvisUsage? = null)
+
+/** Who answered and at what cost: the exact model and the tokens of the whole request, or a command done on the PC. */
+data class JarvisUsage(val model: String? = null, val tokens: Int? = null, val backup: Boolean = false, val local: Boolean = false) {
+    /** "gemini-2.5-flash · 3.412 token"; null when there is nothing to say. */
+    val label: String?
+        get() {
+            if (local) return "comando sul PC · 0 token"
+            val who = model?.let { if (backup) "$it (riserva)" else it }
+            val cost = tokens?.let { String.format(java.util.Locale.ITALY, "%,d token", it) }
+            return listOfNotNull(who, cost).joinToString(" · ").ifEmpty { null }
+        }
+}
 /** A discount code found by the PC, as written on a web page. */
 data class JarvisDeal(val code: String, val discount: String?, val conditions: List<String>, val expires: String?, val source: String, val reliability: String)
 data class JarvisOffer(val title: String, val expires: String?, val source: String)
@@ -61,7 +73,11 @@ object JarvisReducer {
     private fun JsonObject?.s(k: String) = (this?.get(k) as? JsonPrimitive)?.contentOrNull
     private fun JsonObject?.b(k: String) = (this?.get(k) as? JsonPrimitive)?.booleanOrNull
 
-    private fun line(o: JsonObject?) = o.s("text")?.let { JarvisLine(o.s("role") ?: "assistant", it, o.s("at"), deals(o?.get("deals").obj())) }
+    private fun line(o: JsonObject?) = o.s("text")?.let { JarvisLine(o.s("role") ?: "assistant", it, o.s("at"), deals(o?.get("deals").obj()), usage(o?.get("usage").obj())) }
+
+    private fun usage(o: JsonObject?) = o?.let {
+        JarvisUsage(it.s("model"), it.s("tokens")?.toIntOrNull(), it.s("backup") == "true", it.s("local") == "true")
+    }
 
     private fun deals(o: JsonObject?): JarvisDeals? {
         if (o == null) return null
