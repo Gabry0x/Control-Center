@@ -99,6 +99,9 @@ Aggiornare l'agent.
 
 - Voce di Elsa: il motore vocale sul PC si accende appena fai una richiesta anche dopo più di mezz'ora di pausa o dopo
   un riavvio (se l'hai usata nell'ultima settimana), così la prima frase non aspetta l'avvio di Python.
+- Lezioni: meno cose inventate. Qwen rilegge ogni diapositiva (e la risposta alle tue domande), cerca sul web quello
+  di cui dubita e corregge o toglie; rifà il quiz senza vedere le risposte e scarta le domande che non tornano. Se non
+  riesce a controllare, lo scrive nella lezione. Prepararla richiede più tempo.
 
 ## [4.8.6] - 2026-12-25
 

@@ -30,4 +30,7 @@ dati dell'agent sul PC. Le foto restano sul PC. Non c'è un numero massimo.
   no.
 - Con la voce Elsa le frasi della lezione passano dal servizio vocale di Microsoft, anche per le lezioni private.
 - La dettatura usa il riconoscimento vocale del dispositivo.
+- Contro le invenzioni: ogni diapositiva scritta da Qwen viene riletta, i dubbi (al massimo 3) cercati sul web e la
+  diapositiva corretta; il quiz viene risolto una seconda volta. Le lezioni private si controllano solo sul documento.
+  Le lezioni scritte online non hanno questo secondo passaggio.
 - Il modello può sbagliare: controlla le fonti, e lo schema ridisegnato da una foto confrontalo con la tua.

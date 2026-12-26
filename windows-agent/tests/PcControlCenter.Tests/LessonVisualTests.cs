@@ -93,6 +93,8 @@ public class LessonVisualTests : IDisposable
         public List<string> Asked { get; } = new();
         /// <summary>How many answers come out cut off before a good one.</summary>
         public int Unreadable { get; set; }
+        /// <summary>The reviewer finds one doubt in every slide, and solves the quiz choosing option 0.</summary>
+        public bool Doubtful { get; set; }
         public bool Installed => true;
         public Task<(int ExitCode, string Output)> RunAsync(IReadOnlyList<string> args, CancellationToken ct) =>
             Task.FromResult((0, "{\"ok\":true,\"plan\":{\"download\":{\"gb\":0}}}\n"));
@@ -110,6 +112,13 @@ public class LessonVisualTests : IDisposable
                 : system.Contains("scaletta di una lezione") ? """{"title":"Carico","cards":[{"title":"Lo schema","goal":"g"}]}"""
                 : system.Contains("quiz d'esame") ? """{"quiz":[]}"""
                 : """{"title":"Lo schema","points":["p"],"steps":[{"say":"Questa resistenza.","part":"R1"}]}""";
+            if (Doubtful)
+            {
+                if (system.StartsWith("Sei il revisore", StringComparison.Ordinal)) content = """{"doubts":[{"claim":"Il carico è di 2 kΩ","query":"legge di Ohm"}]}""";
+                else if (system.Contains("Correggi questa diapositiva")) content = """{"title":"Lo schema","points":["Corretta"],"steps":[{"say":"Ecco."}]}""";
+                else if (system.Contains("quiz d'esame")) content = """{"quiz":[{"question":"a","options":["x","y"],"answer":0},{"question":"b","options":["x","y"],"answer":1}]}""";
+                else if (system.StartsWith("Risolvi il quiz", StringComparison.Ordinal)) content = """{"answers":[0,0]}""";
+            }
             if (system.Contains("scaletta di una lezione") && Unreadable > 0) { Unreadable--; content = "{\"title\":"; }
             return Reply(new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["message"] = new JsonObject { ["content"] = content } }) }.ToJsonString());
         }
@@ -127,6 +136,36 @@ public class LessonVisualTests : IDisposable
         var id = service.Start(new LessonRequest("La resistenza", 3, false)).Id;
         await service.Work!;
         Assert.Equal(state, store.Get(id)!.State);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_doubt_is_searched_and_the_slide_corrected(bool web)
+    {
+        var qwen = new Qwen { Doubtful = true };
+        var settings = () => new DocumentSettings { LocalModel = StrataEngine.Model };
+        var store = new LessonStore(() => _dir, Path.Combine(_dir, "local"));
+        var searched = new List<string>();
+        var service = new LessonService(store, new OllamaTextModel(settings) { Strata = new StrataEngine(settings, qwen, qwen) }, () => null)
+        {
+            Research = (query, _) =>
+            {
+                searched.Add(query);
+                return Task.FromResult<IReadOnlyList<LessonPassage>>(web && query == "legge di Ohm"
+                    ? new[] { new LessonPassage("Ohm", "https://example.edu/ohm", "V = R I") } : Array.Empty<LessonPassage>());
+            },
+        };
+        var id = service.Start(new LessonRequest("La resistenza", 3, false)).Id;
+        await service.Work;
+        var lesson = store.Get(id)!;
+        var card = Assert.Single(lesson.Cards);
+        Assert.Equal("Corretta", Assert.Single(card.Points));
+        Assert.Contains("legge di Ohm", searched);
+        // The question the second go answers differently is gone.
+        Assert.Equal("a", Assert.Single(lesson.Quiz).Question);
+        if (web) { Assert.Equal("https://example.edu/ohm", Assert.Single(card.Sources).Url); Assert.Null(lesson.Warning); }
+        else Assert.Contains("diapositive 1", lesson.Warning);
     }
 
     [Fact]

@@ -17,7 +17,7 @@ public sealed record LessonRequest(string Topic, int Cards, bool Classmate, Docu
 /// and the quiz, in the background, one lesson at a time. An online model is used only when the caller passes
 /// <c>Cloud</c> after the user agreed, and never for a document or a question about one.
 /// </summary>
-public sealed class LessonService(LessonStore store, OllamaTextModel local, Func<ITextModel?> cloud, TimeProvider? time = null)
+public sealed partial class LessonService(LessonStore store, OllamaTextModel local, Func<ITextModel?> cloud, TimeProvider? time = null)
 {
     public const int MinCards = 3, MaxCards = 14, DefaultCards = 10, MaxDocumentChars = 30_000, MaxPictureBytes = 700_000;
     private const int OnlineTokens = 8000, OutlineTokens = 1500, CardTokens = 2500, QuizTokens = 3000, AnswerTokens = 2200;
@@ -196,6 +196,7 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
         lesson.Total = outline.Count + 1; // the slides and the quiz
 
         var cards = new JsonArray();
+        var unsure = new List<int>();
         for (var i = 0; i < outline.Count; i++)
         {
             Progress(lesson, i);
@@ -210,9 +211,13 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
             var card = await WriteStepAsync(Level + Guard(fromDocument) +
                 $"Scrivi solo la diapositiva {i + 1} della scaletta. " + CardShape(mate) + " Rispondi solo con quell'oggetto JSON.",
                 $"{user}\n\nScaletta:\n{index}{OnSlide(drawing)}{Passages(pages)}", CardTokens);
+            card["circuit"] = drawing?.DeepClone();
+            var (checkedCard, rests, sure) = await CheckAsync(card, user + OnSlide(drawing), pages, request.Topic, fromDocument, mate, CardTokens);
+            (card, pages) = (checkedCard, rests);
+            if (!sure) unsure.Add(i + 1);
             // The sources are the pages really read, whatever the model writes.
             card["sources"] = JsonSerializer.SerializeToNode(Sources(pages));
-            card["circuit"] = drawing;
+            card["circuit"] = drawing?.DeepClone();
             cards.Add(card);
         }
 
@@ -222,7 +227,11 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
             $"Scrivi il quiz d'esame della lezione: {QuizQuestions} domande che chiedono di ragionare o applicare, non solo di ricordare. " + QuizShape,
             $"Lezione «{plan["title"]}»:\n{written}", QuizTokens);
 
-        return new JsonObject { ["title"] = plan["title"]?.DeepClone(), ["cards"] = cards, ["quiz"] = quiz["quiz"]?.DeepClone() }.ToJsonString();
+        var questions = await CheckQuizAsync(quiz["quiz"], written);
+        if (unsure.Count > 0)
+            lesson.Warning = $"{lesson.Warning} Non sono riuscita a controllare tutto (diapositive {string.Join(", ", unsure)}): confronta dati e formule con un libro.".TrimStart();
+
+        return new JsonObject { ["title"] = plan["title"]?.DeepClone(), ["cards"] = cards, ["quiz"] = questions }.ToJsonString();
     }
 
     /// <summary>One step on the PC. An answer that cannot be read is asked once more, not to lose the whole lesson.</summary>
@@ -328,6 +337,12 @@ public sealed class LessonService(LessonStore store, OllamaTextModel local, Func
             // Written again knowing the schematic, so it can point at its components.
             written = Parse(await AskModelAsync(system, user + OnSlide(drawing), json: true, AnswerTokens, AnswerWait, online));
             written["circuit"] = drawing;
+        }
+        // The private text of a document is not at hand here, so there is nothing to check such an answer against.
+        if (!online && !lesson.Private)
+        {
+            var (checkedSlide, rests, _) = await CheckAsync(written, user, pages, lesson.Topic, false, false, AnswerTokens, ct);
+            (written, pages) = (checkedSlide, rests);
         }
         var slide = ReadCard(written);
         if (shown is not null && Wanted(written["circuit"]))
