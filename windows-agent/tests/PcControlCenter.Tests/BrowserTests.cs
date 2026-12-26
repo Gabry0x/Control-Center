@@ -70,8 +70,14 @@ public sealed class BrowserTests
         public bool Alive { get; set; } = true;
         public bool Disposed;
         public bool IsAvailable => true;
-        public Task<IBrowserSession> LaunchAsync(CancellationToken ct) => Task.FromResult<IBrowserSession>(this);
-        public Task OpenAsync(Uri url, CancellationToken ct) { Did.Add("open " + url.Host); return Task.CompletedTask; }
+        public bool DiesOnce;
+        public Task<IBrowserSession> LaunchAsync(CancellationToken ct) { Alive = true; return Task.FromResult<IBrowserSession>(this); }
+        public Task OpenAsync(Uri url, CancellationToken ct)
+        {
+            Did.Add("open " + url.Host);
+            if (DiesOnce) { DiesOnce = false; Alive = false; }
+            return Task.CompletedTask;
+        }
         public Task<PageSnapshot> SnapshotAsync(CancellationToken ct) => Task.FromResult(Current);
         public Task ClickAsync(int id, CancellationToken ct) { Did.Add("click " + id); return Task.CompletedTask; }
         public Task TypeAsync(int id, string text, CancellationToken ct)
@@ -120,7 +126,43 @@ public sealed class BrowserTests
         var outcome = await new BrowserAgent(model, Form(), (_, _) => Task.FromResult(true)).RunAsync("qual è il mouse migliore?", default);
         Assert.True(outcome.Done);
         Assert.Contains("Mouse A", outcome.Answer);
-        Assert.Equal(BrowserAgent.MaxSteps, model.Calls);
+        Assert.True(model.Calls < BrowserAgent.MaxSteps); // the loop was noticed
+    }
+
+    /// <summary>Writes something new each time, noting what it found; then stops answering.</summary>
+    private sealed class Flaky(int failAfter) : ILlmClient
+    {
+        public int Calls;
+        public Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct)
+        {
+            if (++Calls > failAfter) throw new LlmException("timeout", retryable: true);
+            var call = Calls == 1 ? new LlmToolCall("c1", "open", """{"url":"esempio.it"}""")
+                : new LlmToolCall("c" + Calls, "type", $$"""{"id":1,"text":"prova {{Calls}}","found":"Mouse B, 20 euro"}""");
+            return Task.FromResult(new LlmReply(null, [call], new JsonObject { ["role"] = "assistant", ["content"] = null }, "fake", null));
+        }
+    }
+
+    [Theory]
+    [InlineData(3)]     // the model stops answering
+    [InlineData(1000)]  // the steps run out and it never calls finish
+    public async Task A_task_that_cannot_go_on_still_answers_with_the_best_found(int failAfter)
+    {
+        var model = new Flaky(failAfter);
+        var outcome = await new BrowserAgent(model, Form(), (_, _) => Task.FromResult(true)) { RetryDelay = TimeSpan.Zero }.RunAsync("esempio.it", default);
+        Assert.False(outcome.Done);
+        Assert.Contains("Mouse B, 20 euro", outcome.Answer);
+        Assert.Equal(failAfter == 3 ? 6 : BrowserAgent.MaxSteps, model.Calls); // a silent model is asked three times
+    }
+
+    [Fact]
+    public async Task A_window_that_closes_is_opened_again()
+    {
+        var browser = Form();
+        var llm = new Llm(("open", """{"url":"esempio.it"}"""), ("finish", """{"answer":"ok"}"""));
+        browser.DiesOnce = true;
+        var outcome = await new BrowserAgent(llm, browser, (_, _) => Task.FromResult(true)).RunAsync("esempio.it", default);
+        Assert.Equal(2, browser.Did.Count(d => d == "open esempio.it"));
+        Assert.True(outcome.Done);
     }
 
     private static Fake Form() => new()
@@ -213,12 +255,13 @@ public sealed class BrowserTests
     }
 
     [Fact]
-    public async Task It_stops_after_the_step_limit()
+    public async Task Going_in_circles_is_cut_short_with_an_answer()
     {
         var llm = new Llm(("back", "{}"));
         var outcome = await new BrowserAgent(llm, Form(), (_, _) => Task.FromResult(true)).RunAsync("x", default);
         Assert.False(outcome.Done);
-        Assert.Equal(BrowserAgent.MaxSteps, llm.Seen.Count);
+        Assert.True(llm.Seen.Count < BrowserAgent.MaxSteps);
+        Assert.Contains("Sono arrivata a «Contatti»", outcome.Answer);
     }
 
     [Theory]

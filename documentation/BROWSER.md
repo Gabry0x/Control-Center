@@ -21,6 +21,13 @@ Le regole stanno nel codice dell'agent, non nelle istruzioni al modello. Indiriz
 scaricamenti, finestre a comparsa e invii non approvati sono bloccati. Durante il compito il modello ha solo i comandi
 del browser, e la risposta finale va a te ma non alla chat, che può usare email e file.
 
+## Se si blocca
+
+Aurora annota il meglio che trova mentre naviga. Se finiscono i passi (25) o il tempo (12 minuti), se il modello non
+risponde dopo tre tentativi o se la finestra si chiude due volte, la risposta è quella, non un semplice errore. Una pagina
+che dà errore o una mossa ripetuta le fanno provare un'altra strada. «Ferma» invece ferma subito. Se Chrome ed Edge non
+partono proprio, lo dice: non c'è nessun risultato da dare.
+
 ## Cosa vedi sul telefono
 
 Mentre lavora, il telefono mostra la pagina e i passi fatti, con «Ferma». Prima di un invio chiede «Lo invio?», per un

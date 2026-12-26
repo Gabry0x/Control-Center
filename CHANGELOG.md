@@ -104,6 +104,9 @@ Aggiornare l'agent e l'app.
   finestra si chiude, si ferma e lo dice.
 - «Qual è il mouse migliore?»: confronta voto e numero di recensioni dall'elenco dei risultati e, se i passi finiscono,
   risponde con quello che ha trovato.
+- Qualsiasi compito nel browser: se si blocca (passi o tempo finiti, errore della pagina, modello che non risponde) ti
+  risponde con il risultato migliore trovato. Si blocca anche meno: riprova il modello, riapre la finestra se si è
+  chiusa e si accorge se sta ripetendo la stessa mossa.
 - «Schermo sempre acceso»: con lo schermo abbassato il tocco lo rialza anche quando sopra c'è una finestra, come quella
   del browser o una conferma. Una domanda di Aurora lo rialza da sola.
 

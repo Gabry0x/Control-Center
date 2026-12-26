@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -18,6 +19,9 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
     Action<BrowserProgress>? progress = null)
 {
     public const int MaxSteps = 25;
+    /// <summary>After this the model is asked to answer: the action itself is cut at 15 minutes, with nothing to show.</summary>
+    public TimeSpan TimeBudget { get; init; } = TimeSpan.FromMinutes(12);
+    public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(2);
     private const int MaxTextChars = 4000;
     private const int MaxElements = 60;
     private const string OldPage = "(pagina precedente, non più disponibile)";
@@ -32,7 +36,9 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         "&s=review-rank per ordinarli per voto, ma un voto alto con poche recensioni vale poco): non aprire un prodotto alla volta. " +
         "Per andare avanti in un sito preferisci click ai link. Quando hai finito o non puoi continuare usa finish e rispondi " +
         "in italiano, in poche frasi, con ciò che hai trovato o fatto (senza inventare). Se la pagina chiede un controllo " +
-        "umano (captcha, \"non sono un robot\") non provare a risolverlo: usa ask_user.";
+        "umano (captcha, \"non sono un robot\") non provare a risolverlo: usa ask_user. Appena vedi qualcosa di utile scrivi " +
+        "in found il meglio trovato finora, con i dati (nome, prezzo, voto): le pagine precedenti non le rivedi, e se il " +
+        "compito si ferma è quello che l'utente riceve. Se una strada non funziona provane un'altra.";
 
     private sealed class Run
     {
@@ -43,6 +49,13 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         public readonly List<string> Steps = new();
         public byte[]? Picture;
         public int Step = 1;
+        public IBrowserSession Browser = null!;
+        public JsonObject? LastPage;
+        /// <summary>The best so far, in the model's words: the answer if the task cannot go on.</summary>
+        public string? Found;
+        public readonly Dictionary<string, int> Moves = new(StringComparer.Ordinal);
+        public int Failures;
+        public bool Stuck, Reopened;
         public readonly HashSet<string> Sites = new(StringComparer.Ordinal) { "duckduckgo.com", "google.com", "bing.com" };
     }
 
@@ -58,13 +71,27 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             new() { ["role"] = "system", ["content"] = Instructions },
             new() { ["role"] = "user", ["content"] = task },
         };
-        await using var browser = await launcher.LaunchAsync(ct);
+        run.Browser = await LaunchAsync(ct);
         // The window is never closed under the user's eyes: they read the page, sign in to their accounts, close it themselves.
-        browser.KeepOpen = true;
+        run.Browser.KeepOpen = true;
         BrowserOutcome? outcome = null;
-        try { return outcome = await LoopAsync(browser, run, messages, ct); }
-        // Also when stopped or failed: the phone closes its "sta navigando" screen.
-        finally { Report(run, null, outcome, browser.KeepOpen); }
+        try { return outcome = await LoopAsync(run, messages, ct); }
+        finally
+        {
+            // Also when stopped or failed: the phone closes its "sta navigando" screen.
+            Report(run, null, outcome, run.Browser.KeepOpen);
+            await run.Browser.DisposeAsync();
+        }
+    }
+
+    private async Task<IBrowserSession> LaunchAsync(CancellationToken ct)
+    {
+        try { return await launcher.LaunchAsync(ct); }
+        catch (InvalidOperationException)
+        {
+            await Task.Delay(RetryDelay, ct);
+            return await launcher.LaunchAsync(ct);
+        }
     }
 
     /// <summary>Tells the phone where the task is: nothing of this goes to the model.</summary>
@@ -72,63 +99,147 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         run.Page is { } p ? Host(p.Url) : "", run.Steps.TakeLast(4).ToList(), now, run.Step, now is not null,
         end?.Done == true, open, end?.Answer, now is not null ? run.Picture : null));
 
-    private async Task<BrowserOutcome> LoopAsync(IBrowserSession browser, Run run, List<JsonObject> messages, CancellationToken ct)
+    private async Task<BrowserOutcome> LoopAsync(Run run, List<JsonObject> messages, CancellationToken ct)
     {
-        JsonObject? lastPage = null;
+        var clock = Stopwatch.StartNew();
         for (var step = 1; step <= MaxSteps; step++)
         {
-            // Closed by the user, or the browser died: stop here instead of spending the steps left on nothing.
-            if (!browser.Alive) return new(false, "La finestra del browser si è chiusa mentre lavoravo: richiedimelo e la riapro.", step - 1);
+            // Closed or crashed: open it again where it was, once.
+            if (!run.Browser.Alive && !await ReopenAsync(run, messages, ct))
+                return Best(run, "La finestra del browser si è chiusa", step - 1);
             run.Step = step;
             Report(run, run.Page is null ? "Sta aprendo il browser" : "Sta leggendo la pagina");
+            var last = step == MaxSteps || run.Stuck || clock.Elapsed > TimeBudget;
             var tools = Tools();
-            if (step == MaxSteps)
+            if (last)
             {
                 // The last step is for answering: what was found is worth more than "non ho finito".
-                messages.Add(new() { ["role"] = "user", ["content"] = "I passi sono finiti: rispondi ora con finish, dicendo ciò che hai trovato o fatto e cosa manca." });
+                messages.Add(new() { ["role"] = "user", ["content"] = "I passi sono finiti: rispondi ora con finish, dicendo il risultato migliore che hai trovato e cosa manca." });
                 tools = new JsonArray(tools.Where(t => t?["function"]?["name"]?.ToString() == "finish").Select(t => t!.DeepClone()).ToArray());
             }
-            var reply = await llm.CompleteAsync(messages, tools, ct);
+            var why = run.Stuck ? "Continuavo a girare sugli stessi passi" : "Non sono riuscita a finire nel tempo a disposizione";
+            LlmReply reply;
+            try { reply = await AskModelAsync(messages, tools, ct); }
+            catch (Exception e) when (!ct.IsCancellationRequested && e is LlmException or OperationCanceledException or HttpRequestException or IOException or JsonException)
+            {
+                return Best(run, "Il modello AI non ha risposto", step);
+            }
             if (reply.ToolCalls.Count == 0)
-                return new(true, string.IsNullOrWhiteSpace(reply.Content) ? "Ho finito." : reply.Content.Trim(), step);
+                return string.IsNullOrWhiteSpace(reply.Content) ? Best(run, why, step) : new(true, reply.Content.Trim(), step);
             messages.Add(reply.Message.DeepClone().AsObject());
             var stale = false;
             foreach (var call in reply.ToolCalls)
             {
                 StepResult result;
-                if (step == MaxSteps && call.Name != "finish") result = new("Non eseguito: i passi sono finiti.");
+                var args = Args(call);
+                if (args?["found"]?.ToString().Trim() is { Length: > 0 } found) run.Found = found.Length > 1200 ? found[..1200] + "…" : found;
+                if (last && call.Name != "finish") result = new("Non eseguito: i passi sono finiti.");
                 // Numbers belong to the page the model saw: after it changes, the other calls of this reply are not run.
                 else if (stale) result = new("Non eseguito: la pagina è cambiata, guarda quella nuova.");
+                else if (Repeated(run, call, args)) result = new("Hai già fatto questa mossa più volte senza risultato: prova un'altra strada o rispondi con finish.");
                 else
                 {
                     var label = progress is null ? null : Describe(run, call);
-                    result = await ExecuteAsync(browser, run, call, ct);
+                    result = await ExecuteAsync(run.Browser, run, call, ct);
+                    run.Failures = result.Page || result.End is not null ? 0 : run.Failures + 1;
+                    if (run.Failures >= 5) run.Stuck = true;
                     if (progress is not null && result.Page && !result.Text.StartsWith("La pagina è cambiata", StringComparison.Ordinal))
                     {
                         if (label is not null) run.Steps.Add(label);
-                        run.Picture = await browser.ScreenshotAsync(-1, ct);
+                        run.Picture = await run.Browser.ScreenshotAsync(-1, ct);
                     }
                 }
-                if (result.End is { } end) return end with { Steps = step };
+                if (result.End is { } end)
+                {
+                    if (!end.Done && run.Found is { } meanwhile) end = end with { Answer = end.Answer + " Intanto ho trovato: " + meanwhile };
+                    return end with { Steps = step };
+                }
                 var message = new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.Id, ["content"] = result.Text };
                 if (result.Page)
                 {
-                    if (lastPage is not null) lastPage["content"] = OldPage;
-                    lastPage = message;
+                    if (run.LastPage is not null) run.LastPage["content"] = OldPage;
+                    run.LastPage = message;
                     stale = true;
                 }
                 messages.Add(message);
             }
+            if (last) return Best(run, why, step);
         }
-        return new(false, $"Mi sono fermata dopo {MaxSteps} passi senza finire. La finestra è aperta sul PC: {run.Page?.Url}", MaxSteps);
+        return Best(run, "Non sono riuscita a finire nel tempo a disposizione", MaxSteps);
+    }
+
+    /// <summary>A model that does not answer is asked again before giving up.</summary>
+    private async Task<LlmReply> AskModelAsync(List<JsonObject> messages, JsonArray tools, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { return await llm.CompleteAsync(messages, (JsonArray)tools.DeepClone(), ct); }
+            catch (Exception e) when (attempt < 3 && !ct.IsCancellationRequested && e is LlmException or OperationCanceledException or HttpRequestException or IOException)
+            {
+                await Task.Delay(RetryDelay * attempt, ct);
+            }
+        }
+    }
+
+    private async Task<bool> ReopenAsync(Run run, List<JsonObject> messages, CancellationToken ct)
+    {
+        if (run.Reopened) return false;
+        run.Reopened = true;
+        try
+        {
+            await run.Browser.DisposeAsync();
+            run.Browser = await launcher.LaunchAsync(ct);
+            run.Browser.KeepOpen = true;
+            run.Typed = false;
+            if (run.Page is not { } page || !Uri.TryCreate(page.Url, UriKind.Absolute, out var url)) return true;
+            await run.Browser.OpenAsync(url, ct);
+            var again = await PageAsync(run.Browser, run, ct, "La finestra si era chiusa: l'ho riaperta sulla stessa pagina.");
+            if (run.LastPage is not null) run.LastPage["content"] = OldPage;
+            messages.Add(run.LastPage = new() { ["role"] = "user", ["content"] = again.Text });
+            return true;
+        }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    /// <summary>The same move from the same page over and over is a loop.</summary>
+    private static bool Repeated(Run run, LlmToolCall call, JsonObject? args)
+    {
+        if (call.Name is "finish" or "ask_user") return false;
+        var id = int.TryParse(args?["id"]?.ToString(), out var n) ? n : -1;
+        var target = run.Page?.Elements.FirstOrDefault(e => e.Id == id);
+        var from = call.Name == "open" ? "" : run.Page?.Url;
+        var move = string.Join('|', call.Name, from, target?.Name, target?.Href, args?["url"], args?["text"]);
+        var times = run.Moves[move] = run.Moves.GetValueOrDefault(move) + 1;
+        if (times >= 5) run.Stuck = true;
+        return times > 3;
+    }
+
+    /// <summary>The task cannot go on: the user still gets the best there is, never a bare failure.</summary>
+    private static BrowserOutcome Best(Run run, string why, int steps)
+    {
+        var answer = new StringBuilder(why).Append('.');
+        if (run.Found is { } found) answer.Append(" Ecco il meglio che ho trovato: ").Append(found);
+        else if (run.Page is { } page)
+        {
+            answer.Append(" Sono arrivata a «").Append(page.Title.Trim()).Append("» (").Append(page.Url).Append(").");
+            if (page.Text.StartsWith("Risultati:\n", StringComparison.Ordinal))
+                answer.Append(" I primi risultati:\n").Append(string.Join('\n', page.Text.Split('\n').Skip(1).Take(5)));
+        }
+        else answer.Append(" Non sono riuscita a leggere nessuna pagina: richiedimelo tra poco.");
+        if (run.Page is not null) answer.Append(" La finestra è aperta sul PC.");
+        return new(false, answer.ToString(), steps);
+    }
+
+    private static JsonObject? Args(LlmToolCall call)
+    {
+        try { return JsonNode.Parse(string.IsNullOrWhiteSpace(call.Arguments) ? "{}" : call.Arguments) as JsonObject; }
+        catch (JsonException) { return null; }
     }
 
     /// <summary>A step in the user's words, from the page as it was before the step.</summary>
     private static string? Describe(Run run, LlmToolCall call)
     {
-        JsonObject? args;
-        try { args = JsonNode.Parse(string.IsNullOrWhiteSpace(call.Arguments) ? "{}" : call.Arguments) as JsonObject; }
-        catch (JsonException) { return null; }
+        var args = Args(call);
         var id = int.TryParse(args?["id"]?.ToString(), out var n) ? n : -1;
         var name = run.Page?.Elements.FirstOrDefault(e => e.Id == id)?.Name.Trim() ?? "";
         var what = name.Length is 0 ? "" : $" «{(name.Length > 40 ? name[..40] + "…" : name)}»";
@@ -195,7 +306,8 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             }
             return await PageAsync(browser, run, ct);
         }
-        catch (InvalidOperationException e)
+        // Any error of one step is told to the model, which can try another way.
+        catch (Exception e) when (e is not OperationCanceledException)
         {
             return new("Non riuscito: " + e.Message);
         }
@@ -312,6 +424,7 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         static JsonObject Tool(string name, string description, params (string Name, string Type, bool Required)[] args)
         {
             var props = new JsonObject();
+            if (name != "finish") args = [.. args, ("found", "string", false)];
             foreach (var a in args) props[a.Name] = new JsonObject { ["type"] = a.Type };
             return new JsonObject
             {
