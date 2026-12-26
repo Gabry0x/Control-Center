@@ -18,6 +18,12 @@ Le regole stanno nel codice dell'agent, non nelle istruzioni al modello. Indiriz
 scaricamenti, finestre a comparsa e invii non approvati sono bloccati. Durante il compito il modello ha solo i comandi
 del browser, e la risposta finale va a te ma non alla chat, che può usare email e file.
 
+## Cosa vedi sul telefono
+
+Mentre lavora, il telefono mostra la pagina e i passi fatti, con «Ferma». Prima di un invio chiede «Lo invio?», per un
+controllo umano «Serve il tuo aiuto», e alla fine la risposta. Funziona in verticale e in orizzontale, su telefono e
+tablet. I passi e la risposta compaiono solo sul telefono che ha fatto la richiesta.
+
 Nessuna regola riconosce ogni pulsante di ogni sito: guarda la finestra quando Aurora compila qualcosa di importante.
 Il testo delle pagine e la tua richiesta vanno al modello online, come il resto della chat.
 

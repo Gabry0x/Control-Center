@@ -102,6 +102,8 @@ Aggiornare l'agent e l'app.
 - Prima di inviare qualcosa chiede conferma, sul telefono con sito, dati e foto della pagina: rispondi col tasto o a
   voce («sì», «no»). Password, carte e documenti li scrivi tu, e il pagamento lo premi tu.
 - Davanti a un captcha si ferma: lo risolvi tu, dici «fatto» e continua.
+- Sul telefono e sul tablet vedi cosa sta facendo (pagina, passi e «Ferma») e alla fine la risposta, in verticale e in
+  orizzontale.
 - Dettagli in [documentation/BROWSER.md](documentation/BROWSER.md).
 
 ### Migliorato

@@ -129,6 +129,18 @@ public sealed class BrowserTests
     }
 
     [Fact]
+    public async Task The_phone_is_told_the_steps_and_the_end_of_a_task()
+    {
+        var seen = new List<BrowserProgress>();
+        var outcome = await new BrowserAgent(new Llm(Fill), Form(), (_, _) => Task.FromResult(true), seen.Add).RunAsync("compila il modulo su esempio.it", default);
+        var last = seen[^1];
+        Assert.False(last.Running);
+        Assert.Equal(outcome.Answer, last.Answer);
+        Assert.Null(last.Screenshot);
+        Assert.Contains(seen, p => p.Running && p.Screenshot is not null && p.Steps.Any(s => s.StartsWith("Ha aperto ", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task A_page_that_changes_while_waiting_is_not_pressed()
     {
         var browser = Form();
@@ -274,6 +286,7 @@ public sealed class BrowserTests
         Assert.True(By("Invia").Submit);
         Assert.True(By("Cerca").SearchForm);
         Assert.NotNull(await browser.ScreenshotAsync(By("Invia").Id, default));
+            Assert.NotNull(await browser.ScreenshotAsync(-1, default)); // the progress picture, nothing highlighted
 
         // A send nobody approved never reaches the site.
         await browser.ClickAsync(By("Invia").Id, default);

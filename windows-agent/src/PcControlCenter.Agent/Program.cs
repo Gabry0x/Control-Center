@@ -64,7 +64,8 @@ var lessonStore = new PcControlCenter.Core.Lessons.LessonStore(() => memoryFolde
 var productLookup = new PcControlCenter.Plugins.Fridge.OpenFoodFactsLookup(cachePath: Path.Combine(options.DataDirectory, "fridge", "products.json"));
 platform = platform with { SmartHome = smartHome, Spotify = spotify, Google = google, GoogleContext = googleContext, Pending = pendingActions,
     CloudModel = () => documentsCloud?.Invoke(), ScreenCloud = () => screenCloud, BrowserModel = () => browserModel,
-    BrowserConfirm = (q, ct) => browserConfirmations?.AskAsync(q, ct) ?? Task.FromResult(false), Memory = () => auroraNotes, Projects = projectStore, Fridge = fridgeStore, Lessons = lessonStore };
+    BrowserConfirm = (q, ct) => browserConfirmations?.AskAsync(q, ct) ?? Task.FromResult(false),
+    BrowserProgress = p => browserConfirmations?.Progress(p), Memory = () => auroraNotes, Projects = projectStore, Fridge = fridgeStore, Lessons = lessonStore };
 // Notifications on the phone (Firebase Cloud Messaging of the user's own project, content encrypted per phone) and
 // the reminders and timers Aurora sets, which arrive as notifications.
 var push = new PcControlCenter.Plugins.Notifications.PushService(new ProtectedSecretVault(Path.Combine(options.DataDirectory, "push", "secrets.bin")),

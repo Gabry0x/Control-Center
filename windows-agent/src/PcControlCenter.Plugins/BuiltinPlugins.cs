@@ -68,6 +68,7 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     /// <summary>The AI and the phone confirmation for browser tasks (created after the plugins, so asked when needed).</summary>
     public Func<PcControlCenter.Core.Jarvis.ILlmClient?>? BrowserModel { get; init; }
     public Func<PcControlCenter.Core.Browser.BrowserQuestion, CancellationToken, Task<bool>>? BrowserConfirm { get; init; }
+    public Action<PcControlCenter.Core.Browser.BrowserProgress>? BrowserProgress { get; init; }
     /// <summary>Web result lists for search_web; null = only open the results page.</summary>
     public IWebSearch? WebSearch { get; init; } = new FallbackWebSearch(new DuckDuckGoSearch(), new BingSearch());
     /// <summary>Smart-home devices and their secrets; null = in-memory (tests), created from the data directory.</summary>
@@ -144,7 +145,7 @@ public static class BuiltinPlugins
         },
         new Browser.BrowserPlugin(
             p.Browser ?? new PcControlCenter.Core.Browser.CdpBrowserLauncher(Path.Combine(dataDirectory, "browser-profile")) { IsAllowed = Browser.BrowserPlugin.IsPublicAsync },
-            p.BrowserModel ?? (() => null), p.BrowserConfirm),
+            p.BrowserModel ?? (() => null), p.BrowserConfirm, p.BrowserProgress),
         new WindowsPlugin(p.Windows),
         new FilesPlugin(p.Shell),
         new WindowsSettings.SettingsPagesPlugin(p.Shell),

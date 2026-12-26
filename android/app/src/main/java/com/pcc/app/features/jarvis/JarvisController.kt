@@ -142,6 +142,8 @@ class JarvisController(
             events.jarvisEvents.collect { (type, data) ->
                 when (type) {
                     "speak" -> onSpeak(data as? JsonObject)
+                    // Like the briefing: only the phone that asked shows where the browser is.
+                    "browse" -> if (_asking.value) JarvisReducer.browse(data).let { b -> if (b?.running != true || !browseHidden) _browse.value = b }
                     "briefing" -> onBriefing(data)
                     "circuit" -> ((data as? JsonObject)?.get("id") as? JsonPrimitive)?.contentOrNull?.let { _circuitEvents.tryEmit(it) }
                     else -> _ui.update { JarvisReducer.apply(it, type, data) }
@@ -162,6 +164,13 @@ class JarvisController(
         // An older agent has no phrases (404): nothing to wake on but the usual phrases.
         runCatching { c.auroraPhrases() }.onSuccess { setPhrases(it.phrases) }
     }
+
+    private val _browse = MutableStateFlow<com.pcc.core.jarvis.BrowserProgress?>(null)
+    /** The browser task of this phone's request: running, then its answer until closed. */
+    val browse: StateFlow<com.pcc.core.jarvis.BrowserProgress?> = _browse.asStateFlow()
+    private var browseHidden = false
+    /** Also while it runs (back): the task goes on, and its answer is still shown at the end. */
+    fun closeBrowse() { browseHidden = _browse.value?.running == true; _browse.value = null }
 
     /** The data of the briefing being said, and the voice that was speaking before it (not part of it). */
     data class Briefing(val cards: com.pcc.core.home.BriefingCards, val speechBefore: Int?)
@@ -208,6 +217,8 @@ class JarvisController(
             voice.stop()
             speechBefore = voice.speech.value?.id
             _briefing.value = null
+            _browse.value = null
+            browseHidden = false
             resumeWaiting()
             val rid = UUID.randomUUID().toString().take(12)
             streamRid = rid
@@ -216,6 +227,8 @@ class JarvisController(
             val answeredAt = System.currentTimeMillis()
             endSpokenQuestion()
             _asking.value = false
+            // The end of the task may have been lost (connection): don't leave "sta navigando" on screen.
+            _browse.update { it?.takeUnless { b -> b.running } }
             response.onSuccess { o ->
                 logAiProblems(request, o?.get("timing") as? JsonObject)
                 val a = (o?.get("answer") as? JsonPrimitive)?.contentOrNull.orEmpty()

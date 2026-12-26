@@ -56,6 +56,8 @@ public static class EventStream
             void OnResolved(string id) => outbox.Writer.TryWrite(new JsonObject { ["event"] = "jarvis", ["type"] = "confirm_resolved", ["data"] = new JsonObject { ["id"] = id } });
             jarvis.Event += OnJarvis;
             confirmations.Requested += OnConfirm;
+            void OnProgress(JsonObject d) => outbox.Writer.TryWrite(new JsonObject { ["event"] = "jarvis", ["type"] = "browse", ["data"] = d.DeepClone() });
+            confirmations.Progressed += OnProgress;
             confirmations.Resolved += OnResolved;
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
             Interlocked.Increment(ref _connected);
@@ -90,6 +92,7 @@ public static class EventStream
                 jarvis.Event -= OnJarvis;
                 confirmations.Requested -= OnConfirm;
                 confirmations.Resolved -= OnResolved;
+                confirmations.Progressed -= OnProgress;
                 cts.Cancel();
                 if (socket.State == WebSocketState.Open)
                     try { await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None); } catch (WebSocketException) { }

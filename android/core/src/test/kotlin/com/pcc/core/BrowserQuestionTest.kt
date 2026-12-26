@@ -20,4 +20,15 @@ class BrowserQuestionTest {
         assertEquals(listOf("Nome" to "Mario Rossi"), c.fields)
         assertEquals("Invia", c.yes)
     }
+
+    @Test
+    fun readsProgressAndTheEnd() {
+        fun browse(json: String) = JarvisReducer.browse(Json.parseToJsonElement(json))
+        val running = browse("""{"site":"esempio.it","steps":["Ha aperto esempio.it"],"now":"Sta leggendo la pagina","step":2,"max":15,"running":true}""")!!
+        assertEquals(listOf("Ha aperto esempio.it"), running.steps)
+        assertEquals(2, running.step)
+        assertEquals("Ho finito.", browse("""{"running":false,"done":true,"answer":"Ho finito."}""")!!.answer)
+        // Stopped with no answer: nothing to show.
+        assertEquals(null, browse("""{"running":false,"answer":null}"""))
+    }
 }

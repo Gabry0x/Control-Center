@@ -25,6 +25,14 @@ data class JarvisConfirmation(
     /** For browser questions: the site, what was written, a JPEG of the page (base64) and the buttons' words. */
     val site: String? = null, val fields: List<Pair<String, String>> = emptyList(), val image: String? = null,
     val yes: String? = null, val no: String? = null,
+    /** "Have you done it?": something the user does by hand in the window on the PC. */
+    val done: Boolean = false,
+)
+
+/** Where a browser task is ("browse" event): running with its latest steps, then its answer. */
+data class BrowserProgress(
+    val site: String, val steps: List<String>, val now: String?, val step: Int, val max: Int,
+    val running: Boolean, val done: Boolean, val open: Boolean, val answer: String?, val image: String?,
 )
 
 /** Everything the JARVIS screen shows, rebuilt from the agent's state and its live "jarvis" events. */
@@ -68,7 +76,19 @@ object JarvisReducer {
     private fun confirmation(o: JsonObject?) = o.s("id")?.let { id ->
         val fields = (o?.get("fields") as? JsonArray)?.mapNotNull { f -> f.obj().s("label")?.let { it to (f.obj().s("value") ?: "") } }.orEmpty()
         JarvisConfirmation(id, o.s("title") ?: "Azione", o.s("message") ?: "", o.s("risk") ?: "sensitive",
-            o.b("voice") == true, o.s("site"), fields, o.s("image"), o.s("yes"), o.s("no"))
+            o.b("voice") == true, o.s("site"), fields, o.s("image"), o.s("yes"), o.s("no"), o.b("done") == true)
+    }
+
+    /** Null when there is nothing to show: the task was stopped or failed without an answer. */
+    fun browse(data: JsonElement?): BrowserProgress? {
+        val o = data.obj() ?: return null
+        val running = o.b("running") == true
+        val answer = o.s("answer")?.takeIf { it.isNotBlank() }
+        if (!running && answer == null) return null
+        fun int(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+        val steps = (o["steps"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+        return BrowserProgress(o.s("site") ?: "", steps, o.s("now"), int("step"), int("max"), running, o.b("done") == true,
+            o.b("open") == true, answer, o.s("image"))
     }
 
     /** Full snapshot from GET /jarvis/state. */

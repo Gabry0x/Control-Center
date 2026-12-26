@@ -14,7 +14,8 @@ public sealed record BrowserOutcome(bool Done, string Answer, int Steps);
 /// mail, files, house, memory or PC), and only the latest page, so a task costs little and a page that gives orders
 /// finds nothing to order around. What may be pressed or written is decided by <see cref="BrowserGuard"/>.
 /// </summary>
-public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func<BrowserQuestion, CancellationToken, Task<bool>> confirm)
+public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func<BrowserQuestion, CancellationToken, Task<bool>> confirm,
+    Action<BrowserProgress>? progress = null)
 {
     public const int MaxSteps = 15;
     private const int MaxTextChars = 3000;
@@ -36,6 +37,9 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         public PageSnapshot? Page;
         public bool Typed;
         public int HumanChecks;
+        public readonly List<string> Steps = new();
+        public byte[]? Picture;
+        public int Step = 1;
         public readonly HashSet<string> Sites = new(StringComparer.Ordinal) { "duckduckgo.com", "google.com", "bing.com" };
     }
 
@@ -52,9 +56,24 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             new() { ["role"] = "user", ["content"] = task },
         };
         await using var browser = await launcher.LaunchAsync(ct);
+        BrowserOutcome? outcome = null;
+        try { return outcome = await LoopAsync(browser, run, messages, ct); }
+        // Also when stopped or failed: the phone closes its "sta navigando" screen.
+        finally { Report(run, null, outcome, browser.KeepOpen); }
+    }
+
+    /// <summary>Tells the phone where the task is: nothing of this goes to the model.</summary>
+    private void Report(Run run, string? now, BrowserOutcome? end = null, bool open = false) => progress?.Invoke(new(
+        run.Page is { } p ? Host(p.Url) : "", run.Steps.TakeLast(4).ToList(), now, run.Step, now is not null,
+        end?.Done == true, open, end?.Answer, now is not null ? run.Picture : null));
+
+    private async Task<BrowserOutcome> LoopAsync(IBrowserSession browser, Run run, List<JsonObject> messages, CancellationToken ct)
+    {
         JsonObject? lastPage = null;
         for (var step = 1; step <= MaxSteps; step++)
         {
+            run.Step = step;
+            Report(run, run.Page is null ? "Sta aprendo il browser" : "Sta leggendo la pagina");
             var reply = await llm.CompleteAsync(messages, Tools(), ct);
             if (reply.ToolCalls.Count == 0)
                 return new(true, string.IsNullOrWhiteSpace(reply.Content) ? "Ho finito." : reply.Content.Trim(), step);
@@ -65,7 +84,16 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
                 StepResult result;
                 // Numbers belong to the page the model saw: after it changes, the other calls of this reply are not run.
                 if (stale) result = new("Non eseguito: la pagina è cambiata, guarda quella nuova.");
-                else result = await ExecuteAsync(browser, run, call, ct);
+                else
+                {
+                    var label = progress is null ? null : Describe(run, call);
+                    result = await ExecuteAsync(browser, run, call, ct);
+                    if (progress is not null && result.Page && !result.Text.StartsWith("La pagina è cambiata", StringComparison.Ordinal))
+                    {
+                        if (label is not null) run.Steps.Add(label);
+                        run.Picture = await browser.ScreenshotAsync(-1, ct);
+                    }
+                }
                 if (result.End is { } end) return end with { Steps = step };
                 var message = new JsonObject { ["role"] = "tool", ["tool_call_id"] = call.Id, ["content"] = result.Text };
                 if (result.Page)
@@ -79,6 +107,28 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         }
         browser.KeepOpen = true;
         return new(false, $"Mi sono fermata dopo {MaxSteps} passi senza finire. La finestra è aperta sul PC: {run.Page?.Url}", MaxSteps);
+    }
+
+    /// <summary>A step in the user's words, from the page as it was before the step.</summary>
+    private static string? Describe(Run run, LlmToolCall call)
+    {
+        JsonObject? args;
+        try { args = JsonNode.Parse(string.IsNullOrWhiteSpace(call.Arguments) ? "{}" : call.Arguments) as JsonObject; }
+        catch (JsonException) { return null; }
+        var id = int.TryParse(args?["id"]?.ToString(), out var n) ? n : -1;
+        var name = run.Page?.Elements.FirstOrDefault(e => e.Id == id)?.Name.Trim() ?? "";
+        var what = name.Length is 0 ? "" : $" «{(name.Length > 40 ? name[..40] + "…" : name)}»";
+        var address = args?["url"]?.ToString() ?? "";
+        return call.Name switch
+        {
+            "open" => "Ha aperto " + Host(address.Contains("://") ? address : "https://" + address),
+            "click" => "Ha premuto" + what,
+            "type" => "Ha scritto" + (what.Length > 0 ? " in" + what : ""),
+            "choose" => "Ha scelto una voce" + (what.Length > 0 ? " in" + what : ""),
+            "back" => "È tornata indietro",
+            "ask_user" => "Hai fatto il controllo",
+            _ => null,
+        };
     }
 
     private async Task<StepResult> ExecuteAsync(IBrowserSession browser, Run run, LlmToolCall call, CancellationToken ct)
@@ -192,7 +242,7 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         var fields = Filled(page);
         var host = Host(page.Url);
         var what = string.Join(", ", fields.Take(4).Select(f => $"{f.Label}: {(f.Value.Length > 80 ? f.Value[..80] + "…" : f.Value)}"));
-        var question = new BrowserQuestion("Invio dal browser",
+        var question = new BrowserQuestion("Lo invio?",
             $"Sto per premere «{element.Name}» su {host}.{(what.Length > 0 ? " " + what + "." : "")} Confermi?",
             host, fields, await browser.ScreenshotAsync(element.Id, ct));
         if (!await confirm(question, ct))

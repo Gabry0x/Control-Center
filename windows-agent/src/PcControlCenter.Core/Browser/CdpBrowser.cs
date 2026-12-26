@@ -310,9 +310,9 @@ internal sealed class CdpSession(Stream input, Stream output, Func<Uri, Cancella
     {
         try
         {
-            await ActAsync(PageScripts.Highlight, highlight, null, ct);
+            if (highlight >= 0) await ActAsync(PageScripts.Highlight, highlight, null, ct);
             var r = await SendAsync("Page.captureScreenshot", new JsonObject { ["format"] = "jpeg", ["quality"] = 45 }, ct);
-            await ActAsync(PageScripts.Unhighlight, highlight, null, ct);
+            if (highlight >= 0) await ActAsync(PageScripts.Unhighlight, highlight, null, ct);
             var bytes = Convert.FromBase64String(r["data"]!.ToString());
             return bytes.Length <= 600_000 ? bytes : null;
         }

@@ -2,13 +2,6 @@ package com.pcc.app.features.jarvis
 
 import android.graphics.BitmapFactory
 import android.util.Base64
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
@@ -20,15 +13,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pcc.app.LocalContainer
 import com.pcc.app.LocalSnackbar
 import com.pcc.app.ui.theme.Tokens
-import com.pcc.core.jarvis.JarvisConfirmation
 import kotlinx.coroutines.launch
 
 /**
@@ -41,7 +32,17 @@ fun JarvisConfirmDialog() {
     val ui by c.jarvis.ui.collectAsStateWithLifecycle()
     val snackbar = LocalSnackbar.current
     val scope = rememberCoroutineScope()
-    val request = ui.confirmations.firstOrNull() ?: return
+    val browse by c.jarvis.browse.collectAsStateWithLifecycle()
+    val ears by c.jarvis.ears.collectAsStateWithLifecycle()
+    val request = ui.confirmations.firstOrNull() ?: run {
+        browse?.let { b ->
+            BrowserWindow(c.jarvis::closeBrowse) {
+                BrowserProgressScreen(b, rememberPicture(b.image),
+                    onStop = { c.jarvis.closeBrowse(); scope.launch { c.jarvis.stop() } }, onClose = c.jarvis::closeBrowse)
+            }
+        }
+        return
+    }
     val critical = request.risk == "critical"
     // Asked by the PC when ChatGPT is not available and the request contains sensitive data.
     val sensitive = request.title == "Dati sensibili"
@@ -49,7 +50,10 @@ fun JarvisConfirmDialog() {
         c.jarvis.confirm(request.id, approve).onFailure { snackbar.showSnackbar("✗ " + (it.message ?: "Risposta non inviata")) }
     }
     if (request.site != null) {
-        BrowserQuestionDialog(request, { answer(true) }, { answer(false) })
+        BrowserWindow({}) {
+            BrowserQuestionScreen(request, rememberPicture(request.image), listening = ears == JarvisController.Ears.REQUEST,
+                onYes = { answer(true) }, onNo = { answer(false) })
+        }
         return
     }
     AlertDialog(
@@ -65,33 +69,13 @@ fun JarvisConfirmDialog() {
     )
 }
 
-/** A question from Aurora's browser: the site, a picture of the page, what was written. It can also be answered by voice. */
+/** The browser's screens fill the phone (a centered card on a tablet). */
 @Composable
-private fun BrowserQuestionDialog(request: JarvisConfirmation, onYes: () -> Unit, onNo: () -> Unit) {
-    val picture = remember(request.id) {
-        request.image?.let { data ->
-            runCatching { Base64.decode(data, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }.getOrNull()
-        }
-    }
-    AlertDialog(
-        onDismissRequest = {},
-        title = { Text("Aurora chiede conferma") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("🔒 ${request.site}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
-                picture?.let { Image(it, "La pagina sul PC", Modifier.fillMaxWidth().heightIn(max = 220.dp), contentScale = ContentScale.Fit) }
-                Text(request.message, style = MaterialTheme.typography.bodyMedium)
-                request.fields.forEach { (label, value) ->
-                    Column {
-                        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(value, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                Text("Puoi rispondere anche a voce. Senza risposta entro 2 minuti non faccio nulla.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        confirmButton = { TextButton(onClick = onYes) { Text(request.yes ?: "Conferma") } },
-        dismissButton = { TextButton(onClick = onNo) { Text(request.no ?: "Ferma") } },
-    )
+private fun BrowserWindow(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) { content() }
+}
+
+@Composable
+private fun rememberPicture(data: String?) = remember(data) {
+    data?.let { runCatching { Base64.decode(it, Base64.DEFAULT).let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() } }.getOrNull() }
 }

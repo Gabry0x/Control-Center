@@ -46,3 +46,6 @@ public sealed record BrowserQuestion(string Title, string Message, string Site, 
     /// <summary>The question is "have you done it?": "fatto" answers yes.</summary>
     public bool Done { get; init; }
 }
+
+/// <summary>Where a task is, for the phone's screen. <paramref name="Now"/> is null once it ended; <paramref name="Open"/>: the window stays on the PC.</summary>
+public sealed record BrowserProgress(string Site, IReadOnlyList<string> Steps, string? Now, int Step, bool Running, bool Done, bool Open, string? Answer, byte[]? Screenshot);

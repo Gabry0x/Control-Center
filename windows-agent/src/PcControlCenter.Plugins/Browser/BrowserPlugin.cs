@@ -9,7 +9,8 @@ namespace PcControlCenter.Plugins.Browser;
 /// "Browser": Aurora carries out a task on web sites in a window of its own (see <see cref="BrowserAgent"/>). The answer
 /// goes to the user only: it comes from web pages, so the chat's model, which can use mail and files, never reads it.
 /// </summary>
-public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> llm, Func<BrowserQuestion, CancellationToken, Task<bool>>? confirm) : BuiltinPlugin
+public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> llm, Func<BrowserQuestion, CancellationToken, Task<bool>>? confirm,
+    Action<BrowserProgress>? progress = null) : BuiltinPlugin
 {
     public const string PluginId = "com.pcc.browser";
     protected override string Id => PluginId;
@@ -43,7 +44,7 @@ public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> ll
             if (!await _one.WaitAsync(0, ct)) return ActionResult.Fail("Sto già usando il browser");
             try
             {
-                var outcome = await new BrowserAgent(model, browser, confirm).RunAsync(ctx.RequireString("task"), ct);
+                var outcome = await new BrowserAgent(model, browser, confirm, progress).RunAsync(ctx.RequireString("task"), ct);
                 return ActionResult.Ok(outcome.Done ? "Compito nel browser finito" : "Compito nel browser fermato", new JsonObject
                 {
                     ["steps"] = outcome.Steps, ["done"] = outcome.Done, ["userOnly"] = outcome.Answer,

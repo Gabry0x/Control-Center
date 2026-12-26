@@ -293,6 +293,20 @@ public sealed class JarvisConfirmations : IConfirmationBroker
 
     public event Action<JsonObject>? Requested;
     public event Action<string>? Resolved;
+    /// <summary>A browser task moved on ("browse" event).</summary>
+    public event Action<JsonObject>? Progressed;
+
+    public void Progress(PcControlCenter.Core.Browser.BrowserProgress p)
+    {
+        var info = new JsonObject
+        {
+            ["site"] = p.Site, ["steps"] = new JsonArray(p.Steps.Select(s => (JsonNode)s).ToArray()), ["now"] = p.Now,
+            ["step"] = p.Step, ["max"] = PcControlCenter.Core.Browser.BrowserAgent.MaxSteps,
+            ["running"] = p.Running, ["done"] = p.Done, ["open"] = p.Open, ["answer"] = p.Answer,
+        };
+        if (p.Screenshot is not null) info["image"] = Convert.ToBase64String(p.Screenshot);
+        Progressed?.Invoke(info);
+    }
 
     public IReadOnlyList<JsonObject> Pending => _pending.Values.Select(p => p.Info).ToList();
 
