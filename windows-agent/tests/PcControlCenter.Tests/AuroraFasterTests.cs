@@ -304,6 +304,18 @@ public class EdgeVoiceEngineTests
             Assert.All(many, c => Assert.Equal("worker", c.Source));                          // long sentences are not cached
             Assert.Contains("è già pronta perché", Encoding.UTF8.GetString(many[3].Mp3));
             Assert.Equal(1, voice.CacheHits);
+
+            // After a restart of the agent the engine starts with the request, because a sentence was read lately.
+            using var restarted = new PcControlCenter.Agent.Services.EdgeVoiceService(cache);
+            restarted.Warm();
+            for (var i = 0; i < 100 && !restarted.WorkerRunning; i++) await Task.Delay(100);
+            Assert.True(restarted.WorkerRunning);
+            // Not after a week without the neural voice.
+            foreach (var f in Directory.GetFiles(cache, "*.mp3")) File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddDays(-8));
+            using var unused = new PcControlCenter.Agent.Services.EdgeVoiceService(cache);
+            unused.Warm();
+            await Task.Delay(500);
+            Assert.False(unused.WorkerRunning);
         }
         finally
         {

@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.8.7](#487---2026-12-26) | 2026-12-26 | La voce di Elsa parte prima dopo una pausa |
 | [4.8.6](#486---2026-12-25) | 2026-12-25 | Documenti: carichi file e foto dal telefono al PC; Lezioni: Aurora non più tagliata in basso |
 | [4.8.5](#485---2026-12-25) | 2026-12-25 | Le note rinominate si aprono di nuovo dall'app |
 | [4.8.4](#484---2026-12-25) | 2026-12-25 | Conversazioni salvate con l'argomento; Lezioni: Qwen esce dalla memoria, voce scelta nell'app, Aurora non più coperta |
@@ -89,6 +90,15 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.8.7] - 2026-12-26
+
+Aggiornare l'agent.
+
+### Migliorato
+
+- Voce di Elsa: il motore vocale sul PC si accende appena fai una richiesta anche dopo più di mezz'ora di pausa o dopo
+  un riavvio (se l'hai usata nell'ultima settimana), così la prima frase non aspetta l'avvio di Python.
 
 ## [4.8.6] - 2026-12-25
 
@@ -1569,6 +1579,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.8.7]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.8.7
 [4.8.6]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.8.6
 [4.8.5]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.8.5
 [4.8.4]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.8.4

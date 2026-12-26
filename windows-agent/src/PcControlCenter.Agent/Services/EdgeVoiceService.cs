@@ -17,7 +17,7 @@ public sealed record VoiceClip(byte[] Mp3, string Source);
 /// Faster since 2.10.3:
 /// - a small Python helper ("voice engine") stays running while Aurora is in use and reads every sentence, instead of
 ///   starting Python and loading edge-tts again for each one (that alone took about a second on Windows). It is started
-///   as soon as a request arrives, while the AI is still writing, and closes itself after <see cref="IdleTimeout"/> of
+///   as soon as a request arrives, while the AI is still writing (if a sentence was read in the last week), and closes itself after <see cref="IdleTimeout"/> of
 ///   silence, so the agent's RAM at rest doesn't change;
 /// - short sentences that come back often ("Fatto.", "Musica in pausa.", "Ciao! Dimmi pure.") are kept as MP3 files on
 ///   the PC (<see cref="CacheFiles"/> at most) and answered at once.
@@ -38,12 +38,18 @@ public sealed class EdgeVoiceService : IDisposable
     private Task<Worker?>? _starting;
     private DateTimeOffset _workerBrokenUntil;
     private DateTimeOffset _lastUse = DateTimeOffset.MinValue;
+    private DateTimeOffset _warmedAt = DateTimeOffset.MinValue;
     private readonly System.Threading.Timer _idle;
 
     /// <summary>The voice engine closes after this long without sentences (it is started again by the next request).</summary>
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromMinutes(3);
     /// <summary>The voice engine is started at each request only while the phone has used the neural voice this recently.</summary>
     public TimeSpan WarmWindow { get; init; } = TimeSpan.FromMinutes(30);
+    /// <summary>
+    /// After a longer silence, or after the agent restarted, the engine is still started early if a sentence was read
+    /// this recently (the dates of the cached MP3 files remember it).
+    /// </summary>
+    public TimeSpan RememberWindow { get; init; } = TimeSpan.FromDays(7);
     /// <summary>Sentences up to this long are cached (the recurring ones are short).</summary>
     public const int CacheMaxChars = 160;
     /// <summary>MP3 files kept at most (about 15 KB each); the least recently used go first.</summary>
@@ -74,7 +80,8 @@ public sealed class EdgeVoiceService : IDisposable
     /// </summary>
     public void Warm()
     {
-        if (DateTimeOffset.UtcNow - _lastUse > WarmWindow) return;
+        if (DateTimeOffset.UtcNow - _lastUse > WarmWindow && !UsedLately()) return;
+        _warmedAt = DateTimeOffset.UtcNow; // not closed as idle while the AI is still writing
         _ = EnsureWorkerAsync();
     }
 
@@ -122,6 +129,17 @@ public sealed class EdgeVoiceService : IDisposable
     }
 
     // ------------------------------------------------------------------ cache
+
+    private bool UsedLately()
+    {
+        if (_cacheDir is null) return false;
+        try
+        {
+            var since = DateTime.UtcNow - RememberWindow;
+            return Directory.Exists(_cacheDir) && new DirectoryInfo(_cacheDir).EnumerateFiles("*.mp3").Any(f => f.LastWriteTimeUtc > since);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     private string? CachePath(string text, string voice, string rate, string pitch)
     {
@@ -209,7 +227,7 @@ public sealed class EdgeVoiceService : IDisposable
         Worker? idle = null;
         lock (_lock)
         {
-            if (_worker is { } w && (!w.Alive || (w.Busy == 0 && DateTimeOffset.UtcNow - _lastUse > IdleTimeout))) { idle = w; _worker = null; }
+            if (_worker is { } w && (!w.Alive || (w.Busy == 0 && DateTimeOffset.UtcNow - (_warmedAt > _lastUse ? _warmedAt : _lastUse) > IdleTimeout))) { idle = w; _worker = null; }
         }
         idle?.Dispose();
     }
