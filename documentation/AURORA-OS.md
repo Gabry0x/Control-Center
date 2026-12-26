@@ -184,6 +184,13 @@ una copia anche sul cloud e su altri PC.
 > Quello che salvi in Memoria (anche i riassunti dei documenti, se scegli **Salva in Memoria**) va quindi su Drive.
 > Gli indici della ricerca file e della ricerca per significato restano invece solo sul PC.
 
+### La personalità di Aurora
+
+Nella cartella di memoria c'è `sistema/personalita.md`: è il carattere di Aurora, che puoi modificare con un editor
+di testo o con Obsidian. Vale dalla richiesta successiva. Viene inviato al modello a ogni chiamata (quello originale
+sono circa 350 token), quindi più è corto meno consuma; oltre i 2000 caratteri viene tagliato. Se cancelli il file
+torna quello originale. Le regole su conferme e sicurezza non stanno nel file e restano sempre valide.
+
 ## Passo 8. Prova i moduli
 
 | Modulo | Nell'app | A voce ad Aurora |

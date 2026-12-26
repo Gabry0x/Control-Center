@@ -23,7 +23,7 @@ public class JarvisContextTests
         Assert.True(llm.LastTools!.Count <= 10, $"{llm.LastTools.Count} tools");
         Assert.True(llm.LastTools.ToJsonString().Length < 6000, $"{llm.LastTools.ToJsonString().Length} chars of tools");
         var system = llm.Calls.Last()[0]["content"]!.ToString();
-        Assert.True(system.Length < 2200, $"{system.Length} chars of system prompt");
+        Assert.True(system.Length < 2900, $"{system.Length} chars of system prompt"); // includes Aurora's personality (~1300)
         Assert.DoesNotContain("WhatsApp", system);                 // guidance only for the tools offered
         Assert.Contains("research_web", system);
     }

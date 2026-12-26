@@ -145,6 +145,8 @@ builder.Services.AddSingleton(projectStore);
 auroraNotes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.NotesFolder, localDir: jarvisSettings.MemoryCacheFolder);
 // The Aurora look of the Obsidian graph: also here, because Aurora may not read her memory while Obsidian is closed.
 _ = Task.Run(() => PcControlCenter.Core.Jarvis.ObsidianStyle.Apply(jarvisSettings.NotesFolder));
+// Writes sistema/personalita.md at once, so the user finds it without asking Aurora something first.
+_ = Task.Run(() => PcControlCenter.Core.Jarvis.AuroraPersonality.Read(jarvisSettings.NotesFolder));
 // Search by meaning in Memoria: vectors only on this PC (agent data folder), deletable like the file index.
 var noteMeaning = fileSearch.Embedder is { } embedder
     ? new PcControlCenter.Core.Jarvis.NoteMeaning(auroraNotes, embedder, Path.Combine(options.DataDirectory, "memory", "vectors.db"))

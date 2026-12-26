@@ -147,4 +147,33 @@ public class AuroraNotesTests : IDisposable
         Assert.Contains("Nome: Luca", llm.Calls.Last()[0]["content"]!.ToString());
         Assert.DoesNotContain("Dai tuoi appunti", llm.Calls.Last()[0]["content"]!.ToString()); // not repeated as a note
     }
+
+    [Fact]
+    public async Task The_personality_is_a_file_the_user_can_edit()
+    {
+        var notes = new AuroraNotes(() => _dir);
+        var llm = new ScriptedLlm();
+        var jarvis = new JarvisAssistant(new TestHost().Engine, llm, new JarvisMemory(), new AutoConfirm(true), () => "PC") { UseLocalIntents = false, Notes = notes };
+        var path = AuroraPersonality.PathIn(_dir);
+
+        llm.Say("Ok.");
+        await jarvis.AskAsync("ciao");
+        Assert.True(File.Exists(path));
+        var system = llm.Calls.Last()[0]["content"]!.ToString();
+        Assert.Contains("mai servile", system);
+        Assert.DoesNotContain("<!--", system);
+        Assert.Equal(0, notes.Count);   // not one of the notes
+
+        File.WriteAllText(path, "<!-- appunto mio -->\nParla come un pirata.");
+        llm.Say("Ok.");
+        await jarvis.AskAsync("ciao di nuovo");
+        system = llm.Calls.Last()[0]["content"]!.ToString();
+        Assert.Contains("Parla come un pirata.", system);
+        Assert.DoesNotContain("mai servile", system);
+        Assert.DoesNotContain("appunto mio", system);
+        Assert.Contains("Regole:", system);   // the safety rules are not in the file
+
+        File.WriteAllText(path, new string('a', AuroraPersonality.MaxChars + 500));
+        Assert.Equal(AuroraPersonality.MaxChars, AuroraPersonality.Read(_dir).Length);
+    }
 }
