@@ -15,6 +15,37 @@ public sealed class CdpBrowserLauncher(string profileDirectory, Func<string?>? e
     /// <summary>True when the address may be loaded (public internet only).</summary>
     public Func<Uri, CancellationToken, Task<bool>> IsAllowed { get; init; } = (_, _) => Task.FromResult(false);
     public IReadOnlyList<string> ExtraArguments { get; init; } = Array.Empty<string>();
+    /// <summary>
+    /// Close a window left open after this long without Aurora or the user using it, to free its memory (the server).
+    /// Null = it stays until the user closes it (the PC).
+    /// </summary>
+    public TimeSpan? CloseAfterIdle { get; init; }
+    /// <summary>True while somebody is looking at the window (the server's live view).</summary>
+    public Func<bool>? InUse { get; init; }
+    private CancellationTokenSource? _idle;
+
+    private void StartIdleClose(CdpSession session)
+    {
+        if (CloseAfterIdle is not { } idle) return;
+        _idle?.Cancel();
+        var cancel = _idle = new CancellationTokenSource();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var since = Environment.TickCount64;
+                var step = TimeSpan.FromMilliseconds(Math.Clamp(idle.TotalMilliseconds / 10, 20, 15_000));
+                while (session.Alive && Environment.TickCount64 - since < idle.TotalMilliseconds)
+                {
+                    await Task.Delay(step, cancel.Token);
+                    if (InUse?.Invoke() == true) since = Environment.TickCount64;
+                }
+                cancel.Token.ThrowIfCancellationRequested();
+                await session.ShutdownAsync();
+            }
+            catch (OperationCanceledException) { }
+        });
+    }
 
     private string? Executable => (executable ?? FindInstalled)();
     public bool IsAvailable => Executable is not null;
@@ -38,6 +69,7 @@ public sealed class CdpBrowserLauncher(string profileDirectory, Func<string?>? e
     /// </summary>
     public async Task<IBrowserSession> LaunchAsync(CancellationToken ct)
     {
+        _idle?.Cancel();
         // A window left open for the user by an earlier task is used again.
         if (_live is { Alive: true } running)
         {
@@ -70,6 +102,7 @@ public sealed class CdpBrowserLauncher(string profileDirectory, Func<string?>? e
         arguments.Add("about:blank");
         foreach (var a in arguments) start.ArgumentList.Add(a);
         var session = new CdpSession(toBrowser, fromBrowser, IsAllowed);
+        session.LeftOpen = () => StartIdleClose(session);
         try
         {
             using var process = Process.Start(start);
@@ -106,6 +139,17 @@ internal sealed class CdpSession(Stream input, Stream output, Func<Uri, Cancella
         Volatile.Write(ref _postUntil, Environment.TickCount64 + (long)(window ?? TimeSpan.FromSeconds(8)).TotalMilliseconds);
 
     public bool Alive => !_closed.IsCancellationRequested;
+    /// <summary>A task ended and left the window to the user.</summary>
+    public Action? LeftOpen { get; set; }
+
+    /// <summary>Closes the whole browser; what it saved (sign-ins, carts) stays in its profile.</summary>
+    public async Task ShutdownAsync()
+    {
+        if (!Alive) return;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await Quietly(SendAsync("Browser.close", null, timeout.Token, root: true));
+        Close();
+    }
 
     /// <summary>Reads what the browser says, on a thread of its own (these pipes only block).</summary>
     public void Listen() => new Thread(Receive) { IsBackground = true, Name = "aurora-browser" }.Start();
@@ -331,6 +375,7 @@ internal sealed class CdpSession(Stream input, Stream output, Func<Uri, Cancella
             await Quietly(SendAsync("Fetch.disable", null, timeout.Token));
             await Quietly(SendAsync("Browser.setDownloadBehavior", new JsonObject { ["behavior"] = "default" }, timeout.Token, root: true));
             await Quietly(SendAsync("Target.detachFromTarget", new JsonObject { ["sessionId"] = _session }, timeout.Token, root: true));
+            LeftOpen?.Invoke();
         }
         else if (Reused) await Quietly(SendAsync("Target.closeTarget", new JsonObject { ["targetId"] = _target }, timeout.Token, root: true));
         else

@@ -79,3 +79,6 @@ Thumbs.db
 
 # Kotlin compiler data
 .kotlin/
+server/data/
+server/secret/
+server/rclone/

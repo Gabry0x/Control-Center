@@ -81,6 +81,7 @@ public static partial class IntentRouter
 
     public static IntentPlan? Route(string text)
     {
+        if (ToolSelector.IsServerRequest(text)) return null;
         var t = Clean(text);
         // Only the name ("Aurora", "ehi Aurora"): she answers at once, no AI.
         if (t.Length == 0) return Regex.IsMatch(Norm(text), @"\b(?:aurora|jarvis)\b") ? new(IntentKind.Presence, [], S()) : null;

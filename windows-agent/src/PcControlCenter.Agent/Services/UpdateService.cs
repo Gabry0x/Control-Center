@@ -84,7 +84,7 @@ public sealed class UpdateService(AgentOptions options, ILogger<UpdateService> l
             // Agent installer: only when newer than this agent.
             var agentReady = false;
             AgentInstallerPath = null;
-            if (latest > current && Find(assets, AgentAssetPrefix, ".exe") is { } exe)
+            if (OperatingSystem.IsWindows() && latest > current && Find(assets, AgentAssetPrefix, ".exe") is { } exe)
             {
                 AgentInstallerPath = await DownloadAsync(http, exe, ct);
                 agentReady = true;

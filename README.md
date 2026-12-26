@@ -236,6 +236,9 @@ L'agent controlla le **release GitHub** all'avvio e ogni 6 ore e scarica install
 
 ## Installazione
 
+> **Sempre acceso su un server Linux:** Aurora può girare in Docker anche a PC spento. Guida:
+> [documentation/SERVER-LINUX.md](documentation/SERVER-LINUX.md).
+
 ### 1. PC (Windows 10/11 x64)
 
 1. Dalla pagina [Releases](../../releases) scarica `PcControlCenter-Agent-Setup-x.y.z.exe` e installalo.

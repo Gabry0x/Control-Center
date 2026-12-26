@@ -1,0 +1,41 @@
+# Aurora sul server di casa. Prima volta: ./setup.sh   (guida: documentation/SERVER-LINUX.md)
+name: aurora
+
+services:
+  agent:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    # La rete dell'host: serve per trovare il PC, accenderlo (Wake-on-LAN), le luci di casa e per accettare solo
+    # la rete di casa e Tailscale.
+    network_mode: host
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      # Indirizzo scritto nel QR; vuoto = il primo della rete di casa.
+      Agent__PublicHost: ${AURORA_HOST:-}
+    volumes:
+      - ./data:/data
+      - ./secret/aurora.key:/run/secrets/aurora.key:ro
+    shm_size: 1gb
+    # Permettono al browser di usare la propria sandbox dentro il contenitore.
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+
+  # La memoria di Aurora sincronizzata con la cartella di Google Drive, nei due sensi.
+  drive:
+    image: rclone/rclone:1
+    restart: unless-stopped
+    profiles: [drive]
+    user: "1000:1000"
+    environment:
+      TZ: ${TZ:-Europe/Rome}
+      DRIVE_FOLDER: ${DRIVE_FOLDER:-Aurora}
+      SYNC_SECONDS: ${SYNC_SECONDS:-120}
+      RCLONE_CONFIG: /config/rclone.conf
+    volumes:
+      - ./data/jarvis/notes:/notes
+      - ./rclone:/config
+      - ./sync.sh:/sync.sh:ro
+    entrypoint: ["/bin/sh", "/sync.sh"]

@@ -1,0 +1,10 @@
+# Only what the server image needs (server/Dockerfile).
+**
+!windows-agent/**
+!shared/**
+!server/entrypoint.sh
+!server/aurora
+**/bin
+**/obj
+windows-agent/tests
+windows-agent/publish

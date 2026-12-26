@@ -110,7 +110,7 @@ public static class Endpoints
         {
             var code = d.CurrentPairingCode();
             var away = remote.Enabled ? remote.TailscaleAddress() : null;
-            var uri = PairingUri.Build(PairingUri.LocalAddress(), o.Port, code, rt.CertificateFingerprint, away);
+            var uri = PairingUri.Build(string.IsNullOrWhiteSpace(o.PublicHost) ? PairingUri.LocalAddress() : o.PublicHost.Trim(), o.Port, code, rt.CertificateFingerprint, away);
             using var qr = new QRCoder.QRCodeGenerator().CreateQrCode(uri, QRCoder.QRCodeGenerator.ECCLevel.M);
             return Results.Ok(new { uri, code, expiresInMinutes = 10, png = Convert.ToBase64String(new QRCoder.PngByteQRCode(qr).GetGraphic(8)) });
         });

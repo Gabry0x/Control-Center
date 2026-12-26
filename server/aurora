@@ -1,0 +1,3 @@
+#!/bin/sh
+# Comandi del server: aurora link | pair | callback
+cd /app && exec dotnet /app/PcControlCenter.Agent.dll "$@"

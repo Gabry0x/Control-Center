@@ -16,6 +16,9 @@ public sealed class MacroRunHandler(PcMacroStore store) : IActionHandler
 {
     public const string TypeName = "macro.run";
 
+    /// <summary>Why macros cannot run now, or null. The server uses it: macros are for the main PC, so only while it is on.</summary>
+    public Func<CancellationToken, Task<string?>>? Unavailable { get; init; }
+
     public ActionTypeDescriptor Descriptor { get; } = new()
     {
         Type = TypeName,
@@ -41,22 +44,23 @@ public sealed class MacroRunHandler(PcMacroStore store) : IActionHandler
     public string? DescribeConfirmation(ActionDefinition action) =>
         store.Find(action.Parameters["macro"]?.ToString() ?? "") is { } m ? $"Eseguire la macro \"{m.Name}\" ({m.Steps.Count} passi)?" : null;
 
-    public Task<ActionResult> ExecuteAsync(ActionExecutionContext ctx, CancellationToken ct)
+    public async Task<ActionResult> ExecuteAsync(ActionExecutionContext ctx, CancellationToken ct)
     {
+        if (Unavailable is not null && await Unavailable(ct) is { } why) return ActionResult.Fail(why);
         var query = ctx.RequireString("macro");
         var macro = store.Find(query);
         if (macro is null)
         {
             var names = store.All.Select(m => m.Name).ToList();
-            return Task.FromResult(ActionResult.Fail(names.Count == 0
+            return ActionResult.Fail(names.Count == 0
                 ? "No macros on this PC yet: open the app once so it can send them"
-                : $"No single macro matches '{query}'. Macros: {string.Join(", ", names.Take(20))}"));
+                : $"No single macro matches '{query}'. Macros: {string.Join(", ", names.Take(20))}");
         }
         // Steps that only the app can run (dashboard editing, AI prompts) cannot run here: say so before starting.
         var appOnly = macro.Steps.Select(s => s.Type).Where(t => ctx.Dispatcher.FindDescriptor(t) is null).Distinct().ToList();
         if (appOnly.Count > 0)
-            return Task.FromResult(ActionResult.Fail($"Macro '{macro.Name}' uses steps that only the app can run ({string.Join(", ", appOnly)}): start it from the app"));
-        return RunAsync(ctx, macro, ct);
+            return ActionResult.Fail($"Macro '{macro.Name}' uses steps that only the app can run ({string.Join(", ", appOnly)}): start it from the app");
+        return await RunAsync(ctx, macro, ct);
     }
 
     private static async Task<ActionResult> RunAsync(ActionExecutionContext ctx, PcMacro macro, CancellationToken ct)

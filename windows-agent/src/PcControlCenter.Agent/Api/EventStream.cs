@@ -64,8 +64,14 @@ public static class EventStream
             try
             {
                 // Shared, failure-tolerant sampler (one for all clients): see HardwareHub.
-                using var hwSubscription = hub.Subscribe(hwInterval, sysInterval, (type, data) => outbox.Writer.TryWrite(new JsonObject { ["event"] = type, ["data"] = data.DeepClone() }));
-                var mediaProducer = media.IsSupported ? Task.Run(() => MediaLoop(media, mixer, engine, outbox.Writer, log, cts.Token), cts.Token) : Task.CompletedTask;
+                // On the server with a main PC linked, sensors and Spotify are the PC's, passed on as they arrive.
+                var mainPc = ctx.RequestServices.GetService<MainPc>() is { Settings: not null } linked ? linked : null;
+                using var hwSubscription = mainPc is null
+                    ? hub.Subscribe(hwInterval, sysInterval, (type, data) => outbox.Writer.TryWrite(new JsonObject { ["event"] = type, ["data"] = data.DeepClone() }))
+                    : null;
+                var mediaProducer = mainPc is not null
+                    ? Task.Run(() => ServerMode.RelayEventsAsync(mainPc, ctx.Request.QueryString.Value ?? "", m => outbox.Writer.TryWrite(m), cts.Token), cts.Token)
+                    : media.IsSupported ? Task.Run(() => MediaLoop(media, mixer, engine, outbox.Writer, log, cts.Token), cts.Token) : Task.CompletedTask;
                 var receiver = Task.Run(async () =>
                 {
                     var buffer = new byte[1024];

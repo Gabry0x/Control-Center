@@ -88,7 +88,17 @@ public static class ToolSelector
         (Rx(@"\bkaggle\b"), new[] { "kaggle", "files" }, Array.Empty<string>()),
         (Rx(@"circuit|arduino|esp32|schema elettric|resistenz|condensator|induttan|microcontroll|breadboard|simulator|trasformator|dc ?dc|convertitor|raddrizzator|alimentator|\bbuck\b|\bboost\b|sketch|amplificator|preamplificat|operazionale|transistor|mosfet|oscillator|\b555\b|passa[ -]?(?:basso|alto|banda)|\brel[èe]\b.*circuit|sulla scheda|carica\w* .*(?:programma|scheda)|montiamo|(?:prossimo|precedente) passo|passo (?:successivo|precedente)|allenatore|ricomincia il montaggio|a (?:che|cosa) serve [a-z]{1,3} ?\d"), new[] { "circuits" }, Array.Empty<string>()),
         (Rx(@"\b(?:schermo|schermata|screenshot|errore|monitor)\b"), Array.Empty<string>(), new[] { "look_at_screen" }),
+        // On the server: "accendi il PC", "fammi vedere le schede / il carrello".
+        (Rx(WakeWords), Array.Empty<string>(), new[] { "wake_pc" }),
+        (Rx(ShowBrowserWords), Array.Empty<string>(), new[] { "show_browser_on_pc" }),
     };
+
+    private const string WakeWords = @"(?:accend|svegli)\w* .{0,20}(?:\bpc\b|computer|fisso)";
+    private const string ShowBrowserWords = @"(?:(?:fammi|fai) vedere|mostra\w*|aprimi)\b.{0,30}(?:pagin[ae]|sched[ae]|carrello|browser)";
+    private static readonly Regex ServerWords = Rx(WakeWords + "|" + ShowBrowserWords);
+
+    /// <summary>"Accendi il PC", "fammi vedere le schede": not an app to open, so the local shortcuts leave them to the AI.</summary>
+    public static bool IsServerRequest(string request) => ServerWords.IsMatch(IntentRouter.Norm(request));
 
     /// <summary>Specialist tools of a broad category and the words that ask for them.</summary>
     private static readonly (Regex Tool, Regex Words)[] Specialist =

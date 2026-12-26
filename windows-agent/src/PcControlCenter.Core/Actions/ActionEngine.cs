@@ -15,6 +15,7 @@ public sealed class ActionEngine : IActionDispatcher
     public const int MaxDepth = 8;
 
     private readonly ConcurrentDictionary<string, IActionHandler> _handlers = new(StringComparer.Ordinal);
+    private volatile IReadOnlyDictionary<string, IActionHandler> _remote = new Dictionary<string, IActionHandler>();
     private readonly ISourcePolicy _policy;
     private readonly ConfirmationService _confirmations;
     private readonly IAuditLog _audit;
@@ -41,6 +42,22 @@ public sealed class ActionEngine : IActionDispatcher
         if (!_handlers.TryAdd(d.Type, handler)) throw new InvalidOperationException($"Action type '{d.Type}' is already registered");
     }
 
+    /// <summary>
+    /// Actions that run on another machine (the main PC, when this agent is the always-on server). They take the place of
+    /// a local handler of the same type and are not gated by the local modules: the machine that runs them checks its own.
+    /// </summary>
+    public void SetRemote(IEnumerable<IActionHandler> handlers) =>
+        _remote = handlers.ToDictionary(h => h.Descriptor.Type, StringComparer.Ordinal);
+
+    private bool Find(string type, out IActionHandler handler)
+    {
+        if (_remote.TryGetValue(type, out handler!)) return true;
+        return _handlers.TryGetValue(type, out handler!);
+    }
+
+    private string? Gate(ActionTypeDescriptor d, string? actingPluginId) =>
+        _remote.ContainsKey(d.Type) ? null : _gate.Check(d.PluginId, d.RequiredPermissions, actingPluginId);
+
     public void UnregisterPlugin(string pluginId)
     {
         foreach (var kv in _handlers.Where(kv => kv.Value.Descriptor.PluginId == pluginId).ToList())
@@ -50,13 +67,14 @@ public sealed class ActionEngine : IActionDispatcher
     /// <summary>Descriptors of the action types currently usable (handlers of disabled plugins are hidden).</summary>
     public IReadOnlyList<ActionTypeDescriptor> GetDescriptors(bool includeDisabled = false) =>
         _handlers.Values.Select(h => h.Descriptor)
-            .Where(d => includeDisabled || _gate.IsEnabled(d.PluginId))
+            .Where(d => !_remote.ContainsKey(d.Type) && (includeDisabled || _gate.IsEnabled(d.PluginId)))
+            .Concat(_remote.Values.Select(h => h.Descriptor))
             .OrderBy(d => d.Category).ThenBy(d => d.Type).ToList();
 
-    public ActionTypeDescriptor? FindDescriptor(string type) => _handlers.TryGetValue(type, out var h) ? h.Descriptor : null;
+    public ActionTypeDescriptor? FindDescriptor(string type) => Find(type, out var h) ? h.Descriptor : null;
 
     public RiskLevel EvaluateRisk(ActionDefinition action) =>
-        _handlers.TryGetValue(action.Type, out var h) ? h.EvaluateRisk(action, this) : RiskLevel.Safe;
+        Find(action.Type, out var h) ? h.EvaluateRisk(action, this) : RiskLevel.Safe;
 
     /// <summary>
     /// Dry run of the checks <see cref="ExecuteAsync"/> makes before running an action (type, parameters, source policy,
@@ -65,11 +83,11 @@ public sealed class ActionEngine : IActionDispatcher
     /// </summary>
     /// <summary>Why this kind of action may not run for this source (policy or module permissions), or null.</summary>
     public string? Denied(ActionTypeDescriptor d, ActionSource source) =>
-        _policy.Check(d, source) ?? _gate.Check(d.PluginId, d.RequiredPermissions, null);
+        _policy.Check(d, source) ?? Gate(d, null);
 
     public ActionCheck Check(ActionDefinition action, ActionSource source)
     {
-        if (!_handlers.TryGetValue(action.Type, out var handler))
+        if (!Find(action.Type, out var handler))
             return new ActionCheck(action, null, RiskLevel.Safe, new[] { $"Unknown action type '{action.Type}'" }, null, null);
         var d = handler.Descriptor;
         var (normalized, errors) = ParameterValidator.Validate(d, action.Parameters);
@@ -100,7 +118,7 @@ public sealed class ActionEngine : IActionDispatcher
         try
         {
             if (depth > MaxDepth) return Audit(ActionResult.Denied($"Maximum nesting depth ({MaxDepth}) exceeded"));
-            if (!_handlers.TryGetValue(action.Type, out var handler))
+            if (!Find(action.Type, out var handler))
                 return Audit(ActionResult.Invalid(new[] { $"Unknown action type '{action.Type}'" }));
 
             var d = handler.Descriptor;
@@ -112,7 +130,7 @@ public sealed class ActionEngine : IActionDispatcher
             if (errors.Count > 0) return Audit(ActionResult.Invalid(errors));
 
             if (_policy.Check(d, source) is { } policyError) return Audit(ActionResult.Denied(policyError));
-            if (_gate.Check(d.PluginId, d.RequiredPermissions, actingPluginId) is { } gateError) return Audit(ActionResult.Denied(gateError));
+            if (Gate(d, actingPluginId) is { } gateError) return Audit(ActionResult.Denied(gateError));
 
             var risk = handler.EvaluateRisk(action, this);
             var confirmed = parentConfirmed;
@@ -167,7 +185,7 @@ public sealed class ActionEngine : IActionDispatcher
         ActionResult Audit(ActionResult r)
         {
             var logged = (System.Text.Json.Nodes.JsonObject)action.Parameters.DeepClone();
-            if (_handlers.TryGetValue(action.Type, out var h))
+            if (Find(action.Type, out var h))
                 foreach (var spec in h.Descriptor.Parameters.Where(p => p.Private))
                     if (logged[spec.Name] is { } v) logged[spec.Name] = $"[{v.ToString().Length} caratteri, non registrati]";
             // A confirmation text names exactly what is approved (a message, a task, a file): the user sees it, the log does not keep it.

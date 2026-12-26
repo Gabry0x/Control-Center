@@ -7,6 +7,7 @@ namespace PcControlCenter.Plugins.SmartHome;
 public sealed class SmartHomePlugin(SmartHomeService service) : BuiltinPlugin
 {
     protected override string Id => "com.pcc.smarthome";
+    protected override string[] Platforms => new[] { "windows", "linux", "macos" };
     protected override string Name => "Casa smart";
     protected override string Description => "Luci, prese e telecomandi IR/RF (Magic Home, TP-Link Tapo, Broadlink in rete locale; Smart Life/Tuya in rete locale o via account) e tutti i dispositivi e scenari dell'account Smart Life.";
     protected override string Icon => "lightbulb";

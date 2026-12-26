@@ -94,6 +94,17 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+### Aggiunto
+- **Aurora sul server Linux** (Docker): sempre accesa anche a PC spento, con ricerche, browser e memoria; il PC
+  principale, quando è acceso, fa volume, Sonar, Spotify, app, macro, file e modelli locali. Accensione del PC a
+  distanza, vista dal vivo del browser, Google Drive con rclone, aggiornamento automatico dalle release.
+  Guida: [documentation/SERVER-LINUX.md](documentation/SERVER-LINUX.md).
+
+### Cambiato
+- Su Linux le chiavi e i token salvati dall'agent sono ora cifrati.
+
 ## [4.8.10] - 2026-12-26
 
 Aggiornare l'agent.

@@ -17,6 +17,8 @@ public static class PairingUri
     public static string LocalAddress() =>
         NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+            // Not Docker's internal networks, which a phone cannot reach.
+            .Where(n => !new[] { "docker", "br-", "veth" }.Any(p => n.Name.StartsWith(p, StringComparison.Ordinal)))
             .SelectMany(n => n.GetIPProperties().UnicastAddresses)
             .Select(a => a.Address)
             .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork && DiscoveryResponder.IsPrivate(a) && !IPAddress.IsLoopback(a))
