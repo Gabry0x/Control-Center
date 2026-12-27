@@ -50,7 +50,7 @@ fun UpdatesCard(embedded: Boolean = false) {
     CardOrInline(embedded, header = { SectionTitle("Aggiornamenti") }) {
         Text("App: ${c.updater.installedVersion}" + (s?.let { " · Agent PC: ${it.currentVersion}" } ?: ""), style = MaterialTheme.typography.bodyMedium)
         when {
-            s == null -> Text("Collega un PC: è l'agent a scaricare gli aggiornamenti da GitHub.", style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
+            s == null -> Text("Collega un PC: è l'agent a controllare gli aggiornamenti su GitHub.", style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
             s.lastError != null -> Text("Ultimo controllo non riuscito: ${s.lastError}", style = MaterialTheme.typography.labelSmall, color = Tokens.danger)
             s.latestVersion != null -> Text("Ultima release: ${s.latestVersion}" + (s.lastCheck?.let { " · controllata ${it.take(16).replace('T', ' ')}" } ?: ""),
                 style = MaterialTheme.typography.labelSmall, color = Tokens.muted)

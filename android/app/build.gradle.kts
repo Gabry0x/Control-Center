@@ -15,6 +15,8 @@ android {
         targetSdk = 35
         versionCode = (project.findProperty("versionCode") as String?)?.toInt() ?: 40500
         versionName = (project.findProperty("versionName") as String?) ?: "4.9.5"
+        // Phones and tablets are ARM: the x86 copies of the ML Kit libraries were half of the APK.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {

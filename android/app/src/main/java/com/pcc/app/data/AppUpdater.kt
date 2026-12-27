@@ -10,6 +10,9 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.pcc.app.net.AgentHttp
 import com.pcc.core.agent.AgentClient
+import com.pcc.core.agent.DownloadResponse
+import com.pcc.core.agent.DownloadSource
+import com.pcc.core.agent.downloadResumable
 import com.pcc.core.agent.PairedPc
 import com.pcc.core.agent.UpdateStatus
 import kotlinx.coroutines.delay
@@ -19,14 +22,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+
+private const val RELEASES = "https://github.com/Gabry0x/Control-Center/releases/download"
+private val RELEASE_VERSION = Regex("""\d+\.\d+\.\d+""")
 
 /**
- * App updates. The phone never talks to GitHub: the Windows agent downloads each
- * release and serves its APK over the paired, certificate-pinned connection (GET /api/v1/update/apk).
+ * App updates. The agent says which release is new; the APK comes straight from the public GitHub release (no
+ * credential), or, when GitHub is unreachable, from the agent over the paired, certificate-pinned connection
+ * (GET /api/v1/update/apk). A dropped download goes on from where it stopped.
  * Android always asks the user to confirm the installation; the APK must be signed with the same key as the installed app.
  */
 class AppUpdater(private val context: Context, private val log: DiagnosticsLog) {
@@ -74,7 +84,7 @@ class AppUpdater(private val context: Context, private val log: DiagnosticsLog) 
             return@runCatching "Consenti «Installa app sconosciute» per PC Control Center, poi torna qui e tocca di nuovo Aggiorna."
         }
         val file = download(agent, pc, token)
-        checkSignature(file)
+        runCatching { checkSignature(file) }.onFailure { file.delete() }.getOrThrow()
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
         context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -83,35 +93,43 @@ class AppUpdater(private val context: Context, private val log: DiagnosticsLog) 
     }
 
     private suspend fun download(agent: AgentClient, pc: PairedPc, token: String): File = withContext(Dispatchers.IO) {
+        val status = _status.value
+        val version = status?.apkVersion
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val target = File(dir, "PcControlCenter-${_status.value?.apkVersion ?: "update"}.apk")
-        val request = Request.Builder().url(agent.apkUrl).header("Authorization", "Bearer $token").build()
+        val target = File(dir, "PcControlCenter-${version ?: "update"}.apk")
+        // Only the pieces of other versions go: this one's is what a new attempt resumes from.
+        dir.listFiles()?.filter { version == null || !it.name.startsWith(target.name) }?.forEach { it.delete() }
+
+        // No HTTP/2 ping: on a slow link the answer queues behind the file and the ping kills the download.
+        // A connection that sends nothing for 30 s is dropped and the download resumed on a new one.
+        fun OkHttpClient.forDownload() = newBuilder().protocols(listOf(Protocol.HTTP_1_1))
+            .pingInterval(0, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+
+        val fromPc = source(AgentHttp.client(pc.certificateSha256).forDownload(), agent.apkUrl, token)
+        val fromGitHub = version?.takeIf { RELEASE_VERSION.matches(it) }?.let {
+            source(AgentHttp.public.forDownload(), "$RELEASES/v$it/PcControlCenter-$it.apk", null)
+        }
         _progress.value = 0f
         try {
-            AgentHttp.client(pc.certificateSha256).newCall(request).execute().use { res ->
-                if (!res.isSuccessful) throw IOException(if (res.code == 404) "Il PC non ha ancora scaricato l'APK: tocca «Controlla ora»." else "Download non riuscito (${res.code})")
-                val body = res.body ?: throw IOException("Risposta vuota")
-                val total = body.contentLength().takeIf { it > 0 }
-                body.byteStream().use { input ->
-                    target.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024)
-                        var done = 0L
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            done += n
-                            if (total != null) _progress.value = (done.toFloat() / total).coerceIn(0f, 1f)
-                        }
-                    }
-                }
-                if (total != null && target.length() != total) throw IOException("Download incompleto")
-            }
-            target
+            downloadResumable(listOfNotNull(fromGitHub, fromPc), target, status?.apkSize, { _progress.value = it })
+        } catch (e: IOException) {
+            log.info("update", "Download failed: ${e.message}")
+            throw IOException("Download interrotto (${e.message}). Tocca di nuovo Aggiorna: riprende da dove si era fermato.")
         } finally {
             _progress.value = null
         }
+    }
+
+    private fun source(client: OkHttpClient, url: String, token: String?) = DownloadSource { offset ->
+        val request = Request.Builder().url(url).apply {
+            token?.let { header("Authorization", "Bearer $it") }
+            if (offset > 0) header("Range", "bytes=$offset-")
+        }.build()
+        val res = client.newCall(request).execute()
+        val body = res.body ?: run { res.close(); throw IOException("Risposta vuota") }
+        val total = if (res.code == 206) res.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
+            else body.contentLength().takeIf { it > 0 }
+        DownloadResponse(res.code, total, body.byteStream())
     }
 
     /** Android refuses an update signed with another key with a vague "App not installed": explain it instead. */

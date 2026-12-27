@@ -100,6 +100,13 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+### Corretto
+- Aggiornamento dell'app: l'APK arriva direttamente da GitHub (dal PC se GitHub non risponde) e un download
+  interrotto riprende da dove si era fermato, invece di fallire con un errore di rete.
+- APK circa dimezzato (33 MB invece di 68): tolte le librerie per processori x86, inutili su telefoni e tablet.
+
 ## [4.9.5] - 2026-12-27
 
 ### Aggiunto

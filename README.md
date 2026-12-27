@@ -231,7 +231,8 @@ L'agent controlla le **release GitHub** all'avvio e ogni 6 ore e scarica install
 
 - **Agent**: notifica nella tray → clic → conferma amministratore; l'agent si riavvia da solo e le impostazioni
   restano.
-- **App**: all'avvio, se il PC ha una versione più nuova, chiede di aggiornare e scarica l'APK direttamente dal PC
+- **App**: all'avvio, se il PC ha una versione più nuova, chiede di aggiornare e scarica l'APK da GitHub, o dal PC
+  se GitHub non risponde. Se la connessione cade, riprende da dove si era fermato
   (Android chiede di confermare l'installazione). Anche da *Impostazioni → Aggiornamenti*.
 - Le release sono pubbliche: non serve nessun accesso o token GitHub.
 
