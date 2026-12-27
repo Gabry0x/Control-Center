@@ -72,7 +72,9 @@ Compare un QR nel terminale: inquadralo con l'app (vale 10 minuti, un dispositiv
 indirizzo sbagliato, scrivi quello del server in `server/.env` come `AURORA_HOST=192.168.1.20` e riavvia con
 `sudo docker compose up -d`.
 
-Togli poi il telefono dai dispositivi del PC, così non ricevi le notifiche doppie.
+Per non ricevere notifiche doppie, su ogni telefono o tablet: scegli il PC come computer attivo, in
+Impostazioni → Notifiche tocca **Non ricevere più su questo telefono**, poi subito in Impostazioni → PC collegati tocca
+**Dimentica** sul PC (altrimenti alla connessione dopo si registra di nuovo).
 
 ### Accessi che si aprono nel browser (ChatGPT, Google)
 
