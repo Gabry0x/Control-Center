@@ -106,7 +106,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 ### Aggiunto
 - Se un sito non fa vedere niente al browser di Aurora (nessun risultato, errori, controlli «non sono un robot»), Aurora
-  chiede se aprire la ricerca nel browser del tuo computer. Rispondi «sì»: la vedi tu lì (Aurora non può leggerla).
+  chiede se aprire la ricerca nel browser del tuo computer. Rispondi «sì»: si apre la ricerca dentro il negozio (Amazon, Temu…) e la vedi tu lì (Aurora non può leggerla).
 
 ## [4.9.6] - 2026-12-27
 

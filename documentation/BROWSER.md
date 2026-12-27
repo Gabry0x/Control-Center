@@ -8,7 +8,8 @@ La finestra resta aperta finché non la chiudi. Le ricerche sui negozi e sui sit
 ## Se un sito non si vede
 
 Alcuni siti mostrano poco o niente a un browser comandato da un programma. In quel caso Aurora chiede se aprire la
-ricerca nel browser del tuo computer (quello predefinito): rispondi «sì». Lì la guardi tu; Aurora non può leggerla né
+ricerca nel browser del tuo computer (quello predefinito): rispondi «sì». Su Amazon, Temu, eBay, AliExpress, Zalando,
+MediaWorld e Subito si apre la ricerca del negozio stesso; altrove la pagina a cui era arrivata. Lì la guardi tu; Aurora non può leggerla né
 cliccare.
 
 ## Accedere a un sito

@@ -10,7 +10,8 @@ namespace PcControlCenter.Core.Browser;
 /// <summary>How a browser task ended. <paramref name="Done"/> false: Aurora stopped and says why.</summary>
 /// <summary><paramref name="Url"/>: the page the task ended on, which can be opened again elsewhere.
 /// <paramref name="Blocked"/>: the site showed this browser nothing usable, so the user's own may do better.</summary>
-public sealed record BrowserOutcome(bool Done, string Answer, int Steps, string? Url = null, bool Blocked = false);
+public sealed record BrowserOutcome(bool Done, string Answer, int Steps, string? Url = null, bool Blocked = false,
+    string? Search = null);
 
 /// <summary>
 /// Carries out one task in the browser with its own short conversation: the model sees only the browser's commands (no
@@ -44,7 +45,7 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         "se serve un account, usa finish e di' all'utente di chiederti «accedi a mano a» quel sito. " +
         "Se l'utente vuole il risultato sul PC, prima di finish apri la pagina di quel risultato: è la pagina che gli verrà aperta. " +
         "Se un sito non mostra risultati che dovrebbe avere, dà errore o non lascia vedere le pagine, riprova una volta; se non cambia, " +
-        "resta sulla pagina di ricerca di quel sito e chiama finish con blocked=true, dicendo cosa hai visto.";
+        "resta sulla pagina di ricerca di quel sito e chiama finish con blocked=true e in search solo le parole da cercare nel sito (es. cavo usb), dicendo cosa hai visto.";
 
     private sealed class Run
     {
@@ -273,7 +274,8 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             {
                 case "finish":
                     return new("", new BrowserOutcome(true, args["answer"]?.ToString().Trim() is { Length: > 0 } a ? a : "Ho finito.", 0,
-                        Blocked: string.Equals(args["blocked"]?.ToString(), "true", StringComparison.OrdinalIgnoreCase)));
+                        Blocked: string.Equals(args["blocked"]?.ToString(), "true", StringComparison.OrdinalIgnoreCase),
+                        Search: args["search"]?.ToString().Trim()));
                 case "open": return await OpenAsync(browser, run, args["url"]?.ToString() ?? "", ct);
                 case "ask_user": return await HandOverAsync(browser, run, ct);
                 case "back":
@@ -454,6 +456,6 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             Tool("choose", "Sceglie una voce dal menu [id].", ("id", "integer", true), ("text", "string", true)),
             Tool("ask_user", "Passa all'utente un controllo umano (captcha) e aspetta."),
             Tool("back", "Torna alla pagina precedente."),
-            Tool("finish", "Chiude il compito con la risposta. La finestra resta aperta sul PC.", ("answer", "string", true), ("blocked", "boolean", false)));
+            Tool("finish", "Chiude il compito con la risposta. La finestra resta aperta sul PC.", ("answer", "string", true), ("blocked", "boolean", false), ("search", "string", false)));
     }
 }

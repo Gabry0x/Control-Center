@@ -333,6 +333,15 @@ public sealed class BrowserTests
         Assert.Equal(open ? ["esempio.it"] : Array.Empty<string>(), opened);
     }
 
+    [Theory]
+    [InlineData("https://www.amazon.it/errors/validateCaptcha", "cavo usb", "https://www.amazon.it/s?k=cavo%20usb")]
+    [InlineData("https://www.temu.com/", "cavo usb", "https://www.temu.com/search_result.html?search_key=cavo%20usb")]
+    [InlineData("https://it.aliexpress.com/", "cavo usb", "https://it.aliexpress.com/wholesale?SearchText=cavo%20usb")]
+    [InlineData("https://esempio.it/cerca", "cavo usb", "https://esempio.it/cerca")]
+    [InlineData("https://www.amazon.it/s?k=mouse", null, "https://www.amazon.it/s?k=mouse")]
+    public void The_users_browser_gets_the_shops_own_search(string page, string? words, string expected) =>
+        Assert.Equal(expected, ShopSearch.For(new Uri(page), words).AbsoluteUri);
+
     // ---------------------------------------------------------------- a real browser, when one is given (PCC_BROWSER=path)
 
     private const string TestPage = """

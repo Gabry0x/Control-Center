@@ -134,7 +134,7 @@ public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> ll
                         answer += "\n\n" + await SendToPcAsync(end, ct);
                     else if (outcome.Blocked && (openOnPc is not null || openHere is not null))
                     {
-                        _offered = (end, DateTime.UtcNow);
+                        _offered = (ShopSearch.For(end, outcome.Search), DateTime.UtcNow);
                         answer += "\n\nNel tuo browser la vedi tu, ma io lì non posso leggere né cliccare. " + Offer;
                     }
                 }
