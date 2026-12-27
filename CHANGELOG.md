@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.9.4](#494---2026-12-27) | 2026-12-27 | Niente più suoni del microfono in continuazione |
 | [4.9.3](#493---2026-12-27) | 2026-12-27 | Parlare con Aurora: botta e risposta, «basta» per fermarla, basta il nome |
 | [4.9.2](#492---2026-12-27) | 2026-12-27 | «Controlla ora» non resta più bloccato |
 | [4.9.1](#491---2026-12-27) | 2026-12-27 | A PC spento i suoi comandi sono grigi, con il pulsante Accendi |
@@ -98,7 +99,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Non rilasciato]
+## [4.9.4] - 2026-12-27
 
 ### Corretto
 - Niente più suoni del microfono in continuazione («ta-tan, tu-tun»): in attesa di «Aurora» e mentre parla l'app legge il
@@ -1686,6 +1687,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.9.4]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.4
 [4.9.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.3
 [4.9.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.2
 [4.9.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.1
