@@ -113,6 +113,8 @@ class JarvisController(
     /** Starts/stops the background listening service when the wake word changes (set by the app container). */
     var onWakeWordChanged: (Boolean) -> Unit = {}
     private var failures = 0
+    /** Until when the wake waiting stays closed after her voice. */
+    private var quietUntil = 0L
     private var retry: Job? = null
 
     /** The neural voice's sentences asked to the PC: when, how long the PC took and how ("cache", "worker", "cli"). */
@@ -157,7 +159,15 @@ class JarvisController(
             }
         }
         scope.launch { events.state.collect { if (it == ConnectionState.CONNECTED) refresh(); resumeWaiting() } }
-        scope.launch { voice.speaking.collect { resumeWaiting() } }
+        scope.launch {
+            var talking = false
+            voice.speaking.collect {
+                // Right after her voice the waiting starts a moment later, so it doesn't hear her last word.
+                if (talking && !it) quietUntil = System.currentTimeMillis() + Conversation.SETTLE_MS
+                talking = it
+                resumeWaiting()
+            }
+        }
     }
 
     private fun client() = agent() ?: throw IllegalStateException("Nessun PC collegato")
@@ -477,20 +487,23 @@ class JarvisController(
             delay(Conversation.FOLLOW_UP_MS)
             if (_heard.value == null && _ears.value == Ears.REQUEST) { window = null; stopListening() }
         }
-        followUpAttempt(spoken, question, until)
+        _ears.value = Ears.REQUEST // nobody else takes the microphone while her voice dies out
+        _heard.value = null
+        retry = scope.launch { delay(Conversation.SETTLE_MS); retry = null; if (_followUp.value) followUpAttempt(spoken, question, until) }
     }
 
     private fun followUpAttempt(spoken: String, question: Boolean, until: Long, restarted: Boolean = false) {
         _ears.value = Ears.REQUEST
         _heard.value = null
-        input.listen(wake = false, onPartial = { if (!Conversation.isEcho(it, spoken)) _heard.value = it }, onLevel = { _micLevel.value = it }) { attempt ->
+        input.listen(wake = false, onPartial = { _heard.value = it }, onLevel = { _micLevel.value = it }) { attempt ->
             if (_ears.value != Ears.REQUEST || !_followUp.value) return@listen
             _ears.value = Ears.OFF
             _heard.value = null
             _micLevel.value = 0f
             val text = (HeardRequest.resolve(attempt, retried = true) as? HeardRequest.Outcome.Send)?.text
+                ?.let { Conversation.withoutEcho(it, spoken, attempt.speechAfterMs) }
             // Silence, or only her own voice: keep the microphone open until the window ends.
-            if (text == null || Conversation.isEcho(text, spoken)) {
+            if (text == null) {
                 val failed = attempt.error != null && attempt.error != SpeechRecognizer.ERROR_NO_MATCH && attempt.error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                 if (!failed && until - System.currentTimeMillis() > 1_500) followUpAttempt(spoken, question, until, restarted)
                 // Right after swapping recognizers the first start can fail by itself: once more with a new one.
@@ -562,6 +575,8 @@ class JarvisController(
         }
         if (_ears.value == Ears.WAKE || retry?.isActive == true) return
         if (!checkWakeOnDevice()) return
+        val quiet = quietUntil - System.currentTimeMillis()
+        if (quiet > 0) { retry = scope.launch { delay(quiet); retry = null; resumeWaiting() }; return }
         _ears.value = Ears.WAKE
         input.listen(wake = true, onPartial = {}) { attempt ->
             val results = attempt.results

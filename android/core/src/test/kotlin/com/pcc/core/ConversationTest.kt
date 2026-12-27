@@ -42,10 +42,21 @@ class ConversationTest {
         assertFalse(Conversation.isEcho("e nel pomeriggio?", said))
     }
 
+    @Test fun `only an echo at the start of the listen is thrown away`() {
+        val asked = "Accendo la luce in cucina o in salotto?"
+        assertNull(Conversation.withoutEcho("in salotto", asked, 200))
+        assertEquals("in salotto", Conversation.withoutEcho("in salotto", asked, 2_500))
+        assertNull(Conversation.withoutEcho("alle quindici", "Il dentista è alle 15:00.", -1))
+        assertEquals("e domani", Conversation.withoutEcho("in salotto e domani", "La luce è accesa in salotto.", 100))
+        assertEquals("spegni tutto", Conversation.withoutEcho("spegni tutto", asked, 100))
+    }
+
     @Test fun `basta or the name stop her, unless she is saying them`() {
         assertEquals(Conversation.Interrupt.STOP, Conversation.interrupt("il dentista basta", "il dentista alle quindici"))
         assertEquals(Conversation.Interrupt.NAME, Conversation.interrupt("aurora", "il dentista alle quindici"))
         assertEquals(Conversation.Interrupt.NONE, Conversation.interrupt("sono aurora", "Ciao, sono Aurora."))
+        assertEquals(Conversation.Interrupt.NONE, Conversation.interrupt("basta", "Stasera c'è la pasta."))
+        assertEquals(Conversation.Interrupt.STOP, Conversation.interrupt("basta", "Domani piove."))
         assertEquals(Conversation.Interrupt.NONE, Conversation.interrupt("il dentista", "il dentista alle quindici"))
     }
 }

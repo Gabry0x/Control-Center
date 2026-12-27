@@ -38,6 +38,8 @@ object HeardRequest {
         val spoke: Boolean = false,
         /** Time from the start of listening to the end. */
         val elapsedMs: Long = 0,
+        /** Time from the start of listening to the first voice heard, -1 = not reported. */
+        val speechAfterMs: Long = -1,
     )
 
     sealed interface Outcome {

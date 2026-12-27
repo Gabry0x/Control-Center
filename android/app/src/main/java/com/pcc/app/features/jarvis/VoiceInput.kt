@@ -95,13 +95,14 @@ class VoiceInput(context: Context) {
         var finished = false
         var partial: String? = null
         var spoke = false
+        var speechAfter = -1L
         val startedAt = System.currentTimeMillis()
         fun finish(results: List<String>, error: Int?) {
             if (finished || id != session) return
             finished = true
             // The on-device engine can't do Italian on this phone (offline Italian not installed): stop waiting.
             if (onDevice && error != null && error in ON_DEVICE_UNSUPPORTED) { onDeviceUnavailable = true; destroyRecognizer() }
-            onDone(HeardRequest.Attempt(results, error, partial, spoke, System.currentTimeMillis() - startedAt))
+            onDone(HeardRequest.Attempt(results, error, partial, spoke, System.currentTimeMillis() - startedAt, speechAfter))
         }
         r.setRecognitionListener(object : RecognitionListener {
             override fun onResults(b: Bundle?) = finish(b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }, null)
@@ -111,7 +112,11 @@ class VoiceInput(context: Context) {
                     ?.let { partial = it; spoke = true; onPartial(it) }
             }
             override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() { if (id == session) spoke = true }
+            override fun onBeginningOfSpeech() {
+                if (id != session) return
+                spoke = true
+                if (speechAfter < 0) speechAfter = System.currentTimeMillis() - startedAt
+            }
             // The recognizer's own measure of the user's voice (about -2..10 dB): drives the hologram while listening.
             override fun onRmsChanged(rmsdB: Float) { if (id == session && !wake) onLevel(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
             override fun onBufferReceived(buffer: ByteArray?) {}
