@@ -294,7 +294,7 @@ class FridgeController(private val api: () -> FridgeApi?, private val today: () 
         if (d.name.isBlank()) return fail("Scrivi cos'è (es. «latte»)")
         call { a ->
             val l = a.add(FridgeRequest(d.name.trim(), date.toString(), d.kind.wire, d.barcode))
-            _state.update { it.copy(items = l.items, scan = null, notice = "Segnato ${d.name.trim()}, ${spoken(date)}") }
+            _state.update { it.copy(items = l.items, scan = null, notice = "Segnato ${d.name.trim()}, ${spoken(date, today())}") }
         }
     }
 
