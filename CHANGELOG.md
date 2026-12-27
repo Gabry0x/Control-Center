@@ -97,6 +97,16 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+### Changed
+- **Parlare con Aurora con meno tocchi** (telefono e tablet; va aggiornato anche l'agent sul PC):
+  - dopo la risposta a una richiesta a voce ti ascolta ancora per qualche secondo, senza «Aurora, svegliati»; «basta» o
+    «grazie» chiudono;
+  - mentre parla la fermi dicendo «basta» o «Aurora» (con l'orecchio acceso e l'italiano offline; sperimentale);
+  - per chiamarla basta il nome all'inizio della frase: «Aurora, accendi la luce»;
+  - la sua voce rientrata nel microfono viene scartata, e le frasi dette ad altre persone vengono ignorate.
+
 ## [4.9.2] - 2026-12-27
 
 ### Corretto

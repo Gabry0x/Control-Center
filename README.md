@@ -157,11 +157,12 @@ gestire musica e volume, scrivere su WhatsApp o comandare la casa smart.
 </tr>
 </table>
 
-- **"Aurora, svegliati"**: il telefono aspetta la frase e poi ascolta la richiesta, anche con l'app in background
-  (notifica fissa "Aurora ti ascolta", con il tasto Disattiva). Puoi dire tutto insieme: "Aurora svegliati, accendi
-  la luce". Quando Aurora ti fa una domanda, ascolta da sola la risposta. L'attesa usa **solo il riconoscimento vocale sul telefono**:
-  quello che dici prima di "svegliati" non va a nessun server e non viene salvato (serve l'italiano offline, vedi il
+- **Chiamarla**: basta il nome, "Aurora, accendi la luce" (o "Aurora, svegliati"), anche con l'app in background
+  (notifica fissa "Aurora ti ascolta", con il tasto Disattiva). L'attesa usa **solo il riconoscimento vocale sul telefono**:
+  quello che dici senza chiamarla non va a nessun server e non viene salvato (serve l'italiano offline, vedi il
   CHANGELOG 2.11.0).
+- **Botta e risposta**: dopo la risposta ascolta ancora per qualche secondo, senza chiamarla ("basta" chiude). In quei
+  secondi usa il riconoscimento vocale normale del telefono, anche online. Mentre parla la fermi con "basta" o "Aurora".
 - L'AI è l'**API ufficiale Gemini** con una **chiave gratuita** di Google AI Studio
   ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)), da inserire in *Impostazioni → Aurora → Cervello* (anche dall'ingranaggio di Aurora).
   Modello predefinito `gemini-flash-latest`, con modelli di riserva quando finisce il limite gratuito.

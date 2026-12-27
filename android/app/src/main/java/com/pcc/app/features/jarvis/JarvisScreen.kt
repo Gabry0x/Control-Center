@@ -1,5 +1,9 @@
 package com.pcc.app.features.jarvis
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import com.pcc.core.jarvis.Conversation
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -196,6 +200,7 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
         if (awakenedAt > 0 && System.currentTimeMillis() - awakenedAt < 1500) { awakening = true; delay(1100); awakening = false }
     }
     val listening = ears == JarvisController.Ears.REQUEST
+    val followUp by c.jarvis.followUp.collectAsStateWithLifecycle()
     val mode = when {
         ui.phase == JarvisPhase.ERROR && !listening && !speaking -> AuroraMode.ERROR
         awakening -> AuroraMode.AWAKENING
@@ -269,7 +274,7 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
             }
             val panel = @Composable { m: Modifier ->
                 Column(m, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = if (wide) Arrangement.Center else Arrangement.Top) {
-                    AuroraStatePill(mode, mode.label())
+                    AuroraStatePill(mode, if (listening && followUp) "Ti ascolto ancora" else mode.label())
                     AnimatedVisibility(ui.action != null && ui.phase == JarvisPhase.EXECUTING, enter = fadeIn(), exit = fadeOut()) {
                         Box(Modifier.padding(top = 12.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xB3141419))
                             .border(1.dp, Color(0xFF2E2E38), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -300,10 +305,13 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                         !big && !listening && found != null -> Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                             DealCards(found)
                         }
-                        listening -> AuroraHeardText(heard, Modifier.padding(horizontal = 16.dp), fontSize = textSize)
+                        listening -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            AuroraHeardText(heard, Modifier.padding(horizontal = 16.dp), fontSize = textSize)
+                            if (followUp) FollowUpHint()
+                        }
                         speech != null -> AuroraSpokenText(speech, Modifier.fillMaxWidth().weight(1f, fill = false).padding(horizontal = 12.dp), fontSize = textSize)
                         connected -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(if (wakeWord) "Di' «Aurora, svegliati», tocca Aurora o scrivi qui sotto." else "Tocca Aurora o scrivi qui sotto. Accendi l'orecchio in alto per svegliarla con «Aurora, svegliati».",
+                            Text(if (wakeWord) "Di' «Aurora, accendi la luce», tocca Aurora o scrivi qui sotto." else "Tocca Aurora o scrivi qui sotto. Accendi l'orecchio in alto per chiamarla dicendo «Aurora».",
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp))
                             if (!ui.loaded || ui.configured) {
                                 Spacer(Modifier.height(14.dp))
@@ -311,7 +319,7 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                             }
                         }
                     }
-                    if (speaking) Text("Tocca Aurora per interromperla", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.padding(top = 8.dp))
+                    if (speaking) Text(if (wakeWord && wakeOnDevice == VoiceInput.OnDeviceWake.READY) "Di' «basta» o «Aurora», oppure toccala, per fermarla" else "Tocca Aurora per interromperla", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.padding(top = 8.dp))
                 }
             }
             // Controls: a capsule text field for typed requests and the mic (or stop) button.
@@ -428,6 +436,20 @@ private fun AuroraMode.label(): String = when (this) {
     AuroraMode.THINKING -> "Sto elaborando"
     AuroraMode.SPEAKING -> "Sto parlando"
     AuroraMode.ERROR -> "Si è verificato un problema"
+}
+
+/** Under "Ti ascolto ancora": how long the microphone stays open, and how to close it. */
+@Composable
+private fun FollowUpHint() {
+    val left = remember { Animatable(1f) }
+    LaunchedEffect(Unit) { left.animateTo(0f, tween(Conversation.FOLLOW_UP_MS.toInt(), easing = LinearEasing)) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Parla pure, senza chiamarla. Di' «basta» per chiudere.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
+        Box(Modifier.padding(top = 14.dp).width(220.dp).height(4.dp).clip(RoundedCornerShape(50)).background(Color(0xFF1F2A33)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth(left.value).height(4.dp).background(Tokens.cyan))
+        }
+    }
 }
 
 /** Quick requests under the hologram while Aurora waits: one tap sends them. */

@@ -205,6 +205,8 @@ public sealed class JarvisAssistant
     public JarvisState State { get; private set; } = JarvisState.Standby;
     /// <summary>The last request was answered on the PC, with no AI call.</summary>
     public bool LastTurnLocal { get; private set; }
+    /// <summary>The last request was a follow-up that was not said to Aurora: it got no answer.</summary>
+    public bool LastTurnIgnored { get; private set; }
     /// <summary>
     /// Real error of the last request that failed (each endpoint's code and text: "Gemini errore 429: … · FreeLLMAPI
     /// errore 502: …"), null when it was answered. Shown in the app's diagnostics log.
@@ -248,30 +250,56 @@ public sealed class JarvisAssistant
         return sb.ToString().Trim();
     }
 
+    /// <summary>What the model answers to words heard with the microphone left open that were not said to Aurora.</summary>
+    public const string NotForMe = "[NON_PER_ME]";
+    private const string FollowUpNote = "(Sentito col microfono rimasto aperto dopo la tua risposta: se è chiaramente detto ad altre persone o non " +
+        "chiede niente a te, rispondi solo " + NotForMe + " senza usare strumenti.) ";
+
     /// <summary>
     /// Streaming version of <see cref="AskAsync"/>: yields text as soon as it is known (local answers at once, AI answers
     /// token by token), so the voice can start speaking the first sentence while the rest is still being generated.
     /// </summary>
-    public async IAsyncEnumerable<string> AskStreamAsync(string text, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    /// <param name="followUp">Heard with no wake phrase, after an answer: nothing comes back when it was not for Aurora.</param>
+    public async IAsyncEnumerable<string> AskStreamAsync(string text, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default, bool followUp = false)
     {
         text = text.Trim();
         if (text.Length == 0) yield break;
         var channel = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
-        var producer = Task.Run(() => RunTurnAsync(text, channel.Writer, ct), CancellationToken.None);
+        var producer = Task.Run(() => RunTurnAsync(text, channel.Writer, followUp, ct), CancellationToken.None);
         await foreach (var chunk in channel.Reader.ReadAllAsync(CancellationToken.None)) yield return chunk;
         await producer;
     }
 
     // ================================================================ turn
 
-    private async Task RunTurnAsync(string text, ChannelWriter<string> output, CancellationToken ct)
+    private async Task RunTurnAsync(string text, ChannelWriter<string> output, bool followUp, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
         var answer = new StringBuilder();
         var local = false;
         LastError = null;
+        LastTurnIgnored = false;
         var success = true;
-        void Write(string s) { if (s.Length == 0) return; answer.Append(s); output.TryWrite(s); }
+        // A follow-up is shown only once it turns out to be for Aurora: the start of the answer is held back while it
+        // may still be the "not for me" mark.
+        var heldBack = followUp;
+        var lineShown = false;
+        void ShowRequest() { if (lineShown) return; lineShown = true; AddLine("user", text); }
+        void Release()
+        {
+            if (!heldBack) return;
+            heldBack = false;
+            ShowRequest();
+            if (answer.Length > 0) output.TryWrite(answer.ToString());
+        }
+        void Write(string s)
+        {
+            if (s.Length == 0) return;
+            answer.Append(s);
+            if (!heldBack) { output.TryWrite(s); return; }
+            var start = answer.ToString().TrimStart();
+            if (!NotForMe.StartsWith(start[..Math.Min(start.Length, NotForMe.Length)], StringComparison.OrdinalIgnoreCase)) Release();
+        }
 
         try
         {
@@ -285,7 +313,7 @@ public sealed class JarvisAssistant
         {
             _deals = null;
             (_turnCalls, _turnTokens, _turnUncounted, _turnModel, _turnBackup) = (0, 0, 0, null, false);
-            AddLine("user", text);
+            if (!followUp) ShowRequest();
             Composer.NoteInteraction();
             SetState(JarvisState.Thinking);
             _shownPrivate = false;
@@ -296,6 +324,7 @@ public sealed class JarvisAssistant
             // The answer to "Vuoi che la invii?": decided here from the user's own words, never by the model.
             if (Pending?.Current is { } waiting && PendingActions.Classify(text) is var answerKind && answerKind != ConfirmationAnswer.Other)
             {
+                ShowRequest();
                 local = true;
                 var (reply, ok) = answerKind == ConfirmationAnswer.Yes ? await RunPendingAsync(cts.Token) : CancelPending(waiting);
                 success = ok;
@@ -312,6 +341,7 @@ public sealed class JarvisAssistant
             // fixed answers, decided here with no AI.
             if (await QuickLocalAsync(text, cts.Token) is { } quick)
             {
+                ShowRequest();
                 local = true;
                 success = quick.Ok;
                 Write(quick.Reply);
@@ -342,6 +372,8 @@ public sealed class JarvisAssistant
                 Emit("briefing", Briefing.Cards(mode, now, weather, day, tasks));
                 try
                 {
+                    ShowRequest();
+                    heldBack = false;
                     success = await RunAiAsync(text, Briefing.Note(mode, now, weather, day, problem, tasks), Write, cts.Token);
                 }
                 catch (LlmException e) when (answer.Length == 0)
@@ -349,6 +381,7 @@ public sealed class JarvisAssistant
                     // No AI right now: the same briefing in plain sentences, from the data already gathered.
                     LastError = DescribeFailure(e);
                     local = true;
+                    ShowRequest();
                     var said = Briefing.Fallback(mode, now, weather, day, tasks);
                     Write(said);
                     Remember(new JsonObject { ["role"] = "assistant", ["content"] = said });
@@ -356,6 +389,8 @@ public sealed class JarvisAssistant
             }
             else if (plan is not null && PlanToolsAvailable(plan))
             {
+                ShowRequest();
+                heldBack = false;
                 local = true;
                 var routeSw = Stopwatch.StartNew();
                 var (reply, ok) = await RunPlanAsync(plan, tone, cts.Token);
@@ -378,10 +413,23 @@ public sealed class JarvisAssistant
             }
             else
             {
-                success = await RunAiAsync(text, null, Write, cts.Token);
+                success = await RunAiAsync(text, followUp ? FollowUpNote : null, Write, cts.Token);
             }
 
             var final = answer.ToString().Trim();
+            if (followUp && heldBack && final.StartsWith(NotForMe, StringComparison.OrdinalIgnoreCase))
+            {
+                // Talk between people: no trace of it in the chat or in what the next request sends to the model.
+                lock (_lock)
+                {
+                    var from = _history.FindLastIndex(m => m["role"]?.ToString() == "user");
+                    if (from >= 0) _history.RemoveRange(from, _history.Count - from);
+                }
+                LastTurnIgnored = true;
+                SetState(JarvisState.Standby);
+                return;
+            }
+            Release();
             if (final.Length == 0) { final = Composer.Say(Situation.Done, tone: tone); Write(final); }
             // A prepared operation waits only while Aurora is still asking about it: once the talk moves on, a later
             // "sì" (to another question) must not run it.
@@ -400,6 +448,7 @@ public sealed class JarvisAssistant
         catch (OperationCanceledException)
         {
             success = false;
+            Release();
             var stopped = Composer.Say(Situation.Cancelled);
             AddLine("assistant", (answer.Length > 0 ? answer.ToString().Trim() + " … " : "") + "(interrotto)", TurnUsage(local));
             SetState(JarvisState.Standby, "stopped");
@@ -408,6 +457,7 @@ public sealed class JarvisAssistant
         catch (LlmException e)
         {
             success = false;
+            Release();
             var msg = Composer.Say(Situation.AiUnavailable, Slots.Of(("reason", e.UserMessage ?? e.Message)));
             output.TryWrite((answer.Length > 0 ? " " : "") + msg);
             AddLine("assistant", (answer.Length > 0 ? answer.ToString().Trim() + " " : "") + msg, TurnUsage(local));
@@ -418,6 +468,7 @@ public sealed class JarvisAssistant
         catch (Exception e)
         {
             success = false;
+            Release();
             var msg = Composer.Say(Situation.Failure, Slots.Of(("reason", e.Message)));
             output.TryWrite(msg);
             AddLine("assistant", msg);
@@ -1056,7 +1107,7 @@ public sealed class JarvisAssistant
             if (calls.Count > 0) assistant["tool_calls"] = OpenAiCompatibleClient.SerializeCalls(calls);
             messages.Add(assistant);
             Remember(assistant);
-            if (calls.Count == 0) { QueueLearning(userText, content.ToString()); return true; }
+            if (calls.Count == 0) { if (!content.ToString().Contains(NotForMe, StringComparison.OrdinalIgnoreCase)) QueueLearning(userText, content.ToString()); return true; }
             if (content.Length > 0) write(" ");
 
             foreach (var call in calls)

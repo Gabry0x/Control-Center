@@ -8,6 +8,7 @@ import java.text.Normalizer
  * "svegliarti") close to each other, in either order. Whatever follows is the request itself, so
  * "Aurora svegliati, accendi la luce" wakes Aurora and sends "accendi la luce" straight away. The day's briefing
  * phrases also wake her with the name alone: "Aurora buongiorno", "Aurora, che abbiamo oggi?", "sono a casa Aurora".
+ * So do the name by itself and the name at the start followed by an order or a question ("Aurora, accendi la luce").
  */
 object WakePhrase {
     /** The phrase was heard; [request] is what was said after it (empty when only the phrase was said). */
@@ -39,6 +40,12 @@ object WakePhrase {
                 if (joined(norm.drop(i + 1)) in custom) return Match(after.joinToString(" ").trim().trimStart(',', '.', '!', ':', ';', ' '))
                 if (i >= 1 && norm.size - i - 1 == 0 && joined(dropFiller(before)) in custom) return Match(words.take(i).joinToString(" ").trim().trimEnd(',', ' '))
             }
+        }
+        // The name alone ("Aurora") or followed by an order or a question ("Aurora, accendi la luce"), only at the start.
+        val first = norm.indexOfFirst { it.isNotEmpty() && it !in FILLER }
+        if (first >= 0 && (norm[first] == "aurora" || norm[first] == "aurore")) {
+            val rest = words.drop(first + 1).joinToString(" ").trim().trimStart(',', '.', '!', ':', ';', ' ')
+            if (rest.isEmpty() || Conversation.soundsLikeRequest(rest)) return Match(rest)
         }
         return null
     }
@@ -76,6 +83,8 @@ object WakePhrase {
     fun isBriefing(norm: List<String>): Boolean = norm.isNotEmpty() && BRIEFING.matches(norm.filter { it.isNotEmpty() }.joinToString(" "))
 
     private fun isName(w: String) = w == "aurora" || w == "laurora" || w == "aurore"
+
+    internal fun normalizeWord(w: String): String = normalize(w)
 
     private fun normalize(w: String): String =
         Normalizer.normalize(w.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z]"), "")

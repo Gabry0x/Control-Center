@@ -8,7 +8,7 @@ namespace PcControlCenter.Agent.Api;
 
 /// <param name="Rid">Phone's id for this request: the answer's sentences arrive as "speak" events with it while it is written.</param>
 /// <param name="Place">Where the phone is (the place of its weather widget), for the weather of the day's briefing.</param>
-public sealed record JarvisAskRequest(string Text, string? Rid = null, BriefingPlace? Place = null);
+public sealed record JarvisAskRequest(string Text, string? Rid = null, BriefingPlace? Place = null, bool FollowUp = false);
 public sealed record JarvisConfirmRequest(bool Approve);
 public sealed record JarvisSayRequest(string Text);
 public sealed record JarvisPhrasesRequest(List<AuroraPhrase>? Phrases);
@@ -118,7 +118,7 @@ public static class JarvisEndpoints
             var rid = req.Rid is { Length: > 0 and <= 64 } r ? r : null;
             if (req.Place is { IsUsable: true } place && (place.Name?.Length ?? 0) <= 100 && (place.Label?.Length ?? 0) <= 100) jarvis.Place = place;
             var spoken = 0;
-            await foreach (var chunk in jarvis.AskStreamAsync(req.Text, ct))
+            await foreach (var chunk in jarvis.AskStreamAsync(req.Text, ct, req.FollowUp))
             {
                 if (chunk.Trim().Length > 0) firstText ??= sw.Elapsed.TotalMilliseconds;
                 text.Append(chunk);
@@ -127,7 +127,7 @@ public static class JarvisEndpoints
             if (rid is not null) foreach (var rest in chunker.Flush()) jarvis.PublishSpeech(rid, spoken++, rest);
             return Results.Ok(new
             {
-                answer = text.ToString().Trim(), state = jarvis.State.ToString().ToLowerInvariant(),
+                answer = text.ToString().Trim(), ignored = jarvis.LastTurnIgnored, state = jarvis.State.ToString().ToLowerInvariant(),
                 spoken,
                 // Where the time went, as measured on the PC (the phone adds listening and its voice).
                 timing = new

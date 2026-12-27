@@ -70,7 +70,7 @@ class AuroraListenService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_aurora_listen)
             .setContentTitle("Aurora ti ascolta")
-            .setContentText("Di' \"Aurora, svegliati\" per parlarle")
+            .setContentText("Di' \"Aurora\" e cosa ti serve")
             .setContentIntent(open)
             .addAction(0, "Disattiva", off)
             .setOngoing(true)

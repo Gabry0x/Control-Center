@@ -6,6 +6,7 @@ import android.speech.SpeechRecognizer
 import com.pcc.app.net.ConnectionState
 import com.pcc.app.net.EventsClient
 import com.pcc.core.agent.AgentClient
+import com.pcc.core.jarvis.Conversation
 import com.pcc.core.jarvis.JarvisReducer
 import com.pcc.core.jarvis.JarvisUi
 import com.pcc.core.jarvis.HeardRequest
@@ -41,8 +42,9 @@ import kotlinx.serialization.json.intOrNull
  * Listening ([ears]) is all on the phone, with [input]:
  * - WAKE: while the wake word is on, the phone waits for "Aurora, svegliati" (one short recognition after another,
  *   paused while Aurora talks or works), with the app open or, through [AuroraListenService], in the background;
- * - REQUEST: after the wake phrase, the mic button, or when Aurora's answer ends with a question, the next thing said
- *   is sent as the request.
+ * - REQUEST: after the wake phrase or the mic button the next thing said is sent as the request; after the answer to a
+ *   spoken request the microphone stays open a few seconds for a follow-up, with no wake phrase ([Conversation]);
+ * - INTERRUPT: while Aurora talks (wake word on, on-device recognizer only) "basta" or "Aurora" stop her.
  * With the wake word off, nothing listens while the app is in the background. WAKE uses only the on-device recognizer
  * (nothing said before the wake phrase leaves the phone); without the offline Italian it pauses ([wakeOnDevice]).
  */
@@ -57,7 +59,11 @@ class JarvisController(
     /** Where the phone is (the weather widget's place), sent with each request for the briefing's weather; null = unknown. */
     private val place: () -> JsonObject? = { null },
 ) {
-    enum class Ears { OFF, WAKE, REQUEST }
+    enum class Ears { OFF, WAKE, REQUEST, INTERRUPT }
+
+    private val _followUp = MutableStateFlow(false)
+    /** Listening for a follow-up after an answer: nothing needs to be said first. */
+    val followUp: StateFlow<Boolean> = _followUp.asStateFlow()
 
     private val _ui = MutableStateFlow(JarvisUi())
     val ui: StateFlow<JarvisUi> = _ui.asStateFlow()
@@ -151,7 +157,7 @@ class JarvisController(
             }
         }
         scope.launch { events.state.collect { if (it == ConnectionState.CONNECTED) refresh(); resumeWaiting() } }
-        scope.launch { voice.speaking.collect { if (!it) resumeWaiting() } }
+        scope.launch { voice.speaking.collect { resumeWaiting() } }
     }
 
     private fun client() = agent() ?: throw IllegalStateException("Nessun PC collegato")
@@ -205,7 +211,15 @@ class JarvisController(
     val scanRequested: kotlinx.coroutines.flow.StateFlow<Long> = _scanRequested
     fun scanHandled() { _scanRequested.value = 0L }
 
-    fun submit(text: String) {
+    fun submit(text: String) = submit(text, spokenRequest = false, followUp = false)
+
+    /** Stopped (by voice or touch) while the answer was still coming: what arrives later is not read. */
+    private var muted = false
+    /** "Aurora" said over an answer still coming: listen again as soon as it has arrived. */
+    private var listenAfterAnswer = false
+
+    /** [spokenRequest]: the answer is followed by a follow-up listen. [followUp]: heard with the microphone left open. */
+    private fun submit(text: String, spokenRequest: Boolean, followUp: Boolean) {
         val request = text.trim()
         if (request.isEmpty() || _asking.value) return
         // «scansiona una confezione», «aggiungi una scadenza»: the fridge scanner opens on the phone, nothing goes to the PC.
@@ -214,6 +228,8 @@ class JarvisController(
         val recognitionMs = input.endOfSpeechAt.takeIf { it > 0 && heardAt - it < 30_000 }?.let { heardAt - it }
         scope.launch {
             _asking.value = true
+            muted = false
+            listenAfterAnswer = false
             voice.stop()
             speechBefore = voice.speech.value?.id
             _briefing.value = null
@@ -223,7 +239,7 @@ class JarvisController(
             val rid = UUID.randomUUID().toString().take(12)
             streamRid = rid
             streamed = 0
-            val response = runCatching { client().jarvisAsk(request, rid, runCatching { place() }.getOrNull()) as? JsonObject }
+            val response = runCatching { client().jarvisAsk(request, rid, runCatching { place() }.getOrNull(), followUp) as? JsonObject }
             val answeredAt = System.currentTimeMillis()
             endSpokenQuestion()
             _asking.value = false
@@ -233,11 +249,20 @@ class JarvisController(
                 logAiProblems(request, o?.get("timing") as? JsonObject)
                 val a = (o?.get("answer") as? JsonPrimitive)?.contentOrNull.orEmpty()
                 val spoken = (o?.get("spoken") as? JsonPrimitive)?.intOrNull ?: 0
+                val question = WakePhrase.asksQuestion(a)
                 val after: () -> Unit = {
                     logTiming(request, recognitionMs, heardAt, answeredAt, o?.get("timing") as? JsonObject)
-                    if (WakePhrase.asksQuestion(a)) listenForRequest() else resumeWaiting()
+                    if (spokenRequest || question) listenForFollowUp(a, question) else resumeWaiting()
                 }
-                if (spoken > 0 && streamed > 0) {
+                if ((o?.get("ignored") as? JsonPrimitive)?.booleanOrNull == true) {
+                    // The PC's AI judged it was not said to Aurora: nothing is said, the conversation is over.
+                    streamRid = null
+                    _notices.tryEmit(NOT_FOR_ME)
+                    resumeWaiting()
+                } else if (muted) {
+                    streamRid = null
+                    if (listenAfterAnswer) listenForFollowUp(a, question) else resumeWaiting()
+                } else if (spoken > 0 && streamed > 0) {
                     // The last sentences may come on the live connection a moment after the HTTP answer.
                     withTimeoutOrNull(1_500) { while (streamed < spoken) delay(40) }
                     streamRid = null
@@ -267,6 +292,8 @@ class JarvisController(
         if (!_asking.value || !foreground || !canListen()) return
         askedByVoice.add(question.id)
         spokenQuestion = question.id
+        // No "basta" while she asks: it would cut the question and nobody would listen for the answer.
+        if (_ears.value == Ears.INTERRUPT) { input.cancel(); _ears.value = Ears.OFF }
         // The answer that follows is said whole: the sentences streamed so far are cut by the question.
         streamRid = null
         streamed = 0
@@ -363,7 +390,7 @@ class JarvisController(
         resumeWaiting()
     }
 
-    private fun stopAll() { retry?.cancel(); input.destroyRecognizer(); _ears.value = Ears.OFF; _heard.value = null }
+    private fun stopAll() { retry?.cancel(); endFollowUp(); input.destroyRecognizer(); _ears.value = Ears.OFF; _heard.value = null }
 
     fun askedMicPermission() = input.askedPermission
     fun markMicPermissionAsked() { input.askedPermission = true }
@@ -386,12 +413,15 @@ class JarvisController(
     fun hasMicPermission() = input.hasPermission()
 
     /** Mic button, or a tap on Aurora while she talks: stop the voice at once and listen for a request. */
-    fun listenNow() { voice.stop(); _awakenedAt.value = System.currentTimeMillis(); listenForRequest() }
+    fun listenNow() { mute(); endFollowUp(); voice.stop(); _awakenedAt.value = System.currentTimeMillis(); listenForRequest() }
+
+    private fun mute() { if (_asking.value) { muted = true; streamRid = null } }
 
     /** Stops listening for a request (back to waiting for the wake phrase, if on). */
     fun stopListening() {
         if (_ears.value != Ears.REQUEST) return
         retry?.cancel()
+        endFollowUp()
         input.cancel()
         _ears.value = Ears.OFF
         _heard.value = null
@@ -414,7 +444,7 @@ class JarvisController(
             _heard.value = null
             _micLevel.value = 0f
             when (val outcome = HeardRequest.resolve(attempt, retried)) {
-                is HeardRequest.Outcome.Send -> submit(outcome.text)
+                is HeardRequest.Outcome.Send -> submit(outcome.text, spokenRequest = true, followUp = false)
                 is HeardRequest.Outcome.Retry -> {
                     log("ascolto ripetuto (errore ${attempt.error}, voce ${if (attempt.spoke) "sì" else "no"}, ${attempt.elapsedMs} ms)")
                     outcome.notice?.let { _notices.tryEmit(it) }
@@ -427,9 +457,103 @@ class JarvisController(
         }
     }
 
+    /** The follow-up window: closes by itself when nobody starts speaking. */
+    private var window: Job? = null
+
+    private fun endFollowUp() { window?.cancel(); window = null; _followUp.value = false }
+
+    /**
+     * After an answer: listens a few seconds with no wake phrase. [spoken] is what Aurora has just said (her own words
+     * coming back are thrown away); [question]: she asked something, so whatever is said is the answer. Otherwise only
+     * what sounds said to her is sent, and the PC checks it again.
+     */
+    private fun listenForFollowUp(spoken: String, question: Boolean) {
+        if (!foreground || !canListen()) { resumeWaiting(); return }
+        retry?.cancel()
+        endFollowUp()
+        _followUp.value = true
+        val until = System.currentTimeMillis() + Conversation.FOLLOW_UP_MS
+        window = scope.launch {
+            delay(Conversation.FOLLOW_UP_MS)
+            if (_heard.value == null && _ears.value == Ears.REQUEST) { window = null; stopListening() }
+        }
+        followUpAttempt(spoken, question, until)
+    }
+
+    private fun followUpAttempt(spoken: String, question: Boolean, until: Long, restarted: Boolean = false) {
+        _ears.value = Ears.REQUEST
+        _heard.value = null
+        input.listen(wake = false, onPartial = { if (!Conversation.isEcho(it, spoken)) _heard.value = it }, onLevel = { _micLevel.value = it }) { attempt ->
+            if (_ears.value != Ears.REQUEST || !_followUp.value) return@listen
+            _ears.value = Ears.OFF
+            _heard.value = null
+            _micLevel.value = 0f
+            val text = (HeardRequest.resolve(attempt, retried = true) as? HeardRequest.Outcome.Send)?.text
+            // Silence, or only her own voice: keep the microphone open until the window ends.
+            if (text == null || Conversation.isEcho(text, spoken)) {
+                val failed = attempt.error != null && attempt.error != SpeechRecognizer.ERROR_NO_MATCH && attempt.error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                if (!failed && until - System.currentTimeMillis() > 1_500) followUpAttempt(spoken, question, until, restarted)
+                // Right after swapping recognizers the first start can fail by itself: once more with a new one.
+                else if (failed && !restarted) {
+                    input.destroyRecognizer()
+                    _ears.value = Ears.REQUEST
+                    retry = scope.launch { delay(250); retry = null; if (_followUp.value) followUpAttempt(spoken, question, until, restarted = true) }
+                }
+                else { endFollowUp(); resumeWaiting() }
+                return@listen
+            }
+            endFollowUp()
+            when {
+                Conversation.closes(text, question) -> resumeWaiting()
+                question -> submit(text, spokenRequest = true, followUp = false)
+                Conversation.directedAtAurora(text, phraseKeys) -> submit(text, spokenRequest = true, followUp = true)
+                else -> { _notices.tryEmit(NOT_FOR_ME); resumeWaiting() }
+            }
+        }
+    }
+
+    private fun canInterrupt() = foreground && _wakeWord.value && canListen() && voice.speaking.value && !voice.holding &&
+        spokenQuestion == null && input.wakeOnDevice() == VoiceInput.OnDeviceWake.READY
+
+    /** While she talks: the on-device recognizer only waits for "basta" or "Aurora". */
+    private fun listenForInterrupt() {
+        if (_ears.value == Ears.INTERRUPT || retry?.isActive == true) return
+        _ears.value = Ears.INTERRUPT
+        var done = false
+        fun heard(text: String): Boolean {
+            val what = Conversation.interrupt(text, voice.speech.value?.text.orEmpty())
+            if (done || what == Conversation.Interrupt.NONE) return false
+            done = true
+            input.cancel()
+            _ears.value = Ears.OFF
+            mute()
+            voice.stop()
+            when {
+                what == Conversation.Interrupt.STOP -> resumeWaiting()
+                _asking.value -> listenAfterAnswer = true
+                else -> { _awakenedAt.value = System.currentTimeMillis(); beep(); retry = scope.launch { delay(300); retry = null; listenForRequest() } }
+            }
+            return true
+        }
+        input.listen(wake = true, onPartial = { heard(it) }, partials = true) { attempt ->
+            if (_ears.value != Ears.INTERRUPT) return@listen
+            _ears.value = Ears.OFF
+            if (attempt.results.any { heard(it) }) return@listen
+            val quiet = attempt.error == null || attempt.error == SpeechRecognizer.ERROR_NO_MATCH || attempt.error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+            retry = scope.launch { delay(if (quiet) 100L else 1_500L); retry = null; resumeWaiting() }
+        }
+    }
+
     /** Starts (or keeps) waiting for the wake phrase when everything allows it; stops it otherwise. */
     private fun resumeWaiting() {
         if (_ears.value == Ears.REQUEST) return
+        if (canInterrupt()) {
+            if (_ears.value == Ears.WAKE) { input.cancel(); _ears.value = Ears.OFF }
+            if (_ears.value != Ears.INTERRUPT) { retry?.cancel(); retry = null } // a pause of the wake waiting doesn't delay this
+            listenForInterrupt()
+            return
+        }
+        if (_ears.value == Ears.INTERRUPT) { input.cancel(); _ears.value = Ears.OFF }
         val allowed = foreground && _wakeWord.value && agent() != null && canListen() && !_asking.value && !voice.speaking.value
         if (!allowed) {
             retry?.cancel()
@@ -485,7 +609,7 @@ class JarvisController(
         _awakenedAt.value = System.currentTimeMillis()
         _wakeEvents.tryEmit(Unit)
         beep()
-        if (request.isNotBlank()) submit(request)
+        if (request.isNotBlank()) submit(request, spokenRequest = true, followUp = false)
         else retry = scope.launch { delay(300); retry = null; listenForRequest() } // after the beep, not hearing it
     }
 
@@ -499,7 +623,7 @@ class JarvisController(
 
     // ------------------------------------------------------------------ other actions
 
-    suspend fun stop(): Result<Unit> = runCatching { stopListening(); voice.stop(); client().jarvisStop(); Unit }
+    suspend fun stop(): Result<Unit> = runCatching { mute(); stopListening(); voice.stop(); client().jarvisStop(); Unit }
     suspend fun clear(): Result<Unit> = runCatching { client().jarvisClear(); Unit }
     suspend fun clearMemory(): Result<Unit> = runCatching { client().jarvisClearMemory(); Unit }
 
@@ -536,4 +660,8 @@ class JarvisController(
     suspend fun googleDisconnect(): Result<JsonObject> = runCatching { client().googleDisconnect() as JsonObject }
 
     private fun refreshLater() { scope.launch { refresh() } }
+
+    private companion object {
+        const val NOT_FOR_ME = "Non sembrava per me. Di' «Aurora…» se volevi parlare con me."
+    }
 }

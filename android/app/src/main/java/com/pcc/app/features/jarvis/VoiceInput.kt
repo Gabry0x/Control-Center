@@ -78,7 +78,7 @@ class VoiceInput(context: Context) {
      * recognizer's alternatives, best first, or the error code (a SpeechRecognizer.ERROR_* value), with the last partial
      * text, whether a voice was heard and how long it took (so a one-word request cut short isn't lost).
      */
-    fun listen(wake: Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit = {}, onDone: (HeardRequest.Attempt) -> Unit) {
+    fun listen(wake: Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit = {}, partials: Boolean = !wake, onDone: (HeardRequest.Attempt) -> Unit) {
         cancel()
         // Waiting for the wake phrase never goes to the online recognizer: without the on-device one it doesn't listen.
         if (wake && wakeOnDevice() != OnDeviceWake.READY) {
@@ -107,7 +107,7 @@ class VoiceInput(context: Context) {
             override fun onResults(b: Bundle?) = finish(b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }, null)
             override fun onError(error: Int) = finish(emptyList(), error)
             override fun onPartialResults(b: Bundle?) {
-                if (id == session && !wake) b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
+                if (id == session && partials) b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
                     ?.let { partial = it; spoke = true; onPartial(it) }
             }
             override fun onReadyForSpeech(params: Bundle?) {}
@@ -123,7 +123,7 @@ class VoiceInput(context: Context) {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !wake)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, partials)
         if (wake) intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true) // on-device anyway: never sent to a server
         // A request ends after a shorter pause than the default (recognizers that support it): the answer starts sooner.
         else intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)

@@ -288,6 +288,8 @@ class PhoneVoice(context: Context) : TextToSpeech.OnInitListener {
 
     /** True while a lesson is being told: [speaking] stays on between one sentence and the next. */
     private var hold = false
+    /** A lesson is being told (it has its own controls: no voice interruption). */
+    val holding get() = hold
     private var whenReady: (() -> Unit)? = null
 
     fun holdSpeaking(on: Boolean) {

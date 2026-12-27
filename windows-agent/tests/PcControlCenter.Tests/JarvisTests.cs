@@ -197,6 +197,38 @@ public class JarvisAssistantTests
     }
 
     [Fact]
+    public async Task Words_heard_with_the_microphone_open_and_not_for_Aurora_leave_no_trace()
+    {
+        var (jarvis, llm, _, _, events) = Make();
+        llm.Say(JarvisAssistant.NotForMe);
+        var chunks = new List<string>();
+        await foreach (var chunk in jarvis.AskStreamAsync("Marco vieni a cena", followUp: true)) chunks.Add(chunk);
+
+        Assert.Empty(chunks);
+        Assert.True(jarvis.LastTurnIgnored);
+        Assert.Empty(jarvis.Lines);
+        Assert.DoesNotContain(events, e => e.Type == "line");
+
+        llm.Say("Ciao!");
+        await jarvis.AskAsync("ciao");
+        Assert.DoesNotContain("Marco vieni a cena", string.Join(" ", llm.Calls.Last().Select(m => m["content"]?.ToString())));
+    }
+
+    [Fact]
+    public async Task A_follow_up_for_Aurora_is_answered_as_usual()
+    {
+        var (jarvis, llm, _, _, _) = Make();
+        llm.Say("Nel pomeriggio sei libero.");
+        var chunks = new List<string>();
+        await foreach (var chunk in jarvis.AskStreamAsync("e nel pomeriggio", followUp: true)) chunks.Add(chunk);
+
+        Assert.Equal("Nel pomeriggio sei libero.", string.Concat(chunks));
+        Assert.False(jarvis.LastTurnIgnored);
+        Assert.Equal(new[] { "user", "assistant" }, jarvis.Lines.Select(l => l.Role));
+        Assert.Equal("e nel pomeriggio", jarvis.Lines[0].Text);
+    }
+
+    [Fact]
     public async Task Streaming_failure_after_a_chunk_is_reported_without_losing_the_chunk()
     {
         var host = new TestHost();
