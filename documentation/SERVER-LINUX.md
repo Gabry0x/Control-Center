@@ -22,8 +22,12 @@ Il server ritrova il PC da solo quando si accende, e può accenderlo ("accendi i
 
 Sul server:
 
+Se Docker c'è già (per esempio installato da un'altra piattaforma), non installare `docker.io`: andrebbe in conflitto.
+Bastano `git` e `curl`, e `docker compose version` deve rispondere.
+
 ```bash
-sudo apt update && sudo apt install -y docker.io docker-compose-v2 git curl
+sudo apt update && sudo apt install -y git curl
+command -v docker || sudo apt install -y docker.io docker-compose-v2
 git clone https://github.com/Gabry0x/Control-Center.git
 cd Control-Center/server
 ./setup.sh
