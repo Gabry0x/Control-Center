@@ -319,7 +319,7 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                             }
                         }
                     }
-                    if (speaking) Text(if (wakeWord && wakeOnDevice == VoiceInput.OnDeviceWake.READY) "Di' «basta» o «Aurora», oppure toccala, per fermarla" else "Tocca Aurora per interromperla", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.padding(top = 8.dp))
+                    if (speaking) Text(if (wakeWord && wakeOnDevice == VoiceInput.OnDeviceWake.READY && c.jarvis.interruptsByVoice()) "Di' «basta» o «Aurora», oppure toccala, per fermarla" else "Tocca Aurora per interromperla", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), modifier = Modifier.padding(top = 8.dp))
                 }
             }
             // Controls: a capsule text field for typed requests and the mic (or stop) button.

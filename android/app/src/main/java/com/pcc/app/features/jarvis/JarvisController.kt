@@ -505,7 +505,8 @@ class JarvisController(
             // Silence, or only her own voice: keep the microphone open until the window ends.
             if (text == null) {
                 val failed = attempt.error != null && attempt.error != SpeechRecognizer.ERROR_NO_MATCH && attempt.error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                if (!failed && until - System.currentTimeMillis() > 1_500) followUpAttempt(spoken, question, until, restarted)
+                val onlyHers = attempt.results.isNotEmpty() || attempt.partial != null
+                if (!failed && onlyHers && until - System.currentTimeMillis() > 1_500) followUpAttempt(spoken, question, until, restarted)
                 // Right after swapping recognizers the first start can fail by itself: once more with a new one.
                 else if (failed && !restarted) {
                     input.destroyRecognizer()
@@ -525,18 +526,19 @@ class JarvisController(
         }
     }
 
-    private fun canInterrupt() = foreground && _wakeWord.value && canListen() && voice.speaking.value && !voice.holding &&
-        spokenQuestion == null && input.wakeOnDevice() == VoiceInput.OnDeviceWake.READY
+    /** "Basta" can be said over her voice: only where the waiting makes no start/stop sounds. */
+    fun interruptsByVoice() = _wakeWord.value && canListen() && input.silentWaiting()
+
+    private fun canInterrupt() = foreground && voice.speaking.value && !voice.holding && spokenQuestion == null && interruptsByVoice()
 
     /** While she talks: the on-device recognizer only waits for "basta" or "Aurora". */
     private fun listenForInterrupt() {
         if (_ears.value == Ears.INTERRUPT || retry?.isActive == true) return
         _ears.value = Ears.INTERRUPT
-        var done = false
-        fun heard(text: String): Boolean {
-            val what = Conversation.interrupt(text, voice.speech.value?.text.orEmpty())
-            if (done || what == Conversation.Interrupt.NONE) return false
-            done = true
+        val started = input.listenContinuously(onText = { texts, _ ->
+            if (_ears.value != Ears.INTERRUPT) return@listenContinuously
+            val what = texts.map { Conversation.interrupt(it, voice.speech.value?.text.orEmpty()) }.firstOrNull { it != Conversation.Interrupt.NONE }
+                ?: return@listenContinuously
             input.cancel()
             _ears.value = Ears.OFF
             mute()
@@ -546,15 +548,12 @@ class JarvisController(
                 _asking.value -> listenAfterAnswer = true
                 else -> { _awakenedAt.value = System.currentTimeMillis(); beep(); retry = scope.launch { delay(300); retry = null; listenForRequest() } }
             }
-            return true
-        }
-        input.listen(wake = true, onPartial = { heard(it) }, partials = true) { attempt ->
-            if (_ears.value != Ears.INTERRUPT) return@listen
+        }, onEnd = { error ->
+            if (_ears.value != Ears.INTERRUPT) return@listenContinuously
             _ears.value = Ears.OFF
-            if (attempt.results.any { heard(it) }) return@listen
-            val quiet = attempt.error == null || attempt.error == SpeechRecognizer.ERROR_NO_MATCH || attempt.error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-            retry = scope.launch { delay(if (quiet) 100L else 1_500L); retry = null; resumeWaiting() }
-        }
+            retry = scope.launch { delay(if (error == null) 250L else 1_500L); retry = null; resumeWaiting() }
+        })
+        if (!started) _ears.value = Ears.OFF
     }
 
     /** Starts (or keeps) waiting for the wake phrase when everything allows it; stops it otherwise. */
@@ -578,6 +577,19 @@ class JarvisController(
         val quiet = quietUntil - System.currentTimeMillis()
         if (quiet > 0) { retry = scope.launch { delay(quiet); retry = null; resumeWaiting() }; return }
         _ears.value = Ears.WAKE
+        // One long silent session where the phone can; otherwise one recognition after another.
+        if (input.listenContinuously(onText = { texts, final ->
+                val match = if (final && _ears.value == Ears.WAKE) WakePhrase.matchAny(texts, phraseKeys) else null
+                if (match != null) { input.cancel(); _ears.value = Ears.OFF; failures = 0; woke(match.request) }
+            }, onEnd = { error ->
+                if (_ears.value != Ears.WAKE) return@listenContinuously
+                _ears.value = Ears.OFF
+                val quiet = error == null || error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                if (quiet) failures = 0 else failures++
+                if (!input.silentWaiting()) log("attesa silenziosa non disponibile (errore $error): il riconoscimento si riavvia a ogni pausa")
+                val pause = if (quiet) 250L else minOf(30_000L, 1_000L * failures)
+                retry = scope.launch { delay(pause); retry = null; resumeWaiting() }
+            })) return
         input.listen(wake = true, onPartial = {}) { attempt ->
             val results = attempt.results
             val error = attempt.error

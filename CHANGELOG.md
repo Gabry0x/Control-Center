@@ -98,6 +98,13 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+### Corretto
+- Niente più suoni del microfono in continuazione («ta-tan, tu-tun»): in attesa di «Aurora» e mentre parla l'app legge il
+  microfono da sé, in un'unica sessione silenziosa (Android 13 o successivo). Dove non si può, l'interruzione a voce resta
+  spenta.
+
 ## [4.9.3] - 2026-12-27
 
 ### Modificato

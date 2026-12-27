@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioFormat
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
@@ -31,6 +32,9 @@ class VoiceInput(context: Context) {
     private var recognizerOnDevice = false
     private var onDeviceUnavailable = false
     private var session = 0
+    private var mic: SilentMic? = null
+    /** Continuous sessions that ended at once, in a row: after a few this phone's recognizer doesn't take our audio. */
+    private var quickEnds = 0
     /** When the recognizer heard the end of the last request (0 = not reported): to measure how long it took to give the text. */
     var endOfSpeechAt = 0L
         private set
@@ -78,7 +82,7 @@ class VoiceInput(context: Context) {
      * recognizer's alternatives, best first, or the error code (a SpeechRecognizer.ERROR_* value), with the last partial
      * text, whether a voice was heard and how long it took (so a one-word request cut short isn't lost).
      */
-    fun listen(wake: Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit = {}, partials: Boolean = !wake, onDone: (HeardRequest.Attempt) -> Unit) {
+    fun listen(wake: Boolean, onPartial: (String) -> Unit, onLevel: (Float) -> Unit = {}, onDone: (HeardRequest.Attempt) -> Unit) {
         cancel()
         // Waiting for the wake phrase never goes to the online recognizer: without the on-device one it doesn't listen.
         if (wake && wakeOnDevice() != OnDeviceWake.READY) {
@@ -108,7 +112,7 @@ class VoiceInput(context: Context) {
             override fun onResults(b: Bundle?) = finish(b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }, null)
             override fun onError(error: Int) = finish(emptyList(), error)
             override fun onPartialResults(b: Bundle?) {
-                if (id == session && partials) b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
+                if (id == session && !wake) b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }
                     ?.let { partial = it; spoke = true; onPartial(it) }
             }
             override fun onReadyForSpeech(params: Bundle?) {}
@@ -128,7 +132,7 @@ class VoiceInput(context: Context) {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
             .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, partials)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !wake)
         if (wake) intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true) // on-device anyway: never sent to a server
         // A request ends after a shorter pause than the default (recognizers that support it): the answer starts sooner.
         else intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
@@ -137,15 +141,84 @@ class VoiceInput(context: Context) {
         try { r.startListening(intent) } catch (e: RuntimeException) { finish(emptyList(), SpeechRecognizer.ERROR_CLIENT) }
     }
 
+    /** Waiting without start/stop sounds is possible: Android 13+, on-device recognizer, not yet refused by it. */
+    fun silentWaiting(): Boolean = Build.VERSION.SDK_INT >= 33 && quickEnds < 3 && wakeOnDevice() == OnDeviceWake.READY
+
+    /**
+     * Waits with one long on-device session fed by [SilentMic], so nothing beeps. [onText] gets what was heard, piece by
+     * piece ([final] = a whole utterance, otherwise while it is being said); [onEnd] runs if the session ends by itself
+     * (error code or null). False when it can't be done on this phone: nothing was started.
+     */
+    fun listenContinuously(onText: (texts: List<String>, final: Boolean) -> Unit, onEnd: (Int?) -> Unit): Boolean {
+        cancel()
+        if (Build.VERSION.SDK_INT < 33 || !silentWaiting() || !hasPermission()) return false
+        val source = SilentMic.open() ?: return false
+        val r = recognizer?.takeIf { recognizerOnDevice } ?: run {
+            recognizer?.destroy()
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(app).also { recognizer = it; recognizerOnDevice = true }
+        }
+        mic = source
+        val id = session
+        val startedAt = System.currentTimeMillis()
+        var heardSomething = false
+        fun deliver(b: Bundle?, final: Boolean) {
+            if (id != session) return
+            val texts = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }
+            if (texts.isEmpty()) return
+            heardSomething = true
+            quickEnds = 0
+            onText(texts, final)
+        }
+        fun end(error: Int?) {
+            if (id != session) return
+            session++
+            closeMic()
+            if (error != null && error in ON_DEVICE_UNSUPPORTED) { onDeviceUnavailable = true; destroyRecognizer() }
+            else if (!heardSomething && System.currentTimeMillis() - startedAt < 2_500) quickEnds++
+            else quickEnds = 0
+            onEnd(error)
+        }
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onPartialResults(b: Bundle?) = deliver(b, final = false)
+            override fun onSegmentResults(segmentResults: Bundle) = deliver(segmentResults, final = true)
+            override fun onEndOfSegmentedSession() = end(null)
+            override fun onResults(b: Bundle?) { deliver(b, final = true); end(null) }
+            override fun onError(error: Int) = end(error)
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "it-IT")
+            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName)
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, source.source)
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+            .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SilentMic.RATE)
+            .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+        try { r.startListening(intent) } catch (e: RuntimeException) { end(SpeechRecognizer.ERROR_CLIENT) }
+        return true
+    }
+
+    private fun closeMic() { mic?.close(); mic = null }
+
     /** Stops the current listening without a result. */
     fun cancel() {
         session++
+        closeMic()
         recognizer?.cancel()
     }
 
     /** Releases the recognizer (it's created again on the next [listen]), e.g. after it got stuck. */
     fun destroyRecognizer() {
         session++
+        closeMic()
         recognizer?.destroy()
         recognizer = null
     }
