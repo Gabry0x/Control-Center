@@ -21,7 +21,7 @@ class PlansTest {
         override suspend fun confirm(id: String?): PlanOutcome { calls += "confirm $id"; return PlanOutcome("Piano nel calendario") }
         override suspend fun cancel(): PlanOutcome { calls += "cancel"; return PlanOutcome("Annullato") }
         override suspend fun change(request: PlanChangeRequest): PlanOutcome { calls += request.action + " " + request.block; return PlanOutcome("Fatto") }
-        override suspend fun start(block: String?): PlanOutcome { calls += "start"; return PlanOutcome("Vado?", proposal = PlanProposal("p2", "start")) }
+        override suspend fun start(block: String?, project: String?): PlanOutcome { calls += if (project == null) "start" else "start $project"; return PlanOutcome("Vado?", proposal = PlanProposal("p2", "start")) }
         override suspend fun stop() = PlanOutcome("Vado?")
         override suspend fun restore() = PlanOutcome("Vado?")
     }
@@ -47,6 +47,10 @@ class PlansTest {
         plans.start(null)
         assertNull(plans.state.value.notice) // a proposal is shown as a card, not as a notice
         assertEquals(listOf("confirm p1", "done b", "start"), api.calls)
+        plans.startProject("fisica")
+        plans.pause()
+        plans.resume()
+        assertEquals(listOf("start fisica", "pause null", "resume null"), api.calls.drop(3))
         assertEquals("24:05", PlansController.clock(24 * 60 + 5))
     }
 }

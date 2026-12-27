@@ -67,14 +67,19 @@ public sealed class PlanningPlugin(PlanningService planning) : BuiltinPlugin
         yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "planning.change", Title = "Change the plan", Category = "planning", AiToolName = "change_plan", RequiredPermissions = new[] { P.ProjectsWrite },
-            Description = "Changes the plan when the user says so: done (finished a block), more_time (minutes), postpone (date), add (block = what, " +
-                          "minutes), remove, replan (reorganise), drop (cancel the whole plan). Also saves habits: always_keep apps, day_start, day_end, sundays.",
+            Description = "Changes the plan when the user says so: done (finished a block), more_time/less_time (minutes), retime (start/end times or minutes, " +
+                          "also of a proposal not yet confirmed), pause (minutes), resume, postpone (date), add (block = what, minutes), remove, replan, drop (whole plan). " +
+                          "Also saves habits: always_keep apps, day_start, day_end, sundays, work_minutes and break_minutes (0 = no breaks), lunch_start/lunch_end.",
             Parameters = new[]
             {
-                new ParameterSpec { Name = "action", Kind = ParameterKind.Enum, EnumValues = new[] { "done", "more_time", "postpone", "add", "remove", "replan", "drop", "preferences" }, Required = true },
+                new ParameterSpec { Name = "action", Kind = ParameterKind.Enum, EnumValues = new[] { "done", "more_time", "less_time", "retime", "pause", "resume", "postpone", "add", "remove", "replan", "drop", "preferences" }, Required = true },
                 Text("block", "Words of the block or plan; empty = the current one"),
                 Minutes("minutes", "Extra or real minutes"),
-                Text("date", "For postpone: YYYY-MM-DD or YYYY-MM-DDTHH:MM", max: 20),
+                Text("date", "For postpone/retime: YYYY-MM-DD or YYYY-MM-DDTHH:MM", max: 20),
+                Text("start", "For retime: HH:MM", max: 5), Text("end", "For retime: HH:MM", max: 5),
+                new ParameterSpec { Name = "work_minutes", Kind = ParameterKind.Integer, Min = 10, Max = 240 },
+                new ParameterSpec { Name = "break_minutes", Kind = ParameterKind.Integer, Min = 0, Max = 60 },
+                Text("lunch_start", "HH:MM or none", max: 5), Text("lunch_end", "HH:MM or none", max: 5),
                 Items("always_keep", "Apps never to close"),
                 Text("day_start", "HH:MM", max: 5), Text("day_end", "HH:MM", max: 5),
                 new ParameterSpec { Name = "sundays", Kind = ParameterKind.Boolean },
@@ -84,9 +89,10 @@ public sealed class PlanningPlugin(PlanningService planning) : BuiltinPlugin
             var action = ctx.RequireString("action");
             if (action == "preferences")
                 return Result(planning.Preferences(ctx.GetStringList("always_keep"), ctx.GetString("day_start"), ctx.GetString("day_end"),
-                    ctx.Parameters["sundays"] is null ? null : ctx.GetBool("sundays")));
+                    ctx.Parameters["sundays"] is null ? null : ctx.GetBool("sundays"), ctx.GetInt("work_minutes"), ctx.GetInt("break_minutes"),
+                    ctx.GetString("lunch_start"), ctx.GetString("lunch_end")));
             DateTime? date = DateTime.TryParse(ctx.GetString("date"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : null;
-            return Result(await planning.ChangeAsync(new PlanChange(action, ctx.GetString("block"), ctx.GetInt("minutes"), date), ct));
+            return Result(await planning.ChangeAsync(new PlanChange(action, ctx.GetString("block"), ctx.GetInt("minutes"), date, Clock(ctx.GetString("start")), Clock(ctx.GetString("end"))), ct));
         });
 
         yield return new DelegateActionHandler(new ActionTypeDescriptor
@@ -98,12 +104,13 @@ public sealed class PlanningPlugin(PlanningService planning) : BuiltinPlugin
         yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "planning.session", Title = "Start or stop working", Category = "planning", AiToolName = "work_session", RequiredPermissions = new[] { P.ProjectsWrite },
-            Description = "start: prepares the PC for a block (opens what is needed, closes the rest). stop: the user wants to stop (note = where they got to). " +
+            Description = "start: prepares the PC for a block or a project by name, also to switch from another (opens what is needed, closes the rest; minutes = how long). stop: the user wants to stop (note = where they got to). " +
                           "restore: reopens what was closed. Always only proposes; to change the list call it again with keep/close/apps.",
             Parameters = new[]
             {
                 new ParameterSpec { Name = "action", Kind = ParameterKind.Enum, EnumValues = new[] { "start", "stop", "restore" }, Required = true },
-                Text("block", "Words of the block; empty = the current one"),
+                Text("block", "Words of the block or project; empty = the current one"),
+                Minutes("minutes", "For start: how long, if the user said it"),
                 Items("keep", "Apps to leave open"), Items("close", "Apps to close too"), Items("apps", "Apps to open too"),
                 Text("note", "For stop: where the user got to", max: 300),
             },
@@ -111,9 +118,12 @@ public sealed class PlanningPlugin(PlanningService planning) : BuiltinPlugin
         {
             "stop" => planning.ProposeStop(ctx.GetString("note")),
             "restore" => planning.ProposeRestore(),
-            _ => await planning.ProposeStartAsync(ctx.GetString("block"), ctx.GetStringList("keep"), ctx.GetStringList("close"), ctx.GetStringList("apps"), ct),
+            _ => await planning.ProposeStartAsync(ctx.GetString("block"), ctx.GetStringList("keep"), ctx.GetStringList("close"), ctx.GetStringList("apps"), ct, ctx.GetInt("minutes")),
         }));
     }
+
+    private static TimeSpan? Clock(string? text) =>
+        TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out var t) && t >= TimeSpan.Zero && t < TimeSpan.FromHours(24) ? t : null;
 
     private static ActionResult Result(PlanReply r)
     {

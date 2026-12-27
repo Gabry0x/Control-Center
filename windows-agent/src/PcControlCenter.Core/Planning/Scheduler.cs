@@ -5,9 +5,11 @@ public sealed record WorkItem(string Title, int Minutes, string? TaskId = null);
 
 public sealed record Busy(DateTime Start, DateTime End);
 
-public sealed record DayRules(TimeSpan Start, TimeSpan End, bool Sundays, IReadOnlyList<int>? BestHours = null)
+public sealed record DayRules(TimeSpan Start, TimeSpan End, bool Sundays, IReadOnlyList<int>? BestHours = null, (TimeSpan From, TimeSpan To)? Lunch = null)
 {
-    public static DayRules From(PlanPreferences p) => new(Clock(p.DayStart, 9), Clock(p.DayEnd, 20), p.Sundays, Routine.BestHours(p));
+    public static DayRules From(PlanPreferences p) => new(Clock(p.DayStart, 9), Clock(p.DayEnd, 20), p.Sundays, Routine.BestHours(p),
+        TimeSpan.TryParse(p.LunchStart, System.Globalization.CultureInfo.InvariantCulture, out var a) && TimeSpan.TryParse(p.LunchEnd, System.Globalization.CultureInfo.InvariantCulture, out var b) && b > a
+            ? (a, b) : null);
 
     public static TimeSpan Clock(string? text, int fallbackHour) =>
         TimeSpan.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var t) && t >= TimeSpan.Zero && t <= TimeSpan.FromHours(24) ? t : TimeSpan.FromHours(fallbackHour);
@@ -50,6 +52,7 @@ public static class Scheduler
         if (day.DayOfWeek == DayOfWeek.Sunday && !rules.Sundays) return slots;
         var cursor = Max(day.Date + rules.Start, RoundUp(from, 15));
         var end = Min(day.Date + rules.End, until);
+        if (rules.Lunch is { } lunch) busy = busy.Append(new Busy(day.Date + lunch.From, day.Date + lunch.To));
         foreach (var b in busy.Where(b => b.End > cursor && b.Start < end).OrderBy(b => b.Start))
         {
             if (b.Start > cursor) slots.Add(new Busy(cursor, b.Start));

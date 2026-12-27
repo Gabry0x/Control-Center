@@ -72,7 +72,7 @@ fun ProjectsSection(online: Boolean, onNote: (id: String?, title: String) -> Uni
     BackHandler(enabled = state.openId != null) { pc.open(null) }
 
     if (!online) {
-        Text("Collega il PC: i progetti stanno nella cartella della memoria sul PC.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Collega il PC: i progetti e i piani stanno nella cartella della memoria sul PC.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -85,7 +85,14 @@ fun ProjectsSection(online: Boolean, onNote: (id: String?, title: String) -> Uni
         }
     }
     val open = state.open
-    if (open != null) ProjectView(open, onNote) else ProjectList()
+    // One project: its page. Otherwise what to do now beside the list (two columns on a tablet).
+    if (open != null) {
+        PlansNow(online, inside = true)
+        ProjectView(open, onNote)
+    } else PlansColumns(
+        main = { Column(verticalArrangement = Arrangement.spacedBy(Tokens.gap)) { PlansNow(online) } },
+        list = { Column(verticalArrangement = Arrangement.spacedBy(Tokens.gap)) { ProjectList() } },
+    )
     state.project?.let { ProjectDialog() }
     state.task?.let { if (open != null) TaskDialog() }
 }
@@ -97,6 +104,7 @@ private fun ProjectList() {
     val pc = LocalContainer.current.projects
     val state by pc.state.collectAsStateWithLifecycle()
     val today = remember { LocalDate.now() }
+    val plans by LocalContainer.current.plans.state.collectAsStateWithLifecycle()
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         ProjectStatus.entries.forEach { s -> FilterChip(selected = state.filter == s, onClick = { pc.setFilter(s) }, label = { Text(s.label) }) }
     }
@@ -128,8 +136,13 @@ private fun ProjectList() {
                 Text(ProjectsController.progress(p), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                 Text(ProjectsController.nextLine(p, today), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            plans.data.plans.firstOrNull { it.projectId == p.id }?.rows?.firstOrNull { !it.done }?.let {
+                Text("${it.day} · ${it.time}", style = MaterialTheme.typography.bodySmall, color = Tokens.cyan)
+            }
         }
     }
+    // Plans without a project (there is room for 200 projects) are not lost.
+    if (state.filter == ProjectStatus.ACTIVE) plans.data.plans.filter { plan -> state.projects.none { it.id == plan.projectId } }.forEach { PlanSummaryCard(it) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Salvati nella cartella della memoria (anche su Drive, se è lì). Aurora li vede quando ne parli.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
@@ -152,6 +165,10 @@ private fun ProjectView(p: ProjectInfo, onNote: (id: String?, title: String) -> 
     val today = remember { LocalDate.now() }
     var deleting by remember { mutableStateOf(false) }
     val g = pc.groups(p)
+    val plans = LocalContainer.current.plans
+    val planState by plans.state.collectAsStateWithLifecycle()
+    val mine = planState.data.plans.filter { it.projectId == p.id }
+    val rows = mine.flatMap { it.rows }
     TextButton(onClick = { pc.open(null) }) {
         Icon(Icons.AutoMirrored.Rounded.ArrowBack, null, modifier = Modifier.size(18.dp))
         Text("Progetti", modifier = Modifier.padding(start = 6.dp))
@@ -166,14 +183,23 @@ private fun ProjectView(p: ProjectInfo, onNote: (id: String?, title: String) -> 
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         p.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
     }
+    if (p.status == ProjectStatus.ACTIVE.wire && planState.data.session?.let { s -> rows.none { it.blockId == s.blockId } } != false) WorkButton(
+        rows.firstOrNull { !it.done }?.title ?: g.late.firstOrNull()?.title ?: g.todo.firstOrNull()?.title ?: p.name,
+        planState.busy, onClick = { scope.launch { plans.startProject(p.id) } })
+    mine.forEach { plan ->
+        plan.resume?.let { Text("Eri rimasto qui: $it", style = MaterialTheme.typography.bodySmall, color = Tokens.cyan) }
+    }
+    val materials = mine.flatMap { it.materials }
+    if (materials.isNotEmpty()) PccCard(Modifier.fillMaxWidth()) { PlanMaterials(materials) }
     OsActions {
         Button(onClick = pc::newTask, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
             Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
             Text("Aggiungi un'attività", modifier = Modifier.padding(start = 6.dp))
         }
     }
-    TaskGroup("In ritardo", Tokens.danger, g.late, today)
-    TaskGroup("Da fare", MaterialTheme.colorScheme.onSurfaceVariant, g.todo, today)
+    val times = rows.filter { !it.done && it.taskId != null }.groupBy { it.taskId!! }.mapValues { (_, r) -> r.joinToString(" e ") { "${it.day} · ${it.time}" } }
+    TaskGroup("In ritardo", Tokens.danger, g.late, today, times)
+    TaskGroup("Da fare", MaterialTheme.colorScheme.onSurfaceVariant, g.todo, today, times)
     TaskGroup("Fatte di recente", Tokens.ok, g.recentlyDone, today)
     // Memoria: the notes the project links ([[…]]) and those that talk about it (by words, and by meaning with EmbeddingGemma on the PC).
     val shown = related.orEmpty()
@@ -208,7 +234,7 @@ private fun ProjectView(p: ProjectInfo, onNote: (id: String?, title: String) -> 
 }
 
 @Composable
-private fun TaskGroup(title: String, tint: Color, tasks: List<ProjectTaskInfo>, today: LocalDate) {
+private fun TaskGroup(title: String, tint: Color, tasks: List<ProjectTaskInfo>, today: LocalDate, times: Map<String, String> = emptyMap()) {
     if (tasks.isEmpty()) return
     val pc = LocalContainer.current.projects
     val scope = LocalContainer.current.scope // a request goes on if the screen is left
@@ -225,6 +251,7 @@ private fun TaskGroup(title: String, tint: Color, tasks: List<ProjectTaskInfo>, 
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(ProjectsController.taskMeta(t, today), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                times[t.id]?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.cyan) }
             }
             if (!t.done) {
                 val pr = TaskPriority.of(t.priority)

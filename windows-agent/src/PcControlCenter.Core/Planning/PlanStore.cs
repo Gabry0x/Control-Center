@@ -61,6 +61,12 @@ public sealed class PlanPreferences
     /// <summary>Apps never closed when preparing the PC.</summary>
     public List<string> KeepOpen { get; set; } = new() { "spotify" };
     public List<WorkSample> Samples { get; set; } = new();
+    /// <summary>Minutes of work before a break inside a long session, and the break itself (0 = no breaks).</summary>
+    public int WorkMinutes { get; set; } = 50;
+    public int BreakMinutes { get; set; } = 10;
+    /// <summary>Kept free when planning; empty = no lunch break.</summary>
+    public string LunchStart { get; set; } = "13:00";
+    public string LunchEnd { get; set; } = "14:00";
 }
 
 /// <summary>The block being worked on now and what was done to the PC for it.</summary>
@@ -69,7 +75,15 @@ public sealed class WorkSession
     public string PlanId { get; set; } = "";
     public string BlockId { get; set; } = "";
     public DateTime Started { get; set; }
+    /// <summary>When the block ends, breaks included; a pause pushes it forward.</summary>
+    public DateTime EndsAt { get; set; }
     public string? TimerId { get; set; }
+    /// <summary>Since when the user is on a break they asked for.</summary>
+    public DateTime? PausedAt { get; set; }
+    /// <summary>Minutes of the breaks they asked for, already over.</summary>
+    public int PausedMinutes { get; set; }
+    /// <summary>Timers of the breaks inside the session.</summary>
+    public List<string> BreakTimers { get; set; } = new();
     /// <summary>Apps closed to make room, reopened by "rimetti come prima".</summary>
     public List<string> Closed { get; set; } = new();
     /// <summary>Apps opened that were not open before.</summary>

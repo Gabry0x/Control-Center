@@ -142,18 +142,18 @@ fun AuroraOsScreen() {
             OsModule.DOCUMENTI -> OsStatus(if (documents.model?.ready == true) "Modello sul PC pronto" else "Riassunti, scadenze, domande")
             OsModule.MEMORIA -> if (toReview > 0) OsStatus(count(toReview, "cosa da rivedere", "cose da rivedere"), true)
                 else OsStatus(memory.status?.let { count(it.count, "nota", "note") } ?: "Quello che Aurora ricorda")
-            OsModule.PROGETTI -> if (late.isNotEmpty()) OsStatus(count(late.size, "attività da fare oggi", "attività da fare oggi"), true)
-                else OsStatus(if (projects.loaded) count(projects.projects.count { ProjectStatus.of(it.status) == ProjectStatus.ACTIVE }, "progetto attivo", "progetti attivi") else "Progetti e attività")
+            OsModule.PROGETTI -> when {
+                plans.data.proposal != null -> OsStatus("Aspetta il tuo «vai»", true)
+                plans.data.session != null -> OsStatus("Sessione in corso", true)
+                plans.data.warnings.isNotEmpty() -> OsStatus(count(plans.data.warnings.size, "piano a rischio", "piani a rischio"), true)
+                late.isNotEmpty() -> OsStatus(count(late.size, "attività da fare oggi", "attività da fare oggi"), true)
+                else -> OsStatus(plans.data.next?.let { "${it.`when`} · ${it.title}" }
+                    ?: if (projects.loaded) count(projects.projects.count { ProjectStatus.of(it.status) == ProjectStatus.ACTIVE }, "progetto attivo", "progetti attivi") else "Progetti, orari e attività")
+            }
             OsModule.FRIGO -> if (expiring.isNotEmpty()) OsStatus(count(expiring.size, "in scadenza", "in scadenza"), true)
                 else OsStatus(if (fridge.loaded) count(fridge.items.size, "cosa in frigo", "cose in frigo") else "Scadenze del cibo")
             OsModule.CIRCUITI -> OsStatus(if (circuits.loaded && circuits.query.isEmpty()) count(circuits.items.size, "circuito", "circuiti") else "Schemi e montaggio")
             OsModule.LEZIONI -> OsStatus("Spiegate da Aurora")
-            OsModule.PIANI -> when {
-                plans.data.warnings.isNotEmpty() -> OsStatus(count(plans.data.warnings.size, "piano a rischio", "piani a rischio"), true)
-                plans.data.proposal != null -> OsStatus("Aspetta il tuo «vai»", true)
-                plans.data.session != null -> OsStatus("Sessione in corso", true)
-                else -> OsStatus(plans.data.next?.let { "${it.`when`} · ${it.title}" } ?: "Studio e lavoro organizzati")
-            }
         }
     }
     val todayItems = if (!online) emptyList() else buildList {
@@ -163,7 +163,7 @@ fun AuroraOsScreen() {
             add(OsToday("${a.project}: ${a.title}", if (a.daysLeft < 0) "in ritardo" else ProjectsController.whenText(a.due ?: "", today),
                 if (a.daysLeft < 0) Tokens.danger else Tokens.warn, OsModule.PROGETTI))
         }
-        plans.data.next?.takeIf { it.now }?.let { add(OsToday(it.title, "adesso", Tokens.violetLight, OsModule.PIANI)) }
+        plans.data.next?.takeIf { it.now }?.let { add(OsToday(it.title, "adesso", Tokens.violetLight, OsModule.PROGETTI)) }
         if (toReview > 0) add(OsToday(count(toReview, "cosa imparata da Aurora", "cose imparate da Aurora"), "da rivedere", Tokens.violetLight, OsModule.MEMORIA))
     }
 
@@ -203,7 +203,6 @@ fun AuroraOsScreen() {
                                     OsModule.FRIGO -> FridgeSection(online)
                                     OsModule.CIRCUITI -> CircuitsSection(online)
                                     OsModule.LEZIONI -> LessonsSection(online)
-                                    OsModule.PIANI -> PlansSection(online)
                                     null -> {
                                         if (!wide) Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text("Aurora OS", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))

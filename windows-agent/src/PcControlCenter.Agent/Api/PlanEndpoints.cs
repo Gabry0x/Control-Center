@@ -11,7 +11,7 @@ public static class PlanEndpoints
 {
     public sealed record ProposalRequest(string? Id);
     public sealed record ChangeRequest(string? Action, string? Block, int? Minutes, string? Date);
-    public sealed record StartRequest(string? Block);
+    public sealed record StartRequest(string? Block, string? Project = null, int? Minutes = null);
 
     public static void Map(RouteGroupBuilder secured)
     {
@@ -33,7 +33,7 @@ public static class PlanEndpoints
         }));
 
         secured.MapPost("/plans/start", (StartRequest body, PlanningService planning, CancellationToken ct) =>
-            Run(async () => Reply(await planning.ProposeStartAsync(body.Block, ct: ct))));
+            Run(async () => Reply(await planning.ProposeStartAsync(body.Project ?? body.Block, ct: ct, minutes: body.Minutes))));
 
         secured.MapPost("/plans/stop", (PlanningService planning) => Run(() => Task.FromResult(Reply(planning.ProposeStop()))));
         secured.MapPost("/plans/restore", (PlanningService planning) => Run(() => Task.FromResult(Reply(planning.ProposeRestore()))));

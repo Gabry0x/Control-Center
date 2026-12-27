@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DesktopWindows
@@ -79,12 +78,11 @@ enum class OsModule(val index: Int, val label: String, val icon: ImageVector, va
     PROGETTI(5, "Progetti", Icons.Rounded.Checklist, Color(0xFF4ADE80)),
     FRIGO(6, "Frigo", Icons.Rounded.Kitchen, Color(0xFFFBBF24)),
     CIRCUITI(7, "Circuiti", Icons.Rounded.Memory, Color(0xFF38BDF8)),
-    LEZIONI(8, "Lezioni", Icons.Rounded.School, Color(0xFFF472B6)),
-    PIANI(9, "Piani", Icons.Rounded.CalendarMonth, Color(0xFFA5B4FC));
+    LEZIONI(8, "Lezioni", Icons.Rounded.School, Color(0xFFF472B6));
 
     companion object {
         /** The order of the tiles and of the side menu. */
-        val shown = listOf(PIANI, AMBIENTI, FILE, DOCUMENTI, MEMORIA, PROGETTI, FRIGO, LEZIONI, CIRCUITI)
+        val shown = listOf(PROGETTI, AMBIENTI, FILE, DOCUMENTI, MEMORIA, FRIGO, LEZIONI, CIRCUITI)
         fun of(index: Int): OsModule? = entries.firstOrNull { it.index == index }
     }
 }

@@ -1,6 +1,18 @@
 package com.pcc.app.features.auroraos
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import com.pcc.app.ui.components.AuroraHologram
+import com.pcc.app.ui.components.AuroraMode
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -156,9 +168,11 @@ fun NextCard(next: PlanFocus, busy: Boolean, onStart: () -> Unit, onDone: () -> 
 fun SessionCard(
     session: PlanRunning, canRestore: Boolean, busy: Boolean,
     onDone: () -> Unit, onMoreTime: () -> Unit, onStuck: () -> Unit, onStop: () -> Unit, onRestore: () -> Unit,
+    onPause: () -> Unit = {}, onResume: () -> Unit = {},
 ) {
     var left by remember(session) { mutableIntStateOf(session.secondsLeft) }
-    LaunchedEffect(session) { while (left > 0) { delay(1000); left-- } }
+    var rest by remember(session) { mutableIntStateOf(session.breakSecondsLeft) }
+    LaunchedEffect(session) { while (!session.paused && left > 0) { delay(1000); left--; if (rest > 0) rest-- } }
     PccCard(Modifier.fillMaxWidth()) {
         HudLabel("Sessione in corso")
         Text(session.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(top = 4.dp))
@@ -167,12 +181,48 @@ fun SessionCard(
                 modifier = Modifier.size(150.dp), strokeWidth = 8.dp, color = Tokens.violetLight)
             Text(if (left > 0) PlansController.clock(left) else "Tempo finito", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
         }
+        val breakLine = when {
+            session.paused -> "In pausa: il tempo è fermo"
+            rest > 0 -> "Pausa: si riprende tra ${PlansController.clock(rest)}"
+            session.nextBreak != null -> "Prossima pausa alle ${session.nextBreak}" + if (session.end.isNotBlank()) " · finisci alle ${session.end}" else ""
+            session.end.isNotBlank() -> "Finisci alle ${session.end}"
+            else -> null
+        }
+        breakLine?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = if (session.paused || rest > 0) Tokens.cyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 10.dp))
+        }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Button(onClick = onDone, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text("Fatto, avanti") }
             OutlinedButton(onClick = onMoreTime, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text("Mi serve più tempo") }
+            OutlinedButton(onClick = if (session.paused) onResume else onPause, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(if (session.paused) "Riprendo" else "Pausa")
+            }
             OutlinedButton(onClick = onStuck, modifier = Modifier.heightIn(min = 48.dp)) { Text("Sono bloccato") }
             TextButton(onClick = onStop, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text("Voglio smettere") }
             if (canRestore) TextButton(onClick = onRestore, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text("Rimetti il PC come prima") }
         }
+    }
+}
+
+/** "Facciamo questo": the button that starts working on a project, with Aurora's own hologram. */
+@Composable
+fun WorkButton(what: String, busy: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        modifier.fillMaxWidth().clip(shape)
+            .background(Brush.horizontalGradient(listOf(Color(0xFF2A1B5C), Color(0xFF10131F))))
+            .border(1.dp, Tokens.violet, shape)
+            .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
+            .heightIn(min = 92.dp).padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AuroraHologram(AuroraMode.SPEAKING, { 0f }, Modifier.size(84.dp))
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text("Facciamo questo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(what, style = MaterialTheme.typography.bodySmall, color = Color(0xFFD9CCFF), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text("Preparo il PC", style = MaterialTheme.typography.bodySmall, color = Tokens.cyan, maxLines = 1)
+        }
+        Icon(Icons.Rounded.ChevronRight, null, tint = Tokens.cyan)
     }
 }

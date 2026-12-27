@@ -99,6 +99,16 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+### Aggiunto
+- Orari detti a voce: «facciamo dalle 11 alle 12 meno un quarto», «fino alle 18», «per 45 minuti», anche prima di confermare il piano.
+- Pause: dentro le sessioni lunghe (50 minuti di lavoro, 10 di stacco, modificabili), «faccio una pausa» e «riprendo»; pranzo tenuto libero nei piani.
+- Cambio di progetto a voce («adesso facciamo Fisica») o con «Facciamo questo»: il lavoro lasciato a metà torna in calendario.
+
+### Modificato
+- Aurora OS: Progetti e Piani sono una sola pagina; i passi di un piano diventano attività del progetto.
+
 ## [4.9.4] - 2026-12-27
 
 ### Aggiunto

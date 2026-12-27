@@ -231,4 +231,110 @@ public class PlanningTests
     {
         public Task<LlmReply> CompleteAsync(IReadOnlyList<JsonObject> messages, JsonArray tools, CancellationToken ct) => throw new LlmException("no AI in this test");
     }
+
+    private async Task<Setup> Committed()
+    {
+        var s = Make();
+        await s.Planning.ProposeAsync(Week(("Indice", 60), ("Capitolo", 60)), default);
+        await s.Planning.ConfirmAsync(null, default);
+        return s;
+    }
+
+    private static PlanBlock First(Setup s) => s.Planning.Store.Read(d => d.Plans.Single().Blocks.OrderBy(b => b.Start).First());
+
+    [Theory]
+    [InlineData("No guarda, facciamo dalle 11 alle 12 meno un quarto", 11, 0, 45)]
+    [InlineData("dalle undici e mezza alle 13", 11, 30, 90)]
+    [InlineData("facciamo alle 15", 15, 0, 60)]
+    [InlineData("facciamo l'indice dalle 16 alle 16 e 40", 16, 0, 40)]
+    public async Task Times_said_aloud_change_the_block(string said, int hour, int minute, int minutes)
+    {
+        var s = await Committed();
+        Assert.Equal(PcControlCenter.Core.Jarvis.ConfirmationAnswer.Other, PendingActions.Classify(said));
+        var r = await PlanPhrases.HandleAsync(s.Planning, said, default);
+        Assert.NotNull(r);
+        if (r!.Staged) await s.Planning.ConfirmAsync(null, default);
+        var block = s.Planning.Store.Read(d => d.Plans.Single().Blocks.Single(b => b.Title == "Indice"));
+        Assert.Equal(new TimeSpan(hour, minute, 0), block.Start.TimeOfDay);
+        Assert.Equal(minutes, block.Minutes);
+        Assert.Equal(block.End, s.Calendar.Events[block.EventId!].End);
+    }
+
+    [Fact]
+    public async Task Times_can_change_before_the_yes_and_other_sentences_are_left_alone()
+    {
+        var s = Make();
+        await s.Planning.ProposeAsync(Week(("Indice", 60), ("Capitolo", 60)), default);
+        var r = await PlanPhrases.HandleAsync(s.Planning, "no, dalle 11 alle 12 meno un quarto", default);
+        Assert.True(r!.Staged);
+        Assert.Contains("11:00", r.Say);
+        Assert.Contains("11:45", r.Say);
+        await s.Planning.ConfirmAsync(null, default);
+        Assert.Equal(45, First(s).Minutes);
+        foreach (var other in new[] { "ricordami alle 18 di chiamare", "facciamo la spesa alle 18", "accendi la luce alle 11", "che ore sono" })
+            Assert.Null(await PlanPhrases.HandleAsync(s.Planning, other, default));
+    }
+
+    [Fact]
+    public async Task A_long_session_has_breaks_and_a_pause_stops_the_clock()
+    {
+        var s = await Committed();
+        s.Clock.Now = new DateTimeOffset(First(s).Start, TimeSpan.Zero);
+        var proposal = await s.Planning.ProposeStartAsync(null, minutes: 120);
+        Assert.Contains("una pausa", proposal.Say);
+        await s.Planning.ConfirmAsync(null, default);
+        var start = s.Clock.Now.DateTime;
+        Assert.Contains(s.Timers.Set_.Values, t => t.Timer && t.At == start.AddMinutes(50) && t.Text.StartsWith("Pausa di"));
+        Assert.Contains(s.Timers.Set_.Values, t => t.Timer && t.At == start.AddMinutes(120) && t.Text.StartsWith("Tempo finito"));
+
+        s.Clock.Now = s.Clock.Now.AddMinutes(20);
+        Assert.NotNull(await PlanPhrases.HandleAsync(s.Planning, "faccio una pausa", default));
+        Assert.DoesNotContain(s.Timers.Set_.Values, t => t.Text.StartsWith("Tempo finito"));
+        s.Clock.Now = s.Clock.Now.AddMinutes(15);
+        var state = await s.Planning.StateAsync(default);
+        Assert.True((bool)state["session"]!["paused"]!);
+        Assert.Equal(100 * 60, (int)state["session"]!["secondsLeft"]!);
+
+        var back = await PlanPhrases.HandleAsync(s.Planning, "riprendo", default);
+        if (back!.Staged) await s.Planning.ConfirmAsync(null, default);
+        Assert.Contains(s.Timers.Set_.Values, t => t.At == start.AddMinutes(135) && t.Text.StartsWith("Tempo finito"));
+    }
+
+    [Fact]
+    public async Task Switching_project_keeps_what_was_left_and_a_project_without_a_plan_can_start()
+    {
+        var s = await Committed();
+        var other = s.Projects.Create("Fisica");
+        s.Projects.AddTask(other.Id, "Esercizi");
+        s.Clock.Now = new DateTimeOffset(First(s).Start, TimeSpan.Zero);
+        await s.Planning.ProposeStartAsync(null);
+        await s.Planning.ConfirmAsync(null, default);
+        s.Clock.Now = s.Clock.Now.AddMinutes(20);
+
+        var r = await PlanPhrases.HandleAsync(s.Planning, "ok, adesso facciamo Fisica, prepara tu", default);
+        Assert.True(r!.Staged);
+        Assert.Contains("Esercizi", r.Say);
+        Assert.Contains("Lascio «Indice»", r.Say);
+        var ok = await s.Planning.ConfirmAsync(null, default);
+        Assert.Contains("lo riprendi", ok.Say);
+        var (session, plans) = s.Planning.Store.Read(d => (d.Session!, d.Plans.ToList()));
+        Assert.Equal("Fisica", plans.Single(p => p.Id == session.PlanId).Title);
+        var left = plans.Single(p => p.Title != "Fisica").Blocks.Single(b => b.Title == "Indice");
+        Assert.Equal(40, left.Minutes);
+        Assert.True(left.Start >= s.Clock.Now.DateTime.AddMinutes(60));
+    }
+
+    [Fact]
+    public async Task Steps_are_project_tasks_and_a_tick_or_a_deleted_project_shows_in_the_plan()
+    {
+        var s = await Committed();
+        var project = s.Projects.Find("Relazione di prova")!;
+        Assert.Equal(new[] { "Indice", "Capitolo" }, project.Tasks.Select(t => t.Title));
+        s.Projects.UpdateTask(project.Id, project.Tasks[0].Id, done: true);
+        await s.Planning.StateAsync(default);
+        Assert.True(First(s).Done);
+        s.Projects.Delete(project.Id);
+        await s.Planning.StateAsync(default);
+        Assert.Empty(s.Planning.Store.Read(d => d.Plans.ToList()));
+    }
 }

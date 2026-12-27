@@ -1,8 +1,6 @@
 package com.pcc.app.features.auroraos
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -36,24 +34,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Piani in the Aurora OS tab: what to do now, the running session, the week and a box to tell Aurora something new.
- * On a wide screen (tablet) two columns; on a phone one.
+ * The top of Progetti: what to do now or the running session, what waits for "Vai", and a box to tell Aurora something.
+ * [inside] is the page of one project: only the proposal and the session.
  */
 @Composable
-fun PlansSection(online: Boolean) {
+fun PlansNow(online: Boolean, inside: Boolean = false) {
     val c = LocalContainer.current
     val plans = c.plans
     val state by plans.state.collectAsStateWithLifecycle()
     val ui by c.jarvis.ui.collectAsStateWithLifecycle()
+    val projects = c.projects
 
     // A change made by voice or in the chat shows here too, and the countdown is checked with the PC now and then.
     LaunchedEffect(online, ui.lines.size) { if (online) plans.load() }
     LaunchedEffect(online, state.data.session?.blockId) { while (online && state.data.session != null) { delay(30_000); plans.load() } }
+    // A plan writes its steps as tasks: the list below follows.
+    LaunchedEffect(online, state.data.plans) { if (online && state.loaded) projects.load() }
 
-    if (!online) {
-        Text("Collega il PC: i piani li tiene lui.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
+    if (!online) return
     if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     state.error?.let { Text(it, color = Tokens.warn, style = MaterialTheme.typography.bodyMedium) }
     state.notice?.let {
@@ -68,49 +66,43 @@ fun PlansSection(online: Boolean) {
         c.jarvis.submit(text)
     }
     fun change() {
-        input = "Cambia il piano: "
-        runCatching { focus.requestFocus() }
-    }
-
-    val main: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(Tokens.gap)) {
-            state.data.proposal?.let { p ->
-                PlanProposalCard(p, state.busy, state.answered[p.id], active = true,
-                    onConfirm = { c.scope.launch { plans.confirm(p.id) } }, onChange = ::change,
-                    onCancel = { c.scope.launch { plans.cancel(p.id) } })
-            }
-            val session = state.data.session
-            if (session != null) SessionCard(session, state.data.canRestore, state.busy,
-                onDone = { c.scope.launch { plans.done(session.blockId) } }, onMoreTime = { c.scope.launch { plans.moreTime(session.blockId) } },
-                onStuck = { tell("Sono bloccato su «${session.title}»: aiutami") }, onStop = { c.scope.launch { plans.stop() } },
-                onRestore = { c.scope.launch { plans.restore() } })
-            else state.data.next?.let { next ->
-                NextCard(next, state.busy, onStart = { c.scope.launch { plans.start(next.blockId) } },
-                    onDone = { c.scope.launch { plans.done(next.blockId) } }, onPostpone = { c.scope.launch { plans.postpone(next.blockId) } })
-            }
-            if (session == null && state.data.canRestore) OutlinedButton(onClick = { c.scope.launch { plans.restore() } }, enabled = !state.busy,
-                modifier = Modifier.heightIn(min = 48.dp)) { Text("Rimetti il PC come prima") }
-            state.data.warnings.forEach { Text(it, color = Tokens.warn, style = MaterialTheme.typography.bodyMedium) }
-
-            PccCard(Modifier.fillMaxWidth()) {
-                HudLabel("Nuovo piano o cambio")
-                OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth().padding(top = 6.dp).focusRequester(focus),
-                    placeholder = { Text("Cosa devi fare, ed entro quando?") }, maxLines = 4,
-                    trailingIcon = {
-                        IconButton(enabled = input.isNotBlank(), onClick = { tell(input.trim()); input = "" }) { Icon(Icons.AutoMirrored.Rounded.Send, "Manda ad Aurora") }
-                    })
-                Text("Puoi anche dirlo a voce ad Aurora: «ho due ore e devo finire la relazione».",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-                val reply = if (sent >= 0) ui.lines.drop(sent).lastOrNull { it.role == "assistant" } else null
-                reply?.let { Text(it.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp)) }
-            }
+        if (inside) c.scope.launch { state.data.proposal?.let { plans.cancel(it.id) } }
+        else {
+            input = "Cambia il piano: "
+            runCatching { focus.requestFocus() }
         }
     }
-    val list: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(Tokens.gap)) {
-            if (state.loaded && state.data.plans.isEmpty()) Text("Nessun piano aperto.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            state.data.plans.forEach { PlanSummaryCard(it) }
-        }
+
+    state.data.proposal?.let { p ->
+        PlanProposalCard(p, state.busy, state.answered[p.id], active = true,
+            onConfirm = { c.scope.launch { plans.confirm(p.id) } }, onChange = ::change,
+            onCancel = { c.scope.launch { plans.cancel(p.id) } })
     }
-    PlansColumns(main, list)
+    val session = state.data.session
+    if (session != null) SessionCard(session, state.data.canRestore, state.busy,
+        onDone = { c.scope.launch { plans.done(session.blockId) } }, onMoreTime = { c.scope.launch { plans.moreTime(session.blockId) } },
+        onStuck = { tell("Sono bloccato su «${session.title}»: aiutami") }, onStop = { c.scope.launch { plans.stop() } },
+        onRestore = { c.scope.launch { plans.restore() } },
+        onPause = { c.scope.launch { plans.pause() } }, onResume = { c.scope.launch { plans.resume() } })
+    if (inside) return
+    if (session == null) state.data.next?.let { next ->
+        NextCard(next, state.busy, onStart = { c.scope.launch { plans.start(next.blockId) } },
+            onDone = { c.scope.launch { plans.done(next.blockId) } }, onPostpone = { c.scope.launch { plans.postpone(next.blockId) } })
+    }
+    if (session == null && state.data.canRestore) OutlinedButton(onClick = { c.scope.launch { plans.restore() } }, enabled = !state.busy,
+        modifier = Modifier.heightIn(min = 48.dp)) { Text("Rimetti il PC come prima") }
+    state.data.warnings.forEach { Text(it, color = Tokens.warn, style = MaterialTheme.typography.bodyMedium) }
+
+    PccCard(Modifier.fillMaxWidth()) {
+        HudLabel("Dillo ad Aurora")
+        OutlinedTextField(input, { input = it }, Modifier.fillMaxWidth().padding(top = 6.dp).focusRequester(focus),
+            placeholder = { Text("Cosa devi fare, ed entro quando?") }, maxLines = 4,
+            trailingIcon = {
+                IconButton(enabled = input.isNotBlank(), onClick = { tell(input.trim()); input = "" }) { Icon(Icons.AutoMirrored.Rounded.Send, "Manda ad Aurora") }
+            })
+        Text("Anche a voce: «facciamo dalle 11 alle 12 meno un quarto», «adesso facciamo Fisica», «faccio una pausa».",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        val reply = if (sent >= 0) ui.lines.drop(sent).lastOrNull { it.role == "assistant" } else null
+        reply?.let { Text(it.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp)) }
+    }
 }

@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
 // ---- Wire models (shared/Protocol/api.md, "Piani") ---------------------------------------------------------------
 
 @Serializable
-data class PlanRow(val blockId: String = "", val day: String = "", val time: String = "", val title: String = "", val done: Boolean = false, val was: String? = null)
+data class PlanRow(val blockId: String = "", val day: String = "", val time: String = "", val title: String = "", val done: Boolean = false, val was: String? = null, val taskId: String? = null)
 
 @Serializable
 data class PlanMaterialInfo(val name: String = "", val found: Boolean = false, val where: String? = null)
@@ -39,11 +39,17 @@ data class PlanProposal(
 data class PlanFocus(val blockId: String = "", val title: String = "", val plan: String = "", val `when`: String = "", val minutes: Int = 0, val now: Boolean = false)
 
 @Serializable
-data class PlanRunning(val blockId: String = "", val title: String = "", val minutes: Int = 0, val secondsLeft: Int = 0)
+data class PlanRunning(
+    val blockId: String = "", val title: String = "", val minutes: Int = 0, val secondsLeft: Int = 0,
+    /** A break the user asked for: the countdown is stopped. */
+    val paused: Boolean = false, val end: String = "",
+    /** Above zero during one of the breaks inside the session. */
+    val breakSecondsLeft: Int = 0, val nextBreak: String? = null,
+)
 
 @Serializable
 data class PlanSummary(
-    val id: String = "", val title: String = "", val deadline: String = "", val done: Int = 0, val total: Int = 0,
+    val id: String = "", val projectId: String? = null, val title: String = "", val deadline: String = "", val done: Int = 0, val total: Int = 0,
     val rows: List<PlanRow> = emptyList(), val materials: List<PlanMaterialInfo> = emptyList(), val resume: String? = null,
 )
 
@@ -65,7 +71,7 @@ interface PlansApi {
     suspend fun confirm(id: String?): PlanOutcome
     suspend fun cancel(): PlanOutcome
     suspend fun change(request: PlanChangeRequest): PlanOutcome
-    suspend fun start(block: String?): PlanOutcome
+    suspend fun start(block: String?, project: String? = null): PlanOutcome
     suspend fun stop(): PlanOutcome
     suspend fun restore(): PlanOutcome
 }
@@ -101,6 +107,10 @@ class PlansController(private val api: () -> PlansApi?) {
     suspend fun moreTime(block: String, minutes: Int = 30) = call { it.change(PlanChangeRequest("more_time", block, minutes)) }
     suspend fun postpone(block: String) = call { it.change(PlanChangeRequest("postpone", block)) }
     suspend fun start(block: String?) = call { it.start(block) }
+    /** "Facciamo questo" on a project, also to switch from another. */
+    suspend fun startProject(id: String) = call { it.start(null, id) }
+    suspend fun pause() = call { it.change(PlanChangeRequest("pause")) }
+    suspend fun resume() = call { it.change(PlanChangeRequest("resume")) }
     suspend fun stop() = call { it.stop() }
     suspend fun restore() = call { it.restore() }
 

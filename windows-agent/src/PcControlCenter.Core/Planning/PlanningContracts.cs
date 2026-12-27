@@ -32,5 +32,6 @@ public sealed record PlanReply(string Say, bool Ok = true, bool Staged = false, 
 public sealed record PlanRequest(string Title, IReadOnlyList<(string Title, int Minutes)> Items, DateTime? Deadline = null, int? AvailableMinutes = null,
     IReadOnlyList<string>? Materials = null, IReadOnlyList<string>? Apps = null, bool UserEstimates = false, IReadOnlyList<string>? Searches = null);
 
-/// <param name="Action">done, more_time, postpone, add, remove, replan, drop.</param>
-public sealed record PlanChange(string Action, string? Block = null, int? Minutes = null, DateTime? Date = null);
+/// <param name="Action">done, more_time, less_time, retime, pause, resume, postpone, add, remove, replan, drop.</param>
+/// <param name="From">retime: the new start; <paramref name="To"/>: the new end. <paramref name="Minutes"/>: or how long.</param>
+public sealed record PlanChange(string Action, string? Block = null, int? Minutes = null, DateTime? Date = null, TimeSpan? From = null, TimeSpan? To = null);

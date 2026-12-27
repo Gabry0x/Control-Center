@@ -25,6 +25,7 @@ import com.pcc.app.features.auroraos.PlanProposalCard
 import com.pcc.app.features.auroraos.PlanSummaryCard
 import com.pcc.app.features.auroraos.PlansColumns
 import com.pcc.app.features.auroraos.SessionCard
+import com.pcc.app.features.auroraos.WorkButton
 import com.pcc.app.ui.components.AppBackdrop
 import com.pcc.app.ui.theme.PccTheme
 import com.pcc.app.data.ThemeMode
@@ -40,7 +41,7 @@ import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
-/** The Piani page on a phone, a small phone with large text and a tablet. Invented plan. */
+/** The cards of the Progetti page on a phone, a small phone with large text and a tablet. Invented plan. */
 @OptIn(ExperimentalTestApi::class)
 class PlansUiTest {
     private val out = File(System.getProperty("shots") ?: "build/shots").apply { mkdirs() }
@@ -69,11 +70,13 @@ class PlansUiTest {
                             main = {
                                 Column {
                                     PlanProposalCard(proposal, false, null, true, {}, {}, {})
-                                    SessionCard(PlanRunning("b", "Scrivere l'introduzione", 90, 3000), true, false, {}, {}, {}, {}, {})
+                                    SessionCard(PlanRunning("b", "Scrivere l'introduzione", 90, 3000, end = "18:30", nextBreak = "17:50"), true, false, {}, {}, {}, {}, {})
+                                    SessionCard(PlanRunning("c", "Esercizi di fisica", 90, 3000, paused = true), false, false, {}, {}, {}, {}, {})
+                                    WorkButton("Scrivere l'introduzione della relazione di laboratorio", false, {})
                                     NextCard(PlanFocus("b", "Scrivere l'introduzione", "Relazione di prova", "domani 17:00 – 18:30", 90), false, {}, {}, {})
                                 }
                             },
-                            list = { PlanSummaryCard(PlanSummary("x", "Relazione di prova", "consegna venerdì", 1, 2, rows)) },
+                            list = { PlanSummaryCard(PlanSummary("x", null, "Relazione di prova", "consegna venerdì", 1, 2, rows)) },
                         )
                     }
                 }
@@ -87,7 +90,7 @@ class PlansUiTest {
         mainClock.advanceTimeBy(500)
         ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(out, "$name.png"))
         // Every button fits inside the screen's width.
-        listOf("Vai: scrivi nel calendario", "Cambia", "Annulla").forEach {
+        listOf("Vai: scrivi nel calendario", "Cambia", "Annulla", "Riprendo", "Facciamo questo").forEach {
             val bounds = onNodeWithText(it).getBoundsInRoot()
             assertTrue(bounds.left >= 0.dp && bounds.right <= width.dp, "$it esce dallo schermo")
         }

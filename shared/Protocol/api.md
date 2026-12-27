@@ -199,13 +199,13 @@ Plans live in the memory folder (`progetti/piani.json`). Same authentication as 
 
 | Call | Body | Result |
 |---|---|---|
-| `GET /plans` | | `{next, session, canRestore, warnings[], proposal, plans[{id,title,deadline,done,total,rows,materials,resume}]}` |
+| `GET /plans` | | `{next, session{blockId,title,minutes,secondsLeft,paused,end,breakSecondsLeft,nextBreak}, canRestore, warnings[], proposal, plans[{id,projectId,title,deadline,done,total,rows,materials,resume}]}` |
 | `POST /plans/confirm` | `{id}` | runs the waiting proposal («vai»): `{say, ok}` |
 | `POST /plans/cancel` | | drops it |
-| `POST /plans/change` | `{action, block, minutes, date}` (done, more_time, postpone, add, remove, replan, drop) | `{say, ok, proposal}` |
-| `POST /plans/start`, `/plans/stop`, `/plans/restore` | `{block}` for start | a proposal: nothing happens before `confirm` |
+| `POST /plans/change` | `{action, block, minutes, date}` (done, more_time, less_time, pause, resume, postpone, add, remove, replan, drop) | `{say, ok, proposal}` |
+| `POST /plans/start`, `/plans/stop`, `/plans/restore` | `{block, project, minutes}` for start (all optional) | a proposal: nothing happens before `confirm` |
 
-A proposal is `{id, kind, title, subtitle, say, rows[{blockId,day,time,title,done,was}], materials, leftOut, open, close, keep, confirm}`.
+A proposal is `{id, kind, title, subtitle, say, rows[{blockId,day,time,title,done,was,taskId}], materials, leftOut, open, close, keep, confirm}`.
 Aurora's chat line carries it as `plan`.
 
 ## Notifiche (`/push`, module `com.pcc.reminders`)

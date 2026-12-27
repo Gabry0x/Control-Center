@@ -1679,7 +1679,7 @@ public sealed class JarvisAssistant
         if (Has("make_plan"))
             guide.AppendLine("- Organizzare studio e lavoro (\"devo fare X entro…\", \"ho due ore, sono disperso\"): decidi tu, senza raffiche di domande: spezza il lavoro " +
                              "in passi con i minuti, indica app, materiali e ricerche utili e chiama make_plan. Poi di' in breve la proposta e chiedi \"Vado?\": " +
-                             "non è fatto finché non risponde sì. Modifiche = change_plan o work_session.");
+                             "non è fatto finché non risponde sì. Modifiche = change_plan (orari detti a voce = retime, pause = pause/resume) o work_session.");
         if (Has("list_fridge"))
             guide.AppendLine("- Frigo: \"cosa scade prima\", \"cosa c'è nel frigo\" = list_fridge; \"ho finito il latte\", \"ho buttato lo yogurt\" = remove_fridge_item; " +
                              "\"ho messo in frigo la mozzarella, scade il 28\" = add_fridge_item con la data AAAA-MM-GG (anno: il prossimo che non sia passato). Non è una nota in memoria.");

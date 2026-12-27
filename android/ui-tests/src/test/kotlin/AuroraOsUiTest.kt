@@ -57,7 +57,6 @@ class AuroraOsUiTest {
         OsModule.PROGETTI -> OsStatus("1 attività da fare oggi", true)
         OsModule.LEZIONI -> OsStatus("Spiegate da Aurora")
         OsModule.CIRCUITI -> OsStatus("2 circuiti")
-        OsModule.PIANI -> OsStatus("oggi 15:00 · Indice")
     }
 
     private val today = listOf(
