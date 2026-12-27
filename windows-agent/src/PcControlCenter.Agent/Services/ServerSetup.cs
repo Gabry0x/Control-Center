@@ -28,14 +28,21 @@ public static class ServerSetup
             if (!view.Available) return ActionResult.Fail("La vista dal vivo non è installata su questo server");
             try { await openBrowser(ct); }
             catch (InvalidOperationException e) { return ActionResult.Fail(e.Message); }
-            var url = viewBase() + view.NewLink();
-            var action = new ActionDefinition { Type = "web.open", Parameters = new JsonObject { ["url"] = url } };
-            var opened = await pc.ExecuteAsync(action, ActionSource.User, confirmed: true, ct);
-            return opened.IsSuccess
-                ? ActionResult.Ok("Ho aperto sul PC il browser del server, dal vivo (la prima volta il browser del PC avvisa del certificato: è quello del tuo server)")
-                : ActionResult.Ok("Il PC non è raggiungibile: dai all'utente l'indirizzo in url, da aprire con un dispositivo di casa (vale due ore)",
-                    new JsonObject { ["url"] = url });
+            return await ShowOnPcAsync(pc, view, viewBase, ct);
         }));
+    }
+
+    /// <summary>The server's screen, live, in the main PC's browser; when the PC is off, the address for another device.</summary>
+    public static async Task<ActionResult> ShowOnPcAsync(MainPc pc, LiveView view, Func<string> viewBase, CancellationToken ct)
+    {
+        if (!view.Available) return ActionResult.Fail("La vista dal vivo non è installata su questo server");
+        var url = viewBase() + view.NewLink();
+        var action = new ActionDefinition { Type = "web.open", Parameters = new JsonObject { ["url"] = url } };
+        var opened = await pc.ExecuteAsync(action, ActionSource.User, confirmed: true, ct);
+        return opened.IsSuccess
+            ? ActionResult.Ok("Ho aperto sul PC il browser del server, dal vivo (la prima volta il browser del PC avvisa del certificato: è quello del tuo server)")
+            : ActionResult.Ok("Il PC non è raggiungibile: dai all'utente l'indirizzo in url, da aprire con un dispositivo di casa (vale due ore)",
+                new JsonObject { ["url"] = url });
     }
 
     public static bool IsCommand(string[] args) => args.Length > 0 && args[0] is "link" or "pair" or "callback" or "import" or "password";

@@ -385,6 +385,28 @@ public static partial class IntentRouter
             S(("query", q), ("engine", EngineName(engine)), ("browser", m.Groups["b"].Value)));
     }
 
+    private static readonly Dictionary<string, string> SignInSites = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["temu"] = "https://www.temu.com", ["ebay"] = "https://www.ebay.it", ["zalando"] = "https://www.zalando.it",
+        ["booking"] = "https://www.booking.com", ["aliexpress"] = "https://it.aliexpress.com", ["subito"] = "https://www.subito.it",
+    };
+
+    /// <summary>"Accedi a mano (a Temu)": null when the request is not that; otherwise the address, or empty.</summary>
+    public static string? ManualSignIn(string text)
+    {
+        var t = text.ToLowerInvariant().Replace('’', '\'').Trim().TrimEnd('.', '!', '?');
+        var m = Regex.Match(t, @"^(?:aurora,? )?(?:(?:voglio|devo|fammi) )?(?:accedi|accedere|fai (?:l'|l )?accesso|fare (?:l'|l )?accesso|accesso|login)(?: a mano| manualmente)(?: (?:a|ad|al|su|in|con|per) (?<s>[a-z0-9.\-/: ]+))?$", O);
+        if (!m.Success) m = Regex.Match(t, @"^(?:aurora,? )?(?:(?:voglio|devo|fammi) )?(?:accedi|accedere|fai (?:l'|l )?accesso|fare (?:l'|l )?accesso) (?:a|ad|al|su|in) (?<s>[a-z0-9.\-/: ]+?) (?:a mano|manualmente)$", O);
+        if (!m.Success) return null;
+        var site = m.Groups["s"].Value.Trim();
+        if (site.Length == 0) return "";
+        if (site == "google") return "https://accounts.google.com";
+        if (KnownSites.TryGetValue(site, out var known) || SignInSites.TryGetValue(site, out known)) return known;
+        if (site.Contains('.') && !site.Contains(' ')) return site;
+        // Guessing an address could land on someone else's: search for it instead.
+        return "https://duckduckgo.com/?q=" + Uri.EscapeDataString(site + " accedi");
+    }
+
     private static IntentPlan? OfficialSite(string t)
     {
         var m = Regex.Match(t, @"^(?:trova|trovami|cerca|cercami|apri|aprimi|vai (?:su|al)|portami (?:su|al)|mostrami|qual e|qual è|dimmi)\s+(?:il\s+|l')?sito\s+(?:web\s+|internet\s+)?(?:ufficiale\s+)?(?:di|del|della|dello|dell'|degli|delle|dei)\s*(?<x>.+)$", O);

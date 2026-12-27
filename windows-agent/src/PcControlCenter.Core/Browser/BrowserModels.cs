@@ -35,6 +35,8 @@ public interface IBrowserLauncher
     /// <summary>A browser Aurora can drive is installed.</summary>
     bool IsAvailable { get; }
     Task<IBrowserSession> LaunchAsync(CancellationToken ct);
+    /// <summary>An ordinary window on Aurora's profile for the user to sign in: nothing drives it.</summary>
+    Task SignInAsync(Uri? site, CancellationToken ct);
 }
 
 public sealed record BrowserField(string Label, string Value);

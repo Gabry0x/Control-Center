@@ -93,6 +93,7 @@ public static class ToolSelector
         (Rx(@"\b(?:schermo|schermata|screenshot|errore|monitor)\b"), Array.Empty<string>(), new[] { "look_at_screen" }),
         // On the server: "accendi il PC", "fammi vedere le schede / il carrello".
         (Rx(WakeWords), Array.Empty<string>(), new[] { "wake_pc" }),
+        (Rx(@"\bacced\w+|\baccesso\b|\blog ?in\b|loggar"), Array.Empty<string>(), new[] { "sign_in_browser" }),
         (Rx(ShowBrowserWords), Array.Empty<string>(), new[] { "show_browser_on_pc" }),
     };
 

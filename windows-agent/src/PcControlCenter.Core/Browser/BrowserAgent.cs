@@ -38,7 +38,8 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         "in italiano, in poche frasi, con ciò che hai trovato o fatto (senza inventare). Se la pagina chiede un controllo " +
         "umano (captcha, \"non sono un robot\") non provare a risolverlo: usa ask_user. Appena vedi qualcosa di utile scrivi " +
         "in found il meglio trovato finora, con i dati (nome, prezzo, voto): le pagine precedenti non le rivedi, e se il " +
-        "compito si ferma è quello che l'utente riceve. Se una strada non funziona provane un'altra.";
+        "compito si ferma è quello che l'utente riceve. Se una strada non funziona provane un'altra. Non fare accessi (login): " +
+        "se serve un account, usa finish e di' all'utente di chiederti «accedi a mano a» quel sito.";
 
     private sealed class Run
     {
@@ -282,7 +283,7 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             if (BrowserGuard.IsSecretField(element))
             {
                 return new("", new BrowserOutcome(false, $"Su {Host(page.Url)} c'è il campo «{element.Name}», che non compilo io (password, carte, documenti). " +
-                    "La finestra è aperta sul PC: compilalo tu, poi se serve richiedimelo.", 0));
+                    "La finestra è aperta sul PC: compilalo tu, poi se serve richiedimelo. Per un accesso dimmi «accedi a mano».", 0));
             }
             var text = args["text"]?.ToString() ?? "";
             if (call.Name == "choose")

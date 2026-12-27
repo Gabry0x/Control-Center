@@ -55,6 +55,12 @@ if (mainPc is not null || !string.IsNullOrWhiteSpace(options.BrowserArguments))
             InUse = () => liveView?.Watching > 0,
         },
     };
+if (mainPc is not null)
+    platform = platform with
+    {
+        BrowserSignInOpened = ct => ServerSetup.ShowOnPcAsync(mainPc, liveView!,
+            () => $"{(options.UseHttps ? "https" : "http")}://{(string.IsNullOrWhiteSpace(options.PublicHost) ? PairingUri.LocalAddress() : options.PublicHost.Trim())}:{options.Port}", ct),
+    };
 var smartHome = PcControlCenter.Plugins.SmartHome.SmartHomeService.CreateDefault(options.DataDirectory,
     new ProtectedSecretVault(Path.Combine(options.DataDirectory, "smarthome", "secrets.bin")));
 var spotify = new PcControlCenter.Plugins.Media.SpotifyAccount(new ProtectedSecretVault(Path.Combine(options.DataDirectory, "spotify", "secrets.bin")), platform.Shell);
@@ -303,7 +309,12 @@ if (mainPc is not null)
     mainPc.Confirm = (question, ct) => jarvisConfirmations.ConfirmAsync("Conferma per il PC", question, PcControlCenter.Core.Actions.RiskLevel.Sensitive, ct);
     ServerSetup.RegisterActions(app.Services.GetRequiredService<ActionEngine>(), mainPc, liveView!,
         () => $"{(options.UseHttps ? "https" : "http")}://{PublicHost()}:{options.Port}", serverBrowser!.ShowAsync);
-    Chooser.Map(app, new WebDoor(options.DataDirectory), liveView!, options.VelxioUrl, serverBrowser!.ShowAsync);
+    // The page's browser button is for signing in: an ordinary window, unless Aurora is working in hers.
+    Chooser.Map(app, new WebDoor(options.DataDirectory), liveView!, options.VelxioUrl, async ct =>
+    {
+        try { await serverBrowser!.SignInAsync(null, ct); }
+        catch (InvalidOperationException) { await serverBrowser!.ShowAsync(ct); }
+    });
     app.Lifetime.ApplicationStopping.Register(() => serverBrowser!.ShutdownAsync().Wait(TimeSpan.FromSeconds(8)));
 }
 

@@ -24,7 +24,9 @@ public sealed class CdpBrowserLauncher(string profileDirectory, Func<string?>? e
     public Func<bool>? InUse { get; init; }
     private CancellationTokenSource? _idle;
 
-    private void StartIdleClose(CdpSession session)
+    private void StartIdleClose(CdpSession session) => StartIdleClose(() => session.Alive, session.ShutdownAsync);
+
+    private void StartIdleClose(Func<bool> alive, Func<Task> close)
     {
         if (CloseAfterIdle is not { } idle) return;
         _idle?.Cancel();
@@ -35,13 +37,13 @@ public sealed class CdpBrowserLauncher(string profileDirectory, Func<string?>? e
             {
                 var since = Environment.TickCount64;
                 var step = TimeSpan.FromMilliseconds(Math.Clamp(idle.TotalMilliseconds / 10, 20, 15_000));
-                while (session.Alive && Environment.TickCount64 - since < idle.TotalMilliseconds)
+                while (alive() && Environment.TickCount64 - since < idle.TotalMilliseconds)
                 {
                     await Task.Delay(step, cancel.Token);
                     if (InUse?.Invoke() == true) since = Environment.TickCount64;
                 }
                 cancel.Token.ThrowIfCancellationRequested();
-                await session.ShutdownAsync();
+                await close();
             }
             catch (OperationCanceledException) { }
         });
@@ -62,6 +64,62 @@ public sealed class CdpBrowserLauncher(string profileDirectory, Func<string?>? e
     }
 
     private CdpSession? _live;
+    private Process? _process;
+    /// <summary>The window of "accedi a mano": an ordinary browser, which this code does not drive.</summary>
+    private Process? _manual;
+    private bool ManualOpen => _manual is { HasExited: false };
+
+    /// <summary>
+    /// Opens Aurora's profile in an ordinary window, with nothing controlling it, for the user to sign in: Google and
+    /// others refuse a sign-in in a browser driven by a program. What is signed in there stays for Aurora's tasks.
+    /// </summary>
+    public async Task SignInAsync(Uri? site, CancellationToken ct)
+    {
+        await _starting.WaitAsync(ct);
+        try
+        {
+            var exe = Executable ?? throw new InvalidOperationException("Chrome o Edge non trovato");
+            if (_live is { Alive: true, Busy: true }) throw new InvalidOperationException("Sto usando il browser: aspetta che finisca e richiedimelo.");
+            // Two browsers cannot share a profile: the driven one saves and closes first.
+            if (!ManualOpen)
+            {
+                await ShutdownAsync();
+                await ExitedAsync(_process, ct);
+            }
+            Directory.CreateDirectory(profileDirectory);
+            KeepSignedIn();
+            var start = new ProcessStartInfo { UseShellExecute = false, FileName = exe };
+            foreach (var a in new[] { "--user-data-dir=" + profileDirectory, "--no-first-run", "--no-default-browser-check",
+                         "--disable-sync", "--disable-background-mode" }.Concat(ExtraArguments))
+                start.ArgumentList.Add(a);
+            if (site is not null) start.ArgumentList.Add(site.AbsoluteUri);
+            var process = Process.Start(start) ?? throw new InvalidOperationException("Il browser non si è avviato");
+            // With the window already open, the new process only hands it the address and ends.
+            if (ManualOpen) return;
+            _manual = process;
+            if (CloseAfterIdle is not null) StartIdleClose(() => ManualOpen, () => CloseManualAsync(CancellationToken.None));
+        }
+        catch (System.ComponentModel.Win32Exception) { throw new InvalidOperationException("Il browser non si è avviato"); }
+        finally { _starting.Release(); }
+    }
+
+    /// <summary>Asks the sign-in window to close, so that it saves what was signed in.</summary>
+    private async Task CloseManualAsync(CancellationToken ct)
+    {
+        if (_manual is not { HasExited: false } manual) return;
+        if (OperatingSystem.IsWindows()) manual.CloseMainWindow();
+        else { using var term = Process.Start("kill", new[] { "-TERM", manual.Id.ToString() }); }
+        await ExitedAsync(manual, ct);
+    }
+
+    private static async Task ExitedAsync(Process? process, CancellationToken ct)
+    {
+        if (process is null) return;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        try { await process.WaitForExitAsync(timeout.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+    }
 
     /// <summary>
     /// The browser is driven through a pair of private pipes handed to it when it starts: there is no network port, so
@@ -80,7 +138,7 @@ public sealed class CdpBrowserLauncher(string profileDirectory, Func<string?>? e
     /// <summary>Opens the window for the user (to sign in to sites), if it is not already there.</summary>
     public async Task ShowAsync(CancellationToken ct)
     {
-        if (_live is { Alive: true }) return;
+        if (_live is { Alive: true } || ManualOpen) return;
         var session = await LaunchAsync(ct);
         session.KeepOpen = true;
         await session.DisposeAsync();
@@ -90,6 +148,7 @@ public sealed class CdpBrowserLauncher(string profileDirectory, Func<string?>? e
     public async Task ShutdownAsync()
     {
         _idle?.Cancel();
+        await CloseManualAsync(CancellationToken.None);
         if (_live is { } session) await session.ShutdownAsync();
     }
 
@@ -114,6 +173,14 @@ public sealed class CdpBrowserLauncher(string profileDirectory, Func<string?>? e
     private async Task<IBrowserSession> StartAsync(CancellationToken ct)
     {
         _idle?.Cancel();
+        if (ManualOpen)
+        {
+            // On the server nobody may be able to close it: a new task means the sign-in is over. On the PC it is the
+            // user's window, and they close it.
+            if (CloseAfterIdle is null)
+                throw new InvalidOperationException("Hai aperta la finestra di accesso di Aurora: quando hai finito chiudila e richiedimelo.");
+            await CloseManualAsync(ct);
+        }
         // A window left open for the user by an earlier task is used again.
         if (_live is { Alive: true } running)
         {
@@ -150,7 +217,7 @@ public sealed class CdpBrowserLauncher(string profileDirectory, Func<string?>? e
         session.LeftOpen = () => StartIdleClose(session);
         try
         {
-            using var process = Process.Start(start);
+            _process = Process.Start(start);
             toBrowser.DisposeLocalCopyOfClientHandle();
             fromBrowser.DisposeLocalCopyOfClientHandle();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -178,6 +245,8 @@ internal sealed class CdpSession(Stream input, Stream output, Func<Uri, Cancella
     private long _postUntil;
 
     public bool KeepOpen { get; set; }
+    /// <summary>A task is using it right now.</summary>
+    public bool Busy { get; private set; }
     /// <summary>The window was already open (left to the user): only the tab of this task is closed.</summary>
     public bool Reused { get; set; }
     public void AllowFormPost(TimeSpan? window = null) =>
@@ -216,6 +285,7 @@ internal sealed class CdpSession(Stream input, Stream output, Func<Uri, Cancella
     public async Task BeginAsync(CancellationToken ct)
     {
         KeepOpen = false;
+        Busy = true;
         _hosts.Clear();
         var created = await SendAsync("Target.createTarget", new JsonObject { ["url"] = "about:blank" }, ct, root: true);
         _target = created["targetId"]!.ToString();
@@ -424,6 +494,7 @@ internal sealed class CdpSession(Stream input, Stream output, Func<Uri, Cancella
 
     public async ValueTask DisposeAsync()
     {
+        Busy = false;
         if (!Alive) return;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         if (KeepOpen)

@@ -8,7 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
-| [4.9.6](#496---2026-12-27) | 2026-12-27 | Aggiornamento dell'app più leggero e che riprende se cade; il server ritenta un aggiornamento interrotto |
+| [4.9.6](#496---2026-12-27) | 2026-12-27 | Aggiornamento dell'app più leggero e che riprende se cade; il server ritenta un aggiornamento interrotto; accesso a mano nel browser di Aurora |
 | [4.9.5](#495---2026-12-27) | 2026-12-27 | Progetti e piani in una pagina; orari e pause a voce, cambio di progetto |
 | [4.9.4](#494---2026-12-27) | 2026-12-27 | Aurora organizza studio e lavoro (piani con orari, PC preparato, sessioni); niente più suoni del microfono in continuazione |
 | [4.9.3](#493---2026-12-27) | 2026-12-27 | Parlare con Aurora: botta e risposta, «basta» per fermarla, basta il nome |
@@ -102,6 +102,12 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
 ## [4.9.6] - 2026-12-27
+
+### Aggiunto
+- «Accedi a mano» (o «accedi a mano a Temu»): apre il profilo del browser di Aurora in una finestra normale, non comandata
+  da Aurora, dove fai tu l'accesso, anche con Google (nel browser comandato Google risponde «This browser or app may not
+  be secure»). Quando hai finito chiudi la finestra: l'accesso resta per le ricerche di Aurora. Sul server Linux il
+  pulsante «Browser di Aurora» della pagina apre questa finestra.
 
 ### Corretto
 - Aggiornamento dell'app: l'APK arriva direttamente da GitHub (dal PC se GitHub non risponde) e un download

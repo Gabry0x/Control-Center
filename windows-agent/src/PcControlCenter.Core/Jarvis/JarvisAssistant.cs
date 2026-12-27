@@ -524,6 +524,12 @@ public sealed class JarvisAssistant
             return o.Ok ? ("Ok, non spengo più il PC.", true) : (Composer.Say(Situation.Failure, Slots.Of(("reason", Explain(o.Message)))), false);
         }
         if (Phrases?.Match(text) is { } phrase) return await RunPhraseAsync(phrase, ct);
+        // "accedi a mano a Temu": the sign-in window, with no AI in between.
+        if (IntentRouter.ManualSignIn(text) is { } where && ToolCatalog.Build(_engine.GetDescriptors()).Any(t => t.Name == "sign_in_browser"))
+        {
+            var o = await ExecuteNamedAsync("sign_in_browser", where.Length > 0 ? new JsonObject { ["site"] = where } : new JsonObject(), "local", ct);
+            return (o.Message, o.Ok);
+        }
         // "cosa faccio adesso?", "iniziamo", "ho finito", "mi serve più tempo": the plan is on this PC, no AI needed.
         if (Planning is not null && await PcControlCenter.Core.Planning.PlanPhrases.HandleAsync(Planning, text, ct) is { } planned)
             return (planned.Say, planned.Ok);

@@ -71,6 +71,7 @@ public sealed class BrowserTests
         public bool Disposed;
         public bool IsAvailable => true;
         public bool DiesOnce;
+        public Task SignInAsync(Uri? site, CancellationToken ct) { Did.Add("sign in " + site?.Host); return Task.CompletedTask; }
         public Task<IBrowserSession> LaunchAsync(CancellationToken ct) { Alive = true; return Task.FromResult<IBrowserSession>(this); }
         public Task OpenAsync(Uri url, CancellationToken ct)
         {
@@ -311,6 +312,7 @@ public sealed class BrowserTests
         if (Environment.GetEnvironmentVariable("PCC_BROWSER") is not { Length: > 0 } exe) return;
         var port = 18000 + Random.Shared.Next(1000);
         var posts = new List<string>();
+        var gets = new List<string>();
         using var server = new HttpListener { Prefixes = { $"http://127.0.0.1:{port}/" } };
         server.Start();
         _ = Task.Run(async () =>
@@ -318,6 +320,8 @@ public sealed class BrowserTests
             while (server.IsListening)
             {
                 var ctx = await server.GetContextAsync();
+                gets.Add(ctx.Request.Url!.AbsolutePath + " " + ctx.Request.Headers["Cookie"]);
+                if (ctx.Request.Url.AbsolutePath == "/") ctx.Response.Headers["Set-Cookie"] = "visto=si; Max-Age=600; Path=/";
                 if (ctx.Request.HttpMethod == "POST") posts.Add(new StreamReader(ctx.Request.InputStream).ReadToEnd());
                 var html = ctx.Request.Url!.AbsolutePath switch
                 {
@@ -392,6 +396,17 @@ public sealed class BrowserTests
         Assert.True(BrowserGuard.IsAddToCart(cart));
         Assert.False(BrowserGuard.NeedsConfirmation(cart, page, typed: false));
         Assert.True(BrowserGuard.NeedsConfirmation(cart, page, typed: true));
+
+        // "Accedi a mano": an ordinary window on the same profile. Aurora is done with hers first.
+        await browser.DisposeAsync();
+        var before = gets.Count;
+        await launcher.SignInAsync(new Uri(home, "account"), default);
+        for (var i = 0; i < 100 && !gets.Skip(before).Any(g => g.StartsWith("/account")); i++) await Task.Delay(100);
+        Assert.Contains(gets.Skip(before), g => g == "/account visto=si"); // signed in on one, known to the other
+        // On the PC the user closes it; a task meanwhile says so.
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => launcher.LaunchAsync(default));
+        Assert.Contains("chiudila", refused.Message);
+        await launcher.ShutdownAsync();
 
         // Left to the user: the window stays, unchecked, and the next task uses it again.
         browser.KeepOpen = true;

@@ -10,7 +10,7 @@ namespace PcControlCenter.Plugins.Browser;
 /// goes to the user only: it comes from web pages, so the chat's model, which can use mail and files, never reads it.
 /// </summary>
 public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> llm, Func<BrowserQuestion, CancellationToken, Task<bool>>? confirm,
-    Action<BrowserProgress>? progress = null) : BuiltinPlugin
+    Action<BrowserProgress>? progress = null, Func<CancellationToken, Task<ActionResult>>? signInOpened = null) : BuiltinPlugin
 {
     public const string PluginId = "com.pcc.browser";
     protected override string Id => PluginId;
@@ -27,10 +27,40 @@ public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> ll
         return addresses.Length > 0 && !addresses.Any(HttpPageReader.IsPrivate);
     }
 
+    private static async Task<bool> IsPublicOrUnknownAsync(Uri url, CancellationToken ct)
+    {
+        // A name that does not resolve just shows the browser's error page.
+        try { return await IsPublicAsync(url, ct); }
+        catch (System.Net.Sockets.SocketException) { return true; }
+    }
+
     private readonly SemaphoreSlim _one = new(1, 1);
 
     protected override IEnumerable<IActionHandler> Build()
     {
+        yield return new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "browser.sign_in", Title = "Sign in by hand", Category = "browser",
+            Description = "Opens Aurora's browser profile as an ordinary window for the user to sign in to a site themselves " +
+                          "(also with Google). Use it whenever the user wants or needs to sign in or log in.",
+            RequiredPermissions = new[] { P.BrowserUse }, AiToolName = "sign_in_browser",
+            Parameters = new[] { Builtin.Str("site", "The site's address, if known (https://…)", required: false, maxLength: 200) },
+        }, async (ctx, ct) =>
+        {
+            Uri? site = null;
+            if (ctx.GetString("site") is { Length: > 0 } address)
+            {
+                if (!address.Contains("://")) address = "https://" + address;
+                if (!Uri.TryCreate(address, UriKind.Absolute, out site) || site.Scheme is not ("http" or "https") || site.UserInfo.Length > 0
+                    || !await IsPublicOrUnknownAsync(site, ct))
+                    return ActionResult.Fail("Posso aprire solo siti pubblici");
+            }
+            try { await browser.SignInAsync(site, ct); }
+            catch (InvalidOperationException e) { return ActionResult.Fail(e.Message); }
+            if (signInOpened is not null) return await signInOpened(ct);
+            return ActionResult.Ok("Ho aperto la finestra di accesso di Aurora: fai tu l'accesso, poi chiudila. Dopo posso usare quel sito con il tuo account.");
+        });
+
         yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "browser.task", Title = "Use the browser", Category = "browser", Timeout = TimeSpan.FromMinutes(15),
