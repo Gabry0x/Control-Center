@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.9.2](#492---2026-12-27) | 2026-12-27 | «Controlla ora» non resta più bloccato |
 | [4.9.1](#491---2026-12-27) | 2026-12-27 | A PC spento i suoi comandi sono grigi, con il pulsante Accendi |
 | [4.9.0](#490---2026-12-27) | 2026-12-27 | Aurora sul server Linux, sempre accesa anche a PC spento |
 | [4.8.10](#4810---2026-12-26) | 2026-12-26 | La nuova personalità di Aurora, in un file che puoi modificare |
@@ -95,6 +96,12 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.9.2] - 2026-12-27
+
+### Corretto
+- **Controlla ora** non resta più su «Controllo…»: mentre scarica lo dice, e un download che si ferma dà errore
+  invece di aspettare per sempre.
 
 ## [4.9.1] - 2026-12-27
 
@@ -1661,6 +1668,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.9.2]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.2
 [4.9.1]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.1
 [4.9.0]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.0
 [4.8.10]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.8.10

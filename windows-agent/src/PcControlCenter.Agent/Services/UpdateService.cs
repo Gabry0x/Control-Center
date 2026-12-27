@@ -183,13 +183,44 @@ public sealed class UpdateService(AgentOptions options, ILogger<UpdateService> l
             using var res = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
             res.EnsureSuccessStatusCode();
             await using var file = File.Create(part);
-            await res.Content.CopyToAsync(file, ct);
+            await using var body = await res.Content.ReadAsStreamAsync(ct);
+            await CopyAsync(body, file, StallLimit, ct);
         }
         if (size >= 0 && new FileInfo(part).Length != size) { File.Delete(part); throw new IOException($"Download incompleto di {name}"); }
         if (digest is not null && !Sha256(part).Equals(digest, StringComparison.OrdinalIgnoreCase)) { File.Delete(part); throw new IOException($"Checksum errato per {name}"); }
         File.Move(part, path, overwrite: true);
         log.LogInformation("Downloaded update {Name} ({Size} bytes)", name, size);
         return path;
+    }
+
+    /// <summary>A download that stops sending must fail: the client's timeout covers only the headers.</summary>
+    private static readonly TimeSpan StallLimit = TimeSpan.FromMinutes(1);
+
+    public static async Task CopyAsync(Stream from, Stream to, TimeSpan stallLimit, CancellationToken ct)
+    {
+        var buffer = new byte[81920];
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
+        {
+            while (true)
+            {
+                idle.CancelAfter(stallLimit);
+                var read = await from.ReadAsync(buffer, idle.Token);
+                if (read == 0) return;
+                await to.WriteAsync(buffer.AsMemory(0, read), ct);
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new IOException("Download fermo: la connessione non manda più dati, riprova");
+        }
+    }
+
+    /// <summary>For the app: starts a check and answers after <paramref name="wait"/> at most, while a download goes on.</summary>
+    public async Task<UpdateStatus> CheckWithinAsync(TimeSpan wait, CancellationToken stopping)
+    {
+        var check = CheckAsync(stopping);
+        return await Task.WhenAny(check, Task.Delay(wait, stopping)) == check ? await check : _status with { Checking = true };
     }
 
     private static string Sha256(string path)

@@ -303,6 +303,20 @@ public class ServerModeTests
         Assert.Equal("/api/v1/transfer/complete", fake.Calls[^1].Path);
     }
 
+    private sealed class SilentStream : MemoryStream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+    }
+
+    [Fact]
+    public async Task A_download_that_stops_sending_fails_instead_of_waiting_forever() =>
+        await Assert.ThrowsAsync<IOException>(() =>
+            PcControlCenter.Agent.Services.UpdateService.CopyAsync(new SilentStream(), new MemoryStream(), TimeSpan.FromMilliseconds(100), default));
+
     [Fact]
     public void A_copy_code_works_once_and_only_shortly()
     {

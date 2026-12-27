@@ -168,7 +168,8 @@ public static class Endpoints
 
         // ---- Updates: the agent downloads the GitHub release, the app gets its APK from here ----
         secured.MapGet("/update", (UpdateService updates) => Results.Ok(updates.Status));
-        secured.MapPost("/update/check", async (UpdateService updates, CancellationToken ct) => Results.Ok(await updates.CheckAsync(ct)));
+        secured.MapPost("/update/check", async (UpdateService updates, IHostApplicationLifetime lifetime) =>
+            Results.Ok(await updates.CheckWithinAsync(TimeSpan.FromSeconds(10), lifetime.ApplicationStopping)));
         secured.MapGet("/update/apk", (UpdateService updates) =>
             updates.ApkPath is { } apk && File.Exists(apk)
                 ? Results.File(apk, "application/vnd.android.package-archive", Path.GetFileName(apk), enableRangeProcessing: true)

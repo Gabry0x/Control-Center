@@ -12,6 +12,7 @@ import com.pcc.app.net.AgentHttp
 import com.pcc.core.agent.AgentClient
 import com.pcc.core.agent.PairedPc
 import com.pcc.core.agent.UpdateStatus
+import kotlinx.coroutines.delay
 import com.pcc.core.agent.isNewerVersion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,8 +49,18 @@ class AppUpdater(private val context: Context, private val log: DiagnosticsLog) 
         .onSuccess { _status.value = it }
         .onFailure { log.info("update", "Cannot read the update status: ${it.message}") }
 
-    suspend fun check(agent: AgentClient): Result<UpdateStatus> = runCatching { agent.checkUpdates() }
-        .onSuccess { _status.value = it }
+    /** Asks for a check; while the agent is still downloading, asks again every few seconds (up to 15 minutes). */
+    suspend fun check(agent: AgentClient): Result<UpdateStatus> = runCatching {
+        var status = agent.checkUpdates()
+        _status.value = status
+        var tries = 0
+        while (status.checking && tries++ < 180) {
+            delay(5_000)
+            status = agent.updateStatus()
+            _status.value = status
+        }
+        status
+    }
 
     suspend fun installAgent(agent: AgentClient): Result<Unit> = runCatching { agent.installAgentUpdate(); Unit }
 

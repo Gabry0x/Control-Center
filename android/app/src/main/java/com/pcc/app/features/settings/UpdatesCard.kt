@@ -64,12 +64,13 @@ fun UpdatesCard(embedded: Boolean = false) {
                     checking = false
                     snackbar.showSnackbar(r?.fold({ st ->
                         st.lastError ?: when {
+                            st.checking -> "Il download è ancora in corso: riprova tra qualche minuto"
                             c.updater.appUpdateAvailable(st) || st.agentUpdateReady -> "Aggiornamento ${st.latestVersion} disponibile"
                             else -> "Tutto aggiornato"
                         }
                     }, { it.message ?: "Controllo non riuscito" }) ?: "Nessun PC collegato")
                 }
-            }) { Text(if (checking) "Controllo…" else "Controlla ora") }
+            }) { Text(if (!checking) "Controlla ora" else if (s?.checking == true) "Scarico l'aggiornamento…" else "Controllo…") }
             if (c.updater.appUpdateAvailable(s)) Button(enabled = progress == null, onClick = { installApp(c, scope, snackbar) }) { Text("Aggiorna app a ${s?.apkVersion}") }
             if (s?.agentUpdateReady == true) TextButton(onClick = {
                 scope.launch {
