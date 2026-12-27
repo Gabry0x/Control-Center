@@ -5,6 +5,12 @@ biblioteca», «compila il modulo di contatto su esempio.it». Usa Chrome (o Edg
 visibile con un profilo separato (`browser-profile` nella cartella dati dell'agent). Non serve installare nulla.
 La finestra resta aperta finché non la chiudi. Le ricerche sui negozi e sui siti di prenotazione passano sempre da qui.
 
+## Se un sito non si vede
+
+Alcuni siti mostrano poco o niente a un browser comandato da un programma. In quel caso Aurora chiede se aprire la
+ricerca nel browser del tuo computer (quello predefinito): rispondi «sì». Lì la guardi tu; Aurora non può leggerla né
+cliccare.
+
 ## Accedere a un sito
 
 Di' «accedi a mano a Temu» (o solo «accedi a mano»). Si apre una finestra normale con il profilo di Aurora, che nessun

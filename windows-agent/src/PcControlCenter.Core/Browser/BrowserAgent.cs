@@ -8,8 +8,9 @@ using PcControlCenter.Core.Jarvis;
 namespace PcControlCenter.Core.Browser;
 
 /// <summary>How a browser task ended. <paramref name="Done"/> false: Aurora stopped and says why.</summary>
-/// <summary><paramref name="Url"/>: the page the task ended on, which can be opened again elsewhere.</summary>
-public sealed record BrowserOutcome(bool Done, string Answer, int Steps, string? Url = null);
+/// <summary><paramref name="Url"/>: the page the task ended on, which can be opened again elsewhere.
+/// <paramref name="Blocked"/>: the site showed this browser nothing usable, so the user's own may do better.</summary>
+public sealed record BrowserOutcome(bool Done, string Answer, int Steps, string? Url = null, bool Blocked = false);
 
 /// <summary>
 /// Carries out one task in the browser with its own short conversation: the model sees only the browser's commands (no
@@ -41,7 +42,9 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         "in found il meglio trovato finora, con i dati (nome, prezzo, voto): le pagine precedenti non le rivedi, e se il " +
         "compito si ferma è quello che l'utente riceve. Se una strada non funziona provane un'altra. Non fare accessi (login): " +
         "se serve un account, usa finish e di' all'utente di chiederti «accedi a mano a» quel sito. " +
-        "Se l'utente vuole il risultato sul PC, prima di finish apri la pagina di quel risultato: è la pagina che gli verrà aperta.";
+        "Se l'utente vuole il risultato sul PC, prima di finish apri la pagina di quel risultato: è la pagina che gli verrà aperta. " +
+        "Se un sito non mostra risultati che dovrebbe avere, dà errore o non lascia vedere le pagine, riprova una volta; se non cambia, " +
+        "resta sulla pagina di ricerca di quel sito e chiama finish con blocked=true, dicendo cosa hai visto.";
 
     private sealed class Run
     {
@@ -230,7 +233,7 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         }
         else answer.Append(" Non sono riuscita a leggere nessuna pagina: richiedimelo tra poco.");
         if (run.Page is not null) answer.Append(" La finestra è aperta sul PC.");
-        return new(false, answer.ToString(), steps);
+        return new(false, answer.ToString(), steps, Blocked: run.Found is null && run.Page is not null);
     }
 
     private static JsonObject? Args(LlmToolCall call)
@@ -269,7 +272,8 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             switch (call.Name)
             {
                 case "finish":
-                    return new("", new BrowserOutcome(true, args["answer"]?.ToString().Trim() is { Length: > 0 } a ? a : "Ho finito.", 0));
+                    return new("", new BrowserOutcome(true, args["answer"]?.ToString().Trim() is { Length: > 0 } a ? a : "Ho finito.", 0,
+                        Blocked: string.Equals(args["blocked"]?.ToString(), "true", StringComparison.OrdinalIgnoreCase)));
                 case "open": return await OpenAsync(browser, run, args["url"]?.ToString() ?? "", ct);
                 case "ask_user": return await HandOverAsync(browser, run, ct);
                 case "back":
@@ -327,7 +331,7 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         if (++run.HumanChecks > 2 || !await confirm(new("Serve il tuo aiuto",
                 $"{host} chiede un controllo che devi fare tu. Risolvilo nella finestra sul PC, poi dimmi «fatto». Hai fatto?", host,
                 Array.Empty<BrowserField>(), null) { Yes = "Fatto", Done = true }, ct))
-            return new("", new BrowserOutcome(false, $"{host} chiede un controllo «non sono un robot». La finestra è aperta sul PC: risolvilo tu, poi richiedimelo.", 0));
+            return new("", new BrowserOutcome(false, $"{host} chiede un controllo «non sono un robot». La finestra è aperta sul PC: risolvilo tu, poi richiedimelo.", 0, Blocked: true));
         // The window belongs to the same visit: what the user did there may have sent its form.
         return await PageAsync(browser, run, ct, "L'utente ha fatto il controllo. Continua.");
     }
@@ -450,6 +454,6 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
             Tool("choose", "Sceglie una voce dal menu [id].", ("id", "integer", true), ("text", "string", true)),
             Tool("ask_user", "Passa all'utente un controllo umano (captcha) e aspetta."),
             Tool("back", "Torna alla pagina precedente."),
-            Tool("finish", "Chiude il compito con la risposta. La finestra resta aperta sul PC.", ("answer", "string", true)));
+            Tool("finish", "Chiude il compito con la risposta. La finestra resta aperta sul PC.", ("answer", "string", true), ("blocked", "boolean", false)));
     }
 }

@@ -313,6 +313,26 @@ public sealed class BrowserTests
         Assert.DoesNotContain(chat.Calls.SelectMany(c => c), m => m.ToJsonString().Contains("20 euro"));
     }
 
+    [Theory]
+    [InlineData("sì", true)]
+    [InlineData("va bene", true)]
+    [InlineData("no", false)]
+    public async Task A_site_that_shows_nothing_is_offered_in_the_users_own_browser(string said, bool open)
+    {
+        var opened = new List<string>();
+        var inside = new Llm(("open", """{"url":"esempio.it/contatti"}"""), ("finish", """{"answer":"Nessun risultato","blocked":true}"""));
+        var host = new TestHost(builtins: false, extra: [new BrowserPlugin(Form(), () => inside, (_, _) => Task.FromResult(true),
+            openHere: url => opened.Add(url.Host))]);
+        var chat = new ScriptedLlm();
+        chat.Call(("use_browser", """{"task":"cerca un cavo su esempio.it"}""")).Say("Ecco.").Say("Altro.");
+        var jarvis = new JarvisAssistant(host.Engine, chat, new JarvisMemory(), new AutoConfirm(true)) { UseLocalIntents = true };
+        var answer = await jarvis.AskAsync("cerca sul sito esempio.it un cavo");
+        Assert.Contains(JarvisAssistant.BrowserOffer, answer);
+        Assert.Empty(opened);
+        await jarvis.AskAsync(said);
+        Assert.Equal(open ? ["esempio.it"] : Array.Empty<string>(), opened);
+    }
+
     // ---------------------------------------------------------------- a real browser, when one is given (PCC_BROWSER=path)
 
     private const string TestPage = """

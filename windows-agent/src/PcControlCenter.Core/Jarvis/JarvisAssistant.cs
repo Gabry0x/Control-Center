@@ -530,6 +530,17 @@ public sealed class JarvisAssistant
             var o = await ExecuteNamedAsync("sign_in_browser", where.Length > 0 ? new JsonObject { ["site"] = where } : new JsonObject(), "local", ct);
             return (o.Message, o.Ok);
         }
+        // "sì" to "Vuoi che apra la ricerca nel browser del tuo computer?": decided from the words, not by the model.
+        if (LastAnswerOffered() && ToolCatalog.Build(_engine.GetDescriptors()).Any(t => t.Name == "open_in_my_browser"))
+        {
+            var said = PendingActions.Classify(text);
+            if (said == ConfirmationAnswer.No) return ("Va bene, non apro niente.", true);
+            if (said == ConfirmationAnswer.Yes)
+            {
+                var o = await ExecuteNamedAsync("open_in_my_browser", new JsonObject(), "local", ct);
+                return (o.Message, o.Ok);
+            }
+        }
         // "mandamelo sul PC" after the server's browser found something: that page, opened on the PC.
         if (IntentRouter.IsSendPageToPc(text) && ToolCatalog.Build(_engine.GetDescriptors()).Any(t => t.Name == "open_page_on_pc"))
         {
@@ -713,6 +724,20 @@ public sealed class JarvisAssistant
     private string Pick(params string[] options) => options[Math.Abs(_turnNumber) % options.Length];
 
     private static string LowerFirst(string s) => s.Length > 1 && char.IsUpper(s[0]) && !char.IsUpper(s[1]) ? char.ToLowerInvariant(s[0]) + s[1..] : s;
+
+    /// <summary>Aurora's previous answer offered the user's own browser (the model may add a word after it).</summary>
+    private bool LastAnswerOffered()
+    {
+        lock (_lock)
+        {
+            for (var i = _lines.Count - 2; i >= 0; i--)
+                if (_lines[i].Role == "assistant") return _lines[i].Text.Contains(BrowserOffer, StringComparison.Ordinal);
+            return false;
+        }
+    }
+
+    /// <summary>Same words as the browser plugin's offer.</summary>
+    public const string BrowserOffer = "Vuoi che apra la ricerca nel browser del tuo computer?";
 
     /// <summary>Aurora's previous answer ended with a question.</summary>
     private bool LastAnswerAsked()

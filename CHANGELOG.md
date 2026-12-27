@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.9.7](#497---2026-12-27) | 2026-12-27 | Se un sito non si vede nel browser di Aurora, ti propone di aprirlo nel tuo |
 | [4.9.6](#496---2026-12-27) | 2026-12-27 | Aggiornamento dell'app più leggero e che riprende se cade; il server ritenta un aggiornamento interrotto; accesso a mano nel browser di Aurora |
 | [4.9.5](#495---2026-12-27) | 2026-12-27 | Progetti e piani in una pagina; orari e pause a voce, cambio di progetto |
 | [4.9.4](#494---2026-12-27) | 2026-12-27 | Aurora organizza studio e lavoro (piani con orari, PC preparato, sessioni); niente più suoni del microfono in continuazione |
@@ -100,6 +101,12 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.9.7] - 2026-12-27
+
+### Aggiunto
+- Se un sito non fa vedere niente al browser di Aurora (nessun risultato, errori, controlli «non sono un robot»), Aurora
+  chiede se aprire la ricerca nel browser del tuo computer. Rispondi «sì»: la vedi tu lì (Aurora non può leggerla).
 
 ## [4.9.6] - 2026-12-27
 
@@ -1729,6 +1736,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.9.7]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.7
 [4.9.6]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.6
 [4.9.5]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.5
 [4.9.4]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.4

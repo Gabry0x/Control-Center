@@ -10,9 +10,12 @@ namespace PcControlCenter.Plugins.Browser;
 /// goes to the user only: it comes from web pages, so the chat's model, which can use mail and files, never reads it.
 /// </summary>
 public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> llm, Func<BrowserQuestion, CancellationToken, Task<bool>>? confirm,
-    Action<BrowserProgress>? progress = null, Func<CancellationToken, Task<ActionResult>>? signInOpened = null, Func<Uri, CancellationToken, Task<bool>>? openOnPc = null) : BuiltinPlugin
+    Action<BrowserProgress>? progress = null, Func<CancellationToken, Task<ActionResult>>? signInOpened = null, Func<Uri, CancellationToken, Task<bool>>? openOnPc = null,
+    Action<Uri>? openHere = null) : BuiltinPlugin
 {
     public const string PluginId = "com.pcc.browser";
+    /// <summary>The end of the offer: a "sì" right after it opens the page (see the assistant).</summary>
+    public const string Offer = JarvisAssistant.BrowserOffer;
     protected override string Id => PluginId;
     protected override string Name => "Browser";
     protected override string Description => "Aurora reads sites and fills in forms in its own browser window; every send needs your yes.";
@@ -41,6 +44,9 @@ public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> ll
     private async Task<string> SendToPcAsync(Uri url, CancellationToken ct) => await openOnPc!(url, ct)
         ? "Te l'ho aperta sul PC."
         : "Il PC non è raggiungibile, quindi non l'ho potuta aprire lì. L'indirizzo è " + url.AbsoluteUri;
+
+    /// <summary>The page of a task the site did not let Aurora see, waiting for the user's "sì".</summary>
+    private (Uri Url, DateTime At)? _offered;
 
     private readonly SemaphoreSlim _one = new(1, 1);
 
@@ -83,6 +89,23 @@ public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> ll
                 return ActionResult.Ok(await SendToPcAsync(last.Url, ct));
             });
 
+        if (openOnPc is not null || openHere is not null)
+            yield return new DelegateActionHandler(new ActionTypeDescriptor
+            {
+                Type = "browser.open_in_mine", Title = "Open the search in my browser", Category = "browser",
+                Description = "Opens in the user's own browser on their computer the search your browser could not see. " +
+                              "Only when the user accepts that offer.",
+                RequiredPermissions = new[] { P.BrowserUse }, AiToolName = "open_in_my_browser",
+            }, async (_, ct) =>
+            {
+                if (_offered is not { } offered || DateTime.UtcNow - offered.At > TimeSpan.FromMinutes(30))
+                    return ActionResult.Fail("Non ho una ricerca da aprire");
+                _offered = null;
+                if (openOnPc is not null) return ActionResult.Ok(await SendToPcAsync(offered.Url, ct));
+                openHere!(offered.Url);
+                return ActionResult.Ok("Te l'ho aperta nel tuo browser.");
+            });
+
         yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "browser.task", Title = "Use the browser", Category = "browser", Timeout = TimeSpan.FromMinutes(15),
@@ -109,6 +132,11 @@ public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> ll
                     _last = (end, DateTime.UtcNow);
                     if (openOnPc is not null && (ctx.GetBool("open_on_pc") || IntentRouter.WantsOnPc(ctx.RequireString("task"))))
                         answer += "\n\n" + await SendToPcAsync(end, ct);
+                    else if (outcome.Blocked && (openOnPc is not null || openHere is not null))
+                    {
+                        _offered = (end, DateTime.UtcNow);
+                        answer += "\n\nNel tuo browser la vedi tu, ma io lì non posso leggere né cliccare. " + Offer;
+                    }
                 }
                 return ActionResult.Ok(outcome.Done ? "Compito nel browser finito" : "Compito nel browser fermato", new JsonObject
                 {

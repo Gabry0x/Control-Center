@@ -159,7 +159,8 @@ public static class BuiltinPlugins
         },
         new Browser.BrowserPlugin(
             p.Browser ?? new PcControlCenter.Core.Browser.CdpBrowserLauncher(Path.Combine(dataDirectory, "browser-profile")) { IsAllowed = Browser.BrowserPlugin.IsPublicAsync },
-            p.BrowserModel ?? (() => null), p.BrowserConfirm, p.BrowserProgress, p.BrowserSignInOpened, p.BrowserOpenOnPc),
+            p.BrowserModel ?? (() => null), p.BrowserConfirm, p.BrowserProgress, p.BrowserSignInOpened, p.BrowserOpenOnPc,
+            p.BrowserOpenOnPc is null ? url => p.Shell.Open(url.AbsoluteUri) : null),
         new WindowsPlugin(p.Windows),
         new FilesPlugin(p.Shell),
         new WindowsSettings.SettingsPagesPlugin(p.Shell),
