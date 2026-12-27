@@ -60,6 +60,10 @@ fun rememberedRemoteHost(pc: PairedPc, status: RemoteAccessStatus): String? = wh
 @Serializable
 data class AgentInfo(val name: String, val agentId: String, val apiVersion: String, val version: String, val platform: String, val certificateSha256: String? = null)
 
+/** On the Linux server: whether the main PC is on, and the action types only it can run (GET /api/v1/main-pc). */
+@Serializable
+data class MainPcStatus(val online: Boolean = true, val actions: List<String> = emptyList())
+
 /** Updates downloaded by the agent from the GitHub releases (GET /api/v1/update). */
 @Serializable
 data class UpdateStatus(
@@ -170,6 +174,8 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
     suspend fun removePlugin(id: String): JsonElement = call("DELETE", "/plugins/$id", JsonElement.serializer())
     suspend fun permissionDescriptions(): Map<String, String> = call("GET", "/permissions", MapSerializer(String.serializer(), String.serializer()))
     suspend fun audit(limit: Int = 100): List<AuditEntry> = call("GET", "/audit?limit=$limit", ListSerializer(AuditEntry.serializer()))
+    suspend fun mainPc(): MainPcStatus = call("GET", "/main-pc", MainPcStatus.serializer(), timeoutMs = 10_000)
+
     suspend fun remoteAccess(): RemoteAccessStatus = call("GET", "/remote-access", RemoteAccessStatus.serializer(), timeoutMs = 10_000)
     suspend fun setRemoteAccess(enabled: Boolean): RemoteAccessStatus =
         call("PUT", "/remote-access", RemoteAccessStatus.serializer(), buildJsonObject { put("enabled", enabled) }.toString(), timeoutMs = 10_000)

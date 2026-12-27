@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pcc.app.LocalContainer
 import com.pcc.app.data.AppSettings
 import com.pcc.app.net.ConnectionState
+import com.pcc.app.ui.components.PcOffGate
 import com.pcc.app.ui.components.AuroraHologram
 import com.pcc.app.ui.components.AuroraMode
 import com.pcc.core.home.Greeting
@@ -100,6 +101,8 @@ fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (Strin
     fun save(transform: (AppSettings) -> AppSettings) { scope.launch { c.settings.update(transform) } }
 
     HomeRefresh()
+    val pcOff by c.pcOff.collectAsStateWithLifecycle()
+    val spotifyOnPhone by c.spotify.connected.collectAsStateWithLifecycle()
     BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { viewport.coords = it }) {
         val columns = DashboardGrid.columnsFor(maxWidth.value)
         val dashboard = remember(settings.dashboard, settings.homeWidgets, settings.widgetSizes) { settings.dashboardState() }
@@ -128,6 +131,7 @@ fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (Strin
             when {
                 pc == null -> PairCard(onPair)
                 state != ConnectionState.CONNECTED -> ConnectionBanner(state, c.events.lastError, hasAway = pc.remoteHost != null, onRetry = { c.connect() }, onPair = onPair)
+                else -> MainPcBanner()
             }
             DashboardGridView(
                 items = items, columns = columns, editing = editing, scroll = scroll, viewport = viewport,
@@ -136,7 +140,11 @@ fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (Strin
                 onCommit = ::saveLayout,
                 onRemove = ::remove,
                 onSettings = { settingsFor = it },
-            ) { item -> HomeWidget(item, settings, onOpenSection, onOpenMacros, onSmartHome, onJarvis, onNotes, onBrief, onPhrases) }
+            ) { item ->
+                // Spotify linked on the phone drives the player by itself, also with the PC off.
+                val off = !editing && pcOff != null && item.id in PC_WIDGETS && !(item.id == "spotify" && spotifyOnPhone)
+                PcOffGate(off) { HomeWidget(item, settings, onOpenSection, onOpenMacros, onSmartHome, onJarvis, onNotes, onBrief, onPhrases) }
+            }
             if (items.isEmpty()) GlassCard {
                 Text("La dashboard è vuota", style = MaterialTheme.typography.titleMedium)
                 Text("Aggiungi i widget per vedere il PC a colpo d'occhio.", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -184,6 +192,10 @@ fun HomeScreen(onPair: () -> Unit, onSettings: () -> Unit, onOpenSection: (Strin
         onEffects = { on -> save { it.copy(hudEffects = on) } },
     )
 }
+
+/** Widgets that show or command the main PC: grey while it is off (only happens with the Linux server). */
+private val PC_WIDGETS = setOf("pc", "cpu", "gpu", "ram", "cpu_temp", "gpu_temp", "disk", "network", "apps", "quick", "equalizer",
+    "sonar", "storage", "pc_temps", "fans", "system", "processes", "spotify")
 
 /** Toolbar shown instead of the header while the dashboard is being customized. */
 @Composable

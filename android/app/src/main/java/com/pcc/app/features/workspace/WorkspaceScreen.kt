@@ -115,6 +115,7 @@ fun WorkspaceScreen(onEditButton: (String, String?) -> Unit, onMacros: () -> Uni
                     }
                 }
             }
+            Box(Modifier.padding(horizontal = Tokens.pad)) { com.pcc.app.features.home.MainPcBanner() }
             section?.let {
                 FilledTonalButton(onClick = { onEditButton(it.id, null) }, modifier = Modifier.padding(horizontal = Tokens.pad, vertical = 8.dp)) {
                     Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Aggiungi pulsante")
@@ -149,6 +150,7 @@ private fun ButtonGrid(section: Section, editMode: Boolean, onEditButton: (Strin
     val snackbar = LocalSnackbar.current
     val haptics = LocalHapticFeedback.current
     val gridState = rememberLazyGridState()
+    val pcOff by c.pcOff.collectAsStateWithLifecycle()
     val order = remember(section.id, section.buttons) { mutableStateListOf(*section.buttons.toTypedArray()) }
     var dragKey by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
@@ -203,12 +205,16 @@ private fun ButtonGrid(section: Section, editMode: Boolean, onEditButton: (Strin
                     onDragCancel = { dragKey = null; dragOffset = Offset.Zero },
                 )
             }
-            DashboardTile(b, running = b.id in running, editMode = editMode,
+            com.pcc.app.ui.components.PcOffGate(
+                off = !editMode && pcOff?.contains(b.action.type) == true,
                 modifier = dragModifier.zIndex(if (dragging) 1f else 0f).graphicsLayer {
                     if (dragging) { translationX = dragOffset.x; translationY = dragOffset.y; scaleX = 1.05f; scaleY = 1.05f }
                 },
-                onClick = { if (editMode) menuFor = b else press(b) },
-                onLongClick = { if (!editMode) menuFor = b })
+            ) {
+                DashboardTile(b, running = b.id in running, editMode = editMode,
+                    onClick = { if (editMode) menuFor = b else press(b) },
+                    onLongClick = { if (!editMode) menuFor = b })
+            }
         }
     }
     }

@@ -268,6 +268,7 @@ class AppContainer(context: Context) {
         appIcons.clear() // icons belong to the PC we were connected to
         _remoteAccess.value = null
         _pushStatus.value = null
+        _pcOff.value = null
         val pc = settings.current.activePc ?: run { client = null; clientPc = null; clientToken = null; events.disconnect(); return }
         val token = secrets.get(SecretStore.agentToken(pc.agentId)) ?: run { diagnostics.info("connection", "No token for ${pc.name}"); return }
         clientToken = token
@@ -282,6 +283,15 @@ class AppContainer(context: Context) {
     }
 
     val connectionState: StateFlow<ConnectionState> get() = events.state
+
+    /** The action types that cannot run now because the main PC is off; null while it is on, or with no server. */
+    private val _pcOff = MutableStateFlow<Set<String>?>(null)
+    val pcOff: StateFlow<Set<String>?> = _pcOff
+
+    suspend fun refreshMainPc() {
+        val agent = client ?: return
+        runCatching { agent.mainPc() }.onSuccess { s -> _pcOff.value = if (s.online) null else s.actions.toSet() }
+    }
 
     /** Points the REST client (Aurora, actions, updates, levels) at [address] of [pc]. */
     private fun useRoute(pc: PairedPc, address: String, token: String) {

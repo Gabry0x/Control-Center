@@ -95,6 +95,12 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+### Aggiunto
+- Con il server Linux, quando il PC principale è spento i suoi comandi nell'app diventano **grigi**, con scritto
+  «PC spento», e in alto c'è il pulsante **Accendi**.
+
 ## [4.9.0] - 2026-12-27
 
 ### Aggiunto

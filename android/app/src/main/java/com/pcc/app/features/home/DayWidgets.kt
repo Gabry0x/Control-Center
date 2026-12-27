@@ -181,6 +181,7 @@ internal fun PcWidget(temperatures: Boolean) {
     val settings by c.settings.state.collectAsStateWithLifecycle()
     fun value(vararg path: String) = hw.at(*path).at("value").num()
     val connection by c.events.state.collectAsStateWithLifecycle()
+    val pcOff by c.pcOff.collectAsStateWithLifecycle()
     PcCard(
         settings.activePc?.name,
         listOf(
@@ -189,6 +190,6 @@ internal fun PcWidget(temperatures: Boolean) {
             PcPart("GPU", value("gpu", "usage"), value("gpu", "temperature"), Tokens.violetLight),
         ),
         temperatures,
-        online = connection == ConnectionState.CONNECTED,
+        online = connection == ConnectionState.CONNECTED && pcOff == null,
     )
 }

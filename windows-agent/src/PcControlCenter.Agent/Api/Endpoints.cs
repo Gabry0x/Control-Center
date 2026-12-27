@@ -117,6 +117,11 @@ public static class Endpoints
             return Results.Ok(new { chatGptSignedOut = true });
         });
 
+        // Only the server has a main PC: phones grey out its controls while it is off.
+        secured.MapGet("/main-pc", async (HttpContext ctx) => ctx.RequestServices.GetService<MainPc>() is { Settings: not null } pc
+            ? Results.Ok(new { online = await pc.IsOnlineAsync(ctx.RequestAborted), actions = pc.Catalog.Select(d => d.Type).Append("macro.run") })
+            : Results.NotFound());
+
         secured.MapGet("/devices", (DeviceRegistry d) => Results.Ok(d.List().Select(x => new { x.Id, x.Name, x.PairedAt, x.LastSeen })));
         secured.MapDelete("/devices/{id}", (string id, DeviceRegistry d, DeviceProfileStore profiles, PcControlCenter.Plugins.Notifications.PushService push) =>
         {

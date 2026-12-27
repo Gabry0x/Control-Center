@@ -52,6 +52,8 @@ fun MacrosScreen(onBack: () -> Unit) {
             Text("Macros", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
             TextButton(onClick = { editing = Macro("", "", emptyList()) }) { Text("+ New") }
         }
+        com.pcc.app.features.home.MainPcBanner()
+        val pcOff by c.pcOff.collectAsStateWithLifecycle()
         ws.macros.forEach { m ->
             PccCard(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -59,7 +61,8 @@ fun MacrosScreen(onBack: () -> Unit) {
                         Text(m.name, style = MaterialTheme.typography.titleMedium)
                         Text(m.steps.joinToString(" → ") { it.name ?: it.type }, style = MaterialTheme.typography.labelSmall, color = Tokens.muted)
                     }
-                    IconButton(onClick = { scope.launch { result = m.name to c.engine.execute(Actions.of("macro.run", m.name, "macro" to m.id)) } }) { Icon(Icons.Filled.PlayArrow, "Run") }
+                    IconButton(enabled = pcOff?.contains("macro.run") != true,
+                        onClick = { scope.launch { result = m.name to c.engine.execute(Actions.of("macro.run", m.name, "macro" to m.id)) } }) { Icon(Icons.Filled.PlayArrow, "Run") }
                 }
                 Row {
                     TextButton(onClick = { editing = m }) { Text("Edit") }
