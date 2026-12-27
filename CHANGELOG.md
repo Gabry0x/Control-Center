@@ -101,12 +101,6 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Non rilasciato]
-
-### Corretto
-- Se dopo la sua risposta continui il discorso, Aurora non ti ignora più: il telefono non scarta più le frasi che non
-  sono comandi o domande, decide l'AI guardando la conversazione (una frase detta ad altri ora le arriva).
-
 ## [4.9.6] - 2026-12-27
 
 ### Corretto
@@ -114,6 +108,8 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
   interrotto riprende da dove si era fermato, invece di fallire con un errore di rete.
 - APK circa dimezzato (33 MB invece di 68): tolte le librerie per processori x86, inutili su telefoni e tablet.
 - Server Linux: se il build di un aggiornamento si interrompe, `update.sh` lo ritenta al giro dopo.
+- Se dopo la sua risposta continui il discorso, Aurora non ti ignora più: il telefono non scarta più le frasi che non
+  sono comandi o domande, decide l'AI guardando la conversazione (una frase detta ad altri ora le arriva).
 
 ## [4.9.5] - 2026-12-27
 
