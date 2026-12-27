@@ -14,7 +14,7 @@ namespace PcControlCenter.Agent.Services;
 /// </summary>
 public sealed class NotificationLoop(PushService push, ReminderStore reminders, PcControlCenter.Core.Fridge.FridgeStore fridge, GoogleAccount google, JarvisAssistant assistant,
     JarvisConfirmations confirmations, string dataDirectory, ILogger<NotificationLoop> log, PcControlCenter.Core.Kaggle.KaggleJobs? kaggle = null,
-    PcControlCenter.Core.Lessons.LessonService? lessons = null) : BackgroundService
+    PcControlCenter.Core.Lessons.LessonService? lessons = null, PcControlCenter.Core.Planning.PlanningService? planning = null) : BackgroundService
 {
     public static readonly TimeSpan Tick = TimeSpan.FromSeconds(15);
     public static readonly TimeSpan MailEvery = TimeSpan.FromMinutes(3), CalendarEvery = TimeSpan.FromMinutes(2);
@@ -23,6 +23,9 @@ public sealed class NotificationLoop(PushService push, ReminderStore reminders, 
 
     /// <summary>When the quiz review reminder goes out, and how late it may still go.</summary>
     public static readonly TimeSpan ReviewAt = TimeSpan.FromHours(18), ReviewWindow = TimeSpan.FromHours(4);
+    /// <summary>When a plan that no longer fits before its deadline is pointed out, once a day.</summary>
+    public static readonly TimeSpan PlanCheckAt = TimeSpan.FromHours(9), PlanCheckWindow = TimeSpan.FromHours(10);
+    private string PlanStatePath => Path.Combine(dataDirectory, "push", "plans-last.txt");
     private string ReviewStatePath => Path.Combine(dataDirectory, "push", "review-last.txt");
 
     private readonly GoogleAlerts _alerts = new(new GoogleApi(google), TimeProvider.System);
@@ -83,6 +86,16 @@ public sealed class NotificationLoop(PushService push, ReminderStore reminders, 
             SaveDay(FridgeStatePath, now.Date);
             if (fridge.Alert(o.FridgeDays) is { } m)
                 await push.NotifyAsync(PushKind.Fridge, m.Title, m.Body, "fridge:" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture), TimeSpan.FromHours(12), ct);
+        }
+
+        if (planning is not null && now.TimeOfDay >= PlanCheckAt && now.TimeOfDay < PlanCheckAt + PlanCheckWindow
+            && LastDay(PlanStatePath) != now.Date && !o.InQuietHours(now.TimeOfDay))
+        {
+            SaveDay(PlanStatePath, now.Date);
+            var warnings = await planning.WarningsAsync(ct);
+            if (warnings.Count > 0)
+                await push.NotifyAsync(PushKind.Reminder, "Piano a rischio", string.Join("; ", warnings.Take(2)) + ".",
+                    "plan:" + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture), TimeSpan.FromHours(8), ct);
         }
 
         // Quiz questions to review: once a day, in the evening.

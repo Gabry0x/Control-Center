@@ -12,7 +12,8 @@ enum class JarvisPhase { STANDBY, LISTENING, THINKING, EXECUTING, SPEAKING, INTE
     companion object { fun of(s: String?) = entries.firstOrNull { it.name.equals(s, ignoreCase = true) } ?: STANDBY }
 }
 
-data class JarvisLine(val role: String, val text: String, val at: String?, val deals: JarvisDeals? = null, val usage: JarvisUsage? = null)
+data class JarvisLine(val role: String, val text: String, val at: String?, val deals: JarvisDeals? = null, val usage: JarvisUsage? = null,
+    val plan: com.pcc.core.commands.PlanProposal? = null)
 
 /** Who answered and at what cost: the exact model and the tokens of the whole request, or a command done on the PC. */
 data class JarvisUsage(val model: String? = null, val tokens: Int? = null, val backup: Boolean = false, val local: Boolean = false) {
@@ -73,7 +74,13 @@ object JarvisReducer {
     private fun JsonObject?.s(k: String) = (this?.get(k) as? JsonPrimitive)?.contentOrNull
     private fun JsonObject?.b(k: String) = (this?.get(k) as? JsonPrimitive)?.booleanOrNull
 
-    private fun line(o: JsonObject?) = o.s("text")?.let { JarvisLine(o.s("role") ?: "assistant", it, o.s("at"), deals(o?.get("deals").obj()), usage(o?.get("usage").obj())) }
+    private fun line(o: JsonObject?) = o.s("text")?.let { JarvisLine(o.s("role") ?: "assistant", it, o.s("at"), deals(o?.get("deals").obj()), usage(o?.get("usage").obj()), plan(o?.get("plan").obj())) }
+
+    private val planJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; coerceInputValues = true }
+
+    private fun plan(o: JsonObject?) = o?.let {
+        runCatching { planJson.decodeFromJsonElement(com.pcc.core.commands.PlanProposal.serializer(), it) }.getOrNull()?.takeIf { p -> p.id.isNotEmpty() }
+    }
 
     private fun usage(o: JsonObject?) = o?.let {
         JarvisUsage(it.s("model"), it.s("tokens")?.toIntOrNull(), it.s("backup") == "true", it.s("local") == "true")

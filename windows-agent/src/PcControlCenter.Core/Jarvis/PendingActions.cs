@@ -63,6 +63,9 @@ public sealed class PendingActions(TimeProvider? time = null)
 
     public void Cancel() { lock (_lock) _current = null; }
 
+    /// <summary>Cancels only if that operation is still the one waiting (it was answered with a button, not by talking).</summary>
+    public void Cancel(string id) { lock (_lock) if (_current?.Id == id) _current = null; }
+
     /// <summary>Words that say yes by themselves, and verbs that name the action ("inviala", "cancellalo", "spostala").</summary>
     private static readonly HashSet<string> YesWords = new(StringComparer.Ordinal)
         { "si", "ok", "okay", "certo", "certamente", "confermo", "conferma", "confermato", "procedi", "vai", "esatto", "perfetto", "sicuro", "assolutamente", "fallo", "yes" };
@@ -83,7 +86,7 @@ public sealed class PendingActions(TimeProvider? time = null)
         n = Regex.Replace(n, @"\s+", " ");
         if (n.Length == 0 || n.Split(' ').Length > 6) return ConfirmationAnswer.Other;
         // "sì ma cambia l'oggetto", "no, mandala a Marco invece": a change, for the AI (the operation keeps waiting).
-        if (Regex.IsMatch(n, @"\b(?:ma|pero|prima|cambia\w*|modifica\w*|invece|aggiungi\w* (?:anche|pure)|togli\w*|correggi\w*|scrivi\w*|metti\w*)\b")) return ConfirmationAnswer.Other;
+        if (Regex.IsMatch(n, @"\b(?:ma|pero|prima|cambia\w*|modifica\w*|invece|aggiungi\w* (?:anche|pure)|togli\w*|correggi\w*|scrivi\w*|metti\w*|lascia\w* (?:apert[oaie]|acces[oaie])|tieni\w*)\b")) return ConfirmationAnswer.Other;
         if (No.IsMatch(n)) return ConfirmationAnswer.No;
         n = Regex.Replace(n, @"\b(?:va bene|d accordo|fai pure|ci sta)\b", "ok");
         var words = n.Split(' ', StringSplitOptions.RemoveEmptyEntries);

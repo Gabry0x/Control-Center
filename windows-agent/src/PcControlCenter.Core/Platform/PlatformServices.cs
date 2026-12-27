@@ -10,7 +10,7 @@ public interface IApplicationService
     IReadOnlyList<AppEntry> GetInstalledApplications(bool refresh = false);
     /// <summary>Starts a catalog/installed entry (exe path, .lnk or URI such as steam://).</summary>
     void Launch(AppEntry app);
-    /// <summary>Closes processes by name. Returns how many were closed.</summary>
+    /// <summary>Closes processes by name. Returns how many were closed; negative = how many are still open (asking to save).</summary>
     int Close(string processName, bool force);
     IReadOnlyList<ProcessSnapshot> GetProcesses();
 }

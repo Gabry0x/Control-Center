@@ -45,24 +45,41 @@ public sealed class WindowsApplicationService : IApplicationService
         using var _ = Process.Start(new ProcessStartInfo { FileName = target, Arguments = app.Arguments ?? "", UseShellExecute = true });
     }
 
+    /// <summary>
+    /// Asks the windows to close, like the X button. An app that keeps its window after that (it is asking whether to
+    /// save) is left alone and reported with a negative number; only <paramref name="force"/> kills it.
+    /// </summary>
     public int Close(string processName, bool force)
     {
-        var name = Path.GetFileNameWithoutExtension(processName);
-        var count = 0;
-        foreach (var p in Process.GetProcessesByName(name))
+        var processes = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(processName));
+        try
         {
-            using (p)
-            {
-                try
-                {
-                    if (force || !p.CloseMainWindow() || !p.WaitForExit(3000)) p.Kill(entireProcessTree: true);
-                    count++;
-                }
-                catch (InvalidOperationException) { /* already exited */ }
-                catch (System.ComponentModel.Win32Exception) { /* access denied (elevated process) */ }
-            }
+            if (force) return processes.Count(Kill);
+            var windowed = processes.Where(HasWindow).ToList();
+            if (windowed.Count == 0) return processes.Count(Kill); // background only: there is nothing to ask
+            foreach (var p in windowed) { try { p.CloseMainWindow(); } catch (InvalidOperationException) { /* already exited */ } }
+            var clock = Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < 3000 && windowed.Any(HasWindow)) Thread.Sleep(100);
+            var open = windowed.Count(HasWindow);
+            if (open > 0) return -open;
+            // The windows are gone: what is left of the app (tray icon, helpers) ends too.
+            foreach (var p in processes) Kill(p);
+            return windowed.Count;
         }
-        return count;
+        finally { foreach (var p in processes) p.Dispose(); }
+    }
+
+    private static bool HasWindow(Process p)
+    {
+        try { p.Refresh(); return !p.HasExited && p.MainWindowHandle != IntPtr.Zero; }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
+    }
+
+    private static bool Kill(Process p)
+    {
+        try { p.Kill(entireProcessTree: true); return true; }
+        catch (InvalidOperationException) { return false; /* already exited */ }
+        catch (System.ComponentModel.Win32Exception) { return false; /* access denied (elevated process) */ }
     }
 
     public IReadOnlyList<ProcessSnapshot> GetProcesses() => ProcessSampler.Sample();

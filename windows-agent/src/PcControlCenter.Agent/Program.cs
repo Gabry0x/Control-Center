@@ -94,6 +94,11 @@ var kaggle = new PcControlCenter.Core.Kaggle.KaggleJobs(new PcControlCenter.Core
     () => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Aurora", "Kaggle"));
 kaggle.Start();
 platform = platform with { Kaggle = kaggle };
+// Study and work plans (memory folder, progetti/piani.json), their reminders, and "vai" shared with Aurora.
+var planning = new PcControlCenter.Core.Planning.PlanningService(
+    new PcControlCenter.Core.Planning.PlanStore(() => memoryFolder?.Invoke() ?? Path.Combine(options.DataDirectory, "jarvis", "notes")),
+    projectStore, pendingActions) { Timers = new PcControlCenter.Plugins.Planning.PlanReminders(reminders, TimeProvider.System) };
+platform = platform with { Planning = planning };
 var builtins = BuiltinPlugins.Create(platform, options.DataDirectory)
     .Append(new PcControlCenter.Plugins.Notifications.RemindersPlugin(reminders, () => push.Configured && push.Devices().Count > 0,
         // "mandamelo sul telefono": the text arrives now, with a Copy button, also in the quiet hours (the user asked).
@@ -139,6 +144,8 @@ builder.Services.AddSingleton(sp =>
         Unavailable = mainPc is null ? null : async ct => await mainPc.IsOnlineAsync(ct) ? null : MainPc.OffMessage,
     });
     engine.Register(new PcControlCenter.Core.Macros.MacroListHandler(macros));
+    // The apps and files of a plan are opened by the Action Engine after the user's "vai"; on the server, by the PC.
+    PcControlCenter.Agent.Services.PlanningLink.Connect(planning, engine, onServer: mainPc is not null);
     workspaces.AppsConfig = () => pm.GetConfiguration(PcControlCenter.Plugins.Applications.ApplicationsPlugin.PluginId);
     return pm;
 });
@@ -164,6 +171,7 @@ builder.Services.AddSingleton<PcControlCenter.Agent.Services.DesktopPrompts>();
 var jarvisSettings = new JarvisSettingsStore(options.DataDirectory);
 memoryFolder = () => jarvisSettings.NotesFolder;
 builder.Services.AddSingleton(projectStore);
+builder.Services.AddSingleton(planning);
 auroraNotes = new PcControlCenter.Core.Jarvis.AuroraNotes(() => jarvisSettings.NotesFolder, localDir: jarvisSettings.MemoryCacheFolder);
 // The Aurora look of the Obsidian graph: also here, because Aurora may not read her memory while Obsidian is closed.
 _ = Task.Run(() => PcControlCenter.Core.Jarvis.ObsidianStyle.Apply(jarvisSettings.NotesFolder));
@@ -235,7 +243,8 @@ builder.Services.AddSingleton(sp =>
         Notes = auroraNotes,
         NotesByMeaning = noteMeaning,
         LearnFromChats = () => jarvisSettings.Options.LearnFromChats,
-        Contexts = new PcControlCenter.Core.Jarvis.IAssistantContext[] { googleContext },
+        Contexts = new PcControlCenter.Core.Jarvis.IAssistantContext[] { googleContext, new PcControlCenter.Core.Planning.PlanningContext(planning) },
+        Planning = planning,
         Pending = pendingActions,
         Phrases = auroraPhrases,
         // The model by request: light and without hidden reasoning for small talk, more reasoning for hard ones.
@@ -257,7 +266,7 @@ builder.Services.AddSingleton(fridgeStore);
 builder.Services.AddSingleton<PcControlCenter.Plugins.Fridge.IProductLookup>(productLookup);
 builder.Services.AddHostedService(sp => new NotificationLoop(push, reminders, fridgeStore, google, sp.GetRequiredService<PcControlCenter.Core.Jarvis.JarvisAssistant>(),
     jarvisConfirmations, options.DataDirectory, sp.GetRequiredService<ILogger<NotificationLoop>>(), kaggle,
-    sp.GetRequiredService<PcControlCenter.Plugins.Lessons.LessonsPlugin>().Service));
+    sp.GetRequiredService<PcControlCenter.Plugins.Lessons.LessonsPlugin>().Service, planning));
 builder.Services.AddSingleton<HardwareHub>();
 if (mainPc is not null)
 {

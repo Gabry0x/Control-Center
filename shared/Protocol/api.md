@@ -193,6 +193,21 @@ new values); `projects.remove_task` (critical). From a document: `documents.prop
 added) and `documents.add_proposed_tasks` (sensitive). Confirmation texts are shown to the user but no longer written
 to the audit log (it records "confirmation asked").
 
+## Piani (4.9.4, module `com.pcc.planning`)
+
+Plans live in the memory folder (`progetti/piani.json`). Same authentication as the rest.
+
+| Call | Body | Result |
+|---|---|---|
+| `GET /plans` | | `{next, session, canRestore, warnings[], proposal, plans[{id,title,deadline,done,total,rows,materials,resume}]}` |
+| `POST /plans/confirm` | `{id}` | runs the waiting proposal («vai»): `{say, ok}` |
+| `POST /plans/cancel` | | drops it |
+| `POST /plans/change` | `{action, block, minutes, date}` (done, more_time, postpone, add, remove, replan, drop) | `{say, ok, proposal}` |
+| `POST /plans/start`, `/plans/stop`, `/plans/restore` | `{block}` for start | a proposal: nothing happens before `confirm` |
+
+A proposal is `{id, kind, title, subtitle, say, rows[{blockId,day,time,title,done,was}], materials, leftOut, open, close, keep, confirm}`.
+Aurora's chat line carries it as `plan`.
+
 ## Notifiche (`/push`, module `com.pcc.reminders`)
 
 Push notifications through Firebase Cloud Messaging of the user's own project. Data-only messages

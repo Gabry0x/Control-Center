@@ -28,7 +28,7 @@ public interface IConfirmationBroker
 /// <summary>A line of the conversation shown in the history (not the raw LLM messages).</summary>
 /// <param name="Deals">Discount codes found for this answer, shown as cards under it.</param>
 /// <summary>[Usage]: under an answer, the model that wrote it and the tokens of the whole request (see TurnUsage).</summary>
-public sealed record JarvisLine(DateTimeOffset At, string Role, string Text, JsonObject? Deals = null, JsonObject? Usage = null);
+public sealed record JarvisLine(DateTimeOffset At, string Role, string Text, JsonObject? Deals = null, JsonObject? Usage = null, JsonObject? Plan = null);
 
 /// <summary>Result of one tool execution as JARVIS sees it.</summary>
 public sealed record ToolOutcome(string Tool, string Status, string Message, JsonNode? Data)
@@ -116,6 +116,8 @@ public sealed class JarvisAssistant
 
     /// <summary>Sensitive operations prepared by tools and waiting for the user's "sì" (see <see cref="PendingActions"/>).</summary>
     public PendingActions? Pending { get; init; }
+    /// <summary>Study and work plans: the short sentences about them are answered here, and a proposal shows as a card.</summary>
+    public PcControlCenter.Core.Planning.PlanningService? Planning { get; init; }
     /// <summary>The user's own phrases ("buonanotte Aurora" → spegni il PC), run at once with no AI; null = none.</summary>
     public AuroraPhrases? Phrases { get; init; }
     /// <summary>Until when "annulla" stops the shutdown or restart that one of the user's phrases has just started.</summary>
@@ -312,6 +314,7 @@ public sealed class JarvisAssistant
         try
         {
             _deals = null;
+            Planning?.TakeCard();
             (_turnCalls, _turnTokens, _turnUncounted, _turnModel, _turnBackup) = (0, 0, 0, null, false);
             if (!followUp) ShowRequest();
             Composer.NoteInteraction();
@@ -520,6 +523,9 @@ public sealed class JarvisAssistant
             return o.Ok ? ("Ok, non spengo più il PC.", true) : (Composer.Say(Situation.Failure, Slots.Of(("reason", Explain(o.Message)))), false);
         }
         if (Phrases?.Match(text) is { } phrase) return await RunPhraseAsync(phrase, ct);
+        // "cosa faccio adesso?", "iniziamo", "ho finito", "mi serve più tempo": the plan is on this PC, no AI needed.
+        if (Planning is not null && await PcControlCenter.Core.Planning.PlanPhrases.HandleAsync(Planning, text, ct) is { } planned)
+            return (planned.Say, planned.Ok);
         if (IsUndo(text) && !ComposingMessage() && !(IsBareUndo(text) && LastAnswerAsked())) return await UndoAsync(ct);
         if (IsSendLastAnswer(text))
         {
@@ -1646,6 +1652,7 @@ public sealed class JarvisAssistant
                 - Domande che chiedono informazioni da internet (notizie, prezzi, caratteristiche, guide, "cerca …"): research_web, che legge
                   le prime pagine. Rispondi con i fatti concreti trovati (numeri, nomi, date) in due-quattro frasi e cita una o due fonti per
                   nome del sito. Se non bastano, rifai research_web con altre parole (massimo tre). Se le fonti non lo dicono, dillo.
+                  Se chiede di confrontare le fonti (o il tema è discusso): compare=true, e di' su cosa concordano e su cosa no.
                 """.TrimEnd());
         if (Has("search_browser") || Has("open_search_result"))
             guide.AppendLine("- Browser: search_browser mostra una ricerca; open_search_result apre il risultato N; get_page_content legge una pagina intera.");
@@ -1669,6 +1676,10 @@ public sealed class JarvisAssistant
         if (Has("set_reminder"))
             guide.AppendLine("- Promemoria e timer: \"ricordami alle 18 di…\", \"timer 10 minuti\", \"avvisami tra mezz'ora\" = set_reminder (arriva come notifica " +
                              "sul telefono); con un orario o una durata non è una nota in memoria. list_reminders / cancel_reminder per vederli o toglierli.");
+        if (Has("make_plan"))
+            guide.AppendLine("- Organizzare studio e lavoro (\"devo fare X entro…\", \"ho due ore, sono disperso\"): decidi tu, senza raffiche di domande: spezza il lavoro " +
+                             "in passi con i minuti, indica app, materiali e ricerche utili e chiama make_plan. Poi di' in breve la proposta e chiedi \"Vado?\": " +
+                             "non è fatto finché non risponde sì. Modifiche = change_plan o work_session.");
         if (Has("list_fridge"))
             guide.AppendLine("- Frigo: \"cosa scade prima\", \"cosa c'è nel frigo\" = list_fridge; \"ho finito il latte\", \"ho buttato lo yogurt\" = remove_fridge_item; " +
                              "\"ho messo in frigo la mozzarella, scade il 28\" = add_fridge_item con la data AAAA-MM-GG (anno: il prossimo che non sia passato). Non è una nota in memoria.");
@@ -1830,11 +1841,13 @@ public sealed class JarvisAssistant
     private void AddLine(string role, string text, JsonObject? usage = null)
     {
         var deals = role == "assistant" ? Interlocked.Exchange(ref _deals, null) : null;
-        var line = new JarvisLine(_time.GetUtcNow(), role, text, deals, usage);
+        var card = role == "assistant" ? Planning?.TakeCard() : null;
+        var line = new JarvisLine(_time.GetUtcNow(), role, text, deals, usage, card);
         lock (_lock) { _lines.Add(line); if (_lines.Count > 200) _lines.RemoveAt(0); }
         var data = new JsonObject { ["role"] = role, ["text"] = text, ["at"] = line.At.ToString("O") };
         if (deals is not null) data["deals"] = deals.DeepClone();
         if (usage is not null) data["usage"] = usage.DeepClone();
+        if (card is not null) data["plan"] = card.DeepClone();
         Emit("line", data);
     }
 

@@ -30,7 +30,7 @@ public sealed class MainPc : IDisposable
     private static readonly HashSet<string> ServerModules = new(StringComparer.Ordinal)
     {
         CorePlugin.Id, "com.pcc.web", "com.pcc.browser", "com.pcc.google", "com.pcc.reminders", "com.pcc.projects",
-        "com.pcc.fridge", "com.pcc.smarthome",
+        "com.pcc.fridge", "com.pcc.smarthome", "com.pcc.planning",
     };
 
     /// <summary>Actions of a server module that open something in front of the user, so they belong to the PC.</summary>

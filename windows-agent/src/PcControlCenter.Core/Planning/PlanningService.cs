@@ -1,0 +1,810 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using PcControlCenter.Core.Actions;
+using PcControlCenter.Core.Jarvis;
+using PcControlCenter.Core.Platform;
+using PcControlCenter.Core.Projects;
+
+namespace PcControlCenter.Core.Planning;
+
+/// <summary>
+/// Study and work planning: turns "devo fare questo entro venerdì" into timed blocks in the free time of the calendar,
+/// prepares the PC for a block, follows it and replans when things change. Aurora decides and proposes; anything that
+/// changes several things, or touches the PC, waits for one "vai" (by voice, in the chat or with the app's button).
+/// </summary>
+public sealed class PlanningService(PlanStore store, ProjectStore projects, PendingActions pending, TimeProvider? time = null)
+{
+    private static readonly CultureInfo It = CultureInfo.GetCultureInfo("it-IT");
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _lock = new();
+    private Proposal? _proposal;
+    private JsonObject? _card;
+    private string? _pendingId;
+
+    public IPlanCalendar? Calendar { get; set; }
+    public IPlanTimers? Timers { get; set; }
+    public IWindowService? Windows { get; set; }
+    /// <summary>The open windows, when they are not on this computer (Aurora on the server asks the PC); null = <see cref="Windows"/>.</summary>
+    public Func<CancellationToken, Task<IReadOnlyList<WindowInfo>>>? ListWindows { get; set; }
+    /// <summary>Asks one app to close, when it is not on this computer; null = through <see cref="Windows"/>.</summary>
+    public Func<string, CancellationToken, Task>? CloseRemote { get; set; }
+    /// <summary>Runs an action of the PC the user has just approved.</summary>
+    public Func<ActionDefinition, CancellationToken, Task<ActionResult>>? Run { get; set; }
+    /// <summary>Looks for a material among the user's files and notes.</summary>
+    public Func<string, CancellationToken, Task<PlanMaterial>>? FindMaterial { get; set; }
+    /// <summary>Files about the work (PDFs, documents), looked for when none was named.</summary>
+    public Func<string, CancellationToken, Task<IReadOnlyList<PlanMaterial>>>? FindFiles { get; set; }
+    /// <summary>How long to wait after closing or opening apps before looking at the windows again.</summary>
+    public TimeSpan Settle { get; set; } = TimeSpan.FromSeconds(3);
+
+    public PlanStore Store => store;
+    private DateTime Now => _time.GetLocalNow().DateTime;
+
+    private sealed record Proposal(string Id, string Kind, JsonObject Card, Func<CancellationToken, Task<PlanReply>> Apply, DateTimeOffset Expires);
+
+    // ================================================================ proposals
+
+    private PlanReply Stage(string kind, string say, string ask, JsonObject card, Func<CancellationToken, Task<PlanReply>> apply)
+    {
+        var id = Scheduler.NewId();
+        card["id"] = id;
+        card["kind"] = kind;
+        card["say"] = say;
+        lock (_lock)
+        {
+            _proposal = new Proposal(id, kind, card, apply, _time.GetUtcNow() + pending.Lifetime);
+            _card = (JsonObject)card.DeepClone();
+        }
+        _pendingId = pending.Stage("piano", $"{say} {ask}", async ct =>
+        {
+            var r = await ConfirmAsync(id, ct);
+            return r.Ok ? ActionResult.Ok(r.Say) : ActionResult.Fail(r.Say);
+        }, "Va bene, annullo tutto: non tocco niente.").Id;
+        return new PlanReply($"{say} {ask}", Staged: true, Data: (JsonObject)card.DeepClone());
+    }
+
+    /// <summary>The proposal made in this turn, to show under Aurora's answer (given once).</summary>
+    public JsonObject? TakeCard() { lock (_lock) { var c = _card; _card = null; return c; } }
+
+    public bool HasProposal => CurrentProposal is not null;
+
+    private Proposal? CurrentProposal { get { lock (_lock) return _proposal is { } p && p.Expires > _time.GetUtcNow() ? p : null; } }
+
+    public async Task<PlanReply> ConfirmAsync(string? id, CancellationToken ct)
+    {
+        Proposal? p;
+        lock (_lock)
+        {
+            p = _proposal;
+            if (p is null || p.Expires <= _time.GetUtcNow() || id is not null && p.Id != id)
+                return PlanReply.Fail("La proposta è scaduta: chiedimela di nuovo");
+            _proposal = null;
+            _card = null;
+        }
+        if (_pendingId is { } waiting) pending.Cancel(waiting); // answered with the app's button
+        await _gate.WaitAsync(ct);
+        try { return await p.Apply(ct); }
+        finally { _gate.Release(); }
+    }
+
+    public void Cancel()
+    {
+        lock (_lock)
+        {
+            if (_proposal is null) return;
+            _proposal = null;
+            _card = null;
+        }
+        if (_pendingId is { } waiting) pending.Cancel(waiting);
+    }
+
+    // ================================================================ new plan
+
+    public async Task<PlanReply> ProposeAsync(PlanRequest req, CancellationToken ct)
+    {
+        var title = (req.Title ?? "").Trim();
+        if (title.Length == 0) return PlanReply.Fail("Che cosa devi fare?");
+        if (title.Length > 80) title = title[..80];
+        var prefs = store.Read(d => d.Preferences);
+        var session = req.AvailableMinutes is > 0;
+        var project = projects.Find(title);
+        var items = req.Items.Where(i => i.Title.Trim().Length > 0).Take(20).Select(i => new WorkItem(i.Title.Trim(), i.Minutes)).ToList();
+        // Nothing listed: the open tasks of the project, or the whole thing as one piece of work.
+        if (items.Count == 0 && project is not null)
+            items = project.Tasks.Where(t => !t.Done).OrderBy(t => t.Due ?? "9999").Take(12).Select(t => new WorkItem(t.Title, 0, t.Id)).ToList();
+        if (items.Count == 0) items.Add(new WorkItem(title, session ? req.AvailableMinutes!.Value : 120));
+        // Aurora's own estimates are corrected with how long work really took; the user's numbers are kept.
+        var factor = req.UserEstimates ? 1 : Routine.Factor(prefs);
+        items = items.Select(i => i with
+        {
+            Minutes = (int)Math.Round((i.Minutes > 0 ? i.Minutes : 60) * factor / 5.0) * 5,
+            TaskId = i.TaskId ?? (project is null ? null : ProjectStore.FindTask(project, i.Title)?.Id),
+        }).ToList();
+
+        var now = Now;
+        var deadline = req.Deadline ?? (project?.Deadline is { } pd ? DateOnly.ParseExact(pd, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToDateTime(new TimeOnly(23, 59)) : now.Date.AddDays(7).AddHours(23).AddMinutes(59));
+        if (!session && deadline <= now) return PlanReply.Fail($"La scadenza ({Day(deadline)}) è già passata: entro quando ti serve?");
+
+        List<PlanBlock> blocks;
+        List<WorkItem> left;
+        string? calendarProblem = null;
+        if (session)
+        {
+            (blocks, left) = Scheduler.Session(items, now, req.AvailableMinutes!.Value);
+            deadline = req.Deadline ?? blocks.LastOrDefault()?.End ?? now.AddMinutes(req.AvailableMinutes!.Value);
+        }
+        else
+        {
+            (var busy, calendarProblem) = await BusyAsync(now, deadline, Array.Empty<string?>(), ct);
+            (blocks, left) = Scheduler.Plan(items, now, deadline, busy, DayRules.From(prefs));
+        }
+        if (blocks.Count == 0) return PlanReply.Fail($"Prima di {Day(deadline)} non trovo un buco libero nel calendario. Sposto la scadenza o allargo gli orari?");
+
+        var materials = new List<PlanMaterial>();
+        foreach (var name in (req.Materials ?? Array.Empty<string>()).Select(m => m.Trim()).Where(m => m.Length > 0).Distinct().Take(10))
+            materials.Add(FindMaterial is null ? new PlanMaterial { Name = name } : await FindMaterial(name, ct));
+
+        if (FindFiles is not null && materials.All(m => m.FileId is null))
+            materials.AddRange((await FindFiles(title, ct)).Where(f => materials.All(m => !m.Name.Equals(f.Name, StringComparison.OrdinalIgnoreCase))));
+
+        var plan = new WorkPlan
+        {
+            Searches = (req.Searches ?? Array.Empty<string>()).Select(q => q.Trim()).Where(q => q.Length is > 0 and <= 120).Distinct().Take(3).ToList(),
+            Id = Scheduler.NewId(), Title = title, ProjectId = project?.Id, Deadline = deadline, Blocks = blocks, Materials = materials, Created = now,
+            Apps = (req.Apps ?? Array.Empty<string>()).Select(a => a.Trim()).Where(a => a.Length is > 0 and <= 60).Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToList(),
+            LeftOut = left.Select(l => l.Title).Distinct().ToList(),
+        };
+
+        var total = blocks.Sum(b => b.Minutes);
+        var say = session
+            ? $"Ho un piano per {Duration(req.AvailableMinutes!.Value)}: " + string.Join(", ", blocks.Select(b => $"{Duration(b.Minutes)} per {b.Title}")) + "."
+            : $"Per «{title}» propongo {Duration(total)} in {blocks.Count} {(blocks.Count == 1 ? "blocco" : "blocchi")}: " +
+              string.Join(", ", blocks.Take(6).Select(b => $"{DayShort(b.Start)} dalle {b.Start:HH:mm} {b.Title}")) + (blocks.Count > 6 ? " e altro" : "") + ".";
+        if (plan.LeftOut.Count > 0) say += session ? $" Lascio fuori: {string.Join(", ", plan.LeftOut)}." : $" Non ci stanno: {string.Join(", ", plan.LeftOut)}.";
+        var missing = materials.Where(m => !m.Found).Select(m => m.Name).ToList();
+        if (missing.Count > 0) say += $" Non trovo: {string.Join(", ", missing)}.";
+        if (calendarProblem is not null) say += " " + calendarProblem;
+
+        var card = new JsonObject
+        {
+            ["title"] = title, ["subtitle"] = session ? $"Sessione di {Duration(req.AvailableMinutes!.Value)}" : $"{Duration(total)} · consegna {Day(deadline)}",
+            ["rows"] = Rows(blocks), ["materials"] = Materials(materials), ["leftOut"] = new JsonArray(plan.LeftOut.Select(x => (JsonNode)x).ToArray()),
+            ["confirm"] = session || Calendar?.Connected != true ? "Vai" : "Vai: scrivi nel calendario",
+        };
+        var ask = session ? "Parto con questo piano?" : Calendar?.Connected == true ? "Lo scrivo nel calendario?" : "Lo tengo così?";
+        return Stage("plan", say, ask, card, c => CommitAsync(plan, c));
+    }
+
+    private async Task<PlanReply> CommitAsync(WorkPlan plan, CancellationToken ct)
+    {
+        var project = plan.ProjectId is { } pid ? projects.Get(pid) : projects.Find(plan.Title);
+        try
+        {
+            project ??= projects.Create(plan.Title, deadline: plan.Deadline.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+            plan.ProjectId = project.Id;
+        }
+        catch (ArgumentException) { /* too many projects or a clashing name: the plan lives by itself */ }
+
+        var problem = false;
+        foreach (var block in plan.Blocks)
+            problem |= !await ScheduleAsync(plan, block, ct);
+        store.Change(d =>
+        {
+            d.Plans.RemoveAll(p => !p.Finished && ProjectStore.Fold(p.Title) == ProjectStore.Fold(plan.Title) && Drop(p));
+            d.Plans.Add(plan);
+        });
+        var first = plan.Blocks[0];
+        var say = Calendar?.Connected == true && !problem ? $"Piano nel calendario: si comincia {When(first.Start)} con «{first.Title}»"
+            : $"Piano salvato: si comincia {When(first.Start)} con «{first.Title}»";
+        if (problem) say += ". Il calendario non ha risposto per qualche blocco: ti avviso io con i promemoria";
+        return new PlanReply(say);
+    }
+
+    /// <summary>A plan replaced by a new one: its future events and reminders go.</summary>
+    private bool Drop(WorkPlan plan)
+    {
+        var events = plan.Blocks.Where(b => !b.Done && b.EventId is not null).Select(b => b.EventId!).ToList();
+        foreach (var b in plan.Blocks.Where(b => b.ReminderId is not null)) Timers?.Cancel(b.ReminderId!);
+        if (Calendar is { Connected: true } calendar)
+            _ = Task.Run(async () => { foreach (var id in events) try { await calendar.DeleteAsync(id, CancellationToken.None); } catch (Exception) { /* the event stays */ } });
+        return true;
+    }
+
+    private static string EventTitle(WorkPlan plan, PlanBlock b) => (b.Done ? "✓ " : "") + (b.Title == plan.Title ? b.Title : $"{b.Title} · {plan.Title}");
+
+    /// <summary>Calendar event and reminder of a block (created or moved); false = the calendar did not answer.</summary>
+    private async Task<bool> ScheduleAsync(WorkPlan plan, PlanBlock block, CancellationToken ct)
+    {
+        if (block.ReminderId is { } old) { Timers?.Cancel(old); block.ReminderId = null; }
+        if (!block.Done && block.Start > Now)
+            block.ReminderId = Timers?.Set($"È ora di «{block.Title}». Di' «iniziamo» e preparo il PC", block.Start, timer: false);
+        if (Calendar is not { Connected: true } calendar) return true;
+        try
+        {
+            if (block.EventId is null) block.EventId = await calendar.CreateAsync(EventTitle(plan, block), block.Start, block.End, "Piano di Aurora: " + plan.Title, ct);
+            else await calendar.MoveAsync(block.EventId, EventTitle(plan, block), block.Start, block.End, ct);
+            return true;
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return false; }
+    }
+
+    private async Task<(List<Busy> Busy, string? Problem)> BusyAsync(DateTime from, DateTime to, IReadOnlyCollection<string?> ignore, CancellationToken ct)
+    {
+        var busy = new List<Busy>();
+        // Other plans' blocks are busy too (they may not be in a calendar).
+        busy.AddRange(store.Read(d => d.Plans.SelectMany(p => p.Blocks).Where(b => !b.Done && b.End > from && !ignore.Contains(b.EventId) && !ignore.Contains(b.Id))
+            .Select(b => new Busy(b.Start, b.End.AddMinutes(Scheduler.Break))).ToList()));
+        if (Calendar is not { Connected: true } calendar) return (busy, "Google non è collegato: non vedo i tuoi impegni.");
+        try
+        {
+            busy.AddRange((await calendar.BusyAsync(from, to > from.AddDays(92) ? from.AddDays(92) : to, ct)).Where(e => e.Id is null || !ignore.Contains(e.Id)).Select(e => new Busy(e.Start, e.End)));
+            return (busy, null);
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { return (busy, "Il calendario non risponde: non ho potuto controllare i tuoi impegni."); }
+    }
+
+    // ================================================================ finding blocks
+
+    /// <summary>The block named by these words (title of the block or of its plan); empty = the current or next one.</summary>
+    public (WorkPlan Plan, PlanBlock Block)? Find(string? words)
+    {
+        var all = store.Read(d => d.Plans.SelectMany(p => p.Blocks.Select(b => (Plan: p, Block: b))).ToList());
+        var open = all.Where(x => !x.Block.Done).OrderBy(x => x.Block.Start).ToList();
+        var folded = ProjectStore.Fold(words ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length >= 4 && !Stop.Contains(w)).ToList();
+        if (folded.Count == 0) return Current() ?? (open.Count > 0 ? open[0] : null);
+        bool Has(string text) { var t = ProjectStore.Fold(text); return folded.All(w => t.Contains(w, StringComparison.Ordinal)); }
+        var byId = all.FirstOrDefault(x => x.Block.Id == words);
+        if (byId.Block is not null) return byId;
+        var hits = open.Where(x => Has(x.Block.Title)).ToList();
+        if (hits.Count == 0) hits = open.Where(x => Has(x.Plan.Title + " " + x.Block.Title)).ToList();
+        return hits.Count > 0 ? hits[0] : null;
+    }
+
+    private static readonly HashSet<string> Stop = new() { "blocco", "questo", "questa", "task", "cosa", "lavoro", "prima", "quello", "quella", "attivita" };
+
+    /// <summary>The block being worked on, or the one whose time it is now.</summary>
+    public (WorkPlan Plan, PlanBlock Block)? Current() => store.Read(d =>
+    {
+        var all = d.Plans.SelectMany(p => p.Blocks.Where(b => !b.Done).Select(b => (Plan: p, Block: b))).ToList();
+        var now = Now;
+        var hit = all.FirstOrDefault(x => d.Session is { } s && s.BlockId == x.Block.Id);
+        if (hit.Block is null) hit = all.Where(x => x.Block.Start.AddMinutes(-10) <= now && now < x.Block.End).OrderBy(x => x.Block.Start).FirstOrDefault();
+        return hit.Block is null ? ((WorkPlan, PlanBlock)?)null : hit;
+    });
+
+    // ================================================================ changes
+
+    public async Task<PlanReply> ChangeAsync(PlanChange change, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            return change.Action switch
+            {
+                "done" => await DoneAsync(change, ct),
+                "more_time" => await MoreTimeAsync(change, ct),
+                "postpone" => await PostponeAsync(change, ct),
+                "add" => await AddAsync(change, ct),
+                "remove" => await RemoveAsync(change, ct),
+                "replan" => await ReplanAsync(ct),
+                "drop" => DropPlan(change),
+                _ => PlanReply.Fail("Non so fare questa modifica"),
+            };
+        }
+        finally { _gate.Release(); }
+    }
+
+    private static PlanReply NoBlock(string? words) => PlanReply.Fail(string.IsNullOrWhiteSpace(words) ? "Non ci sono blocchi in programma" : $"Nel piano non trovo «{words}»");
+
+    private async Task<PlanReply> DoneAsync(PlanChange change, CancellationToken ct)
+    {
+        if (Find(change.Block) is not { } found) return NoBlock(change.Block);
+        var (plan, block) = found;
+        var now = Now;
+        var session = store.Read(d => d.Session is { } s && s.BlockId == block.Id ? s : null);
+        var actual = change.Minutes ?? (session is null ? (int?)null : Math.Max(1, (int)(now - session.Started).TotalMinutes));
+        var early = now < block.End && now > block.Start ? (int)(block.End - now).TotalMinutes : 0;
+        var planned = block.Minutes;
+        store.Change(d =>
+        {
+            block.Done = true;
+            block.DoneAt = now;
+            if (actual is > 0 and < 24 * 60) d.Preferences.Samples.Add(new WorkSample(planned, actual.Value, (session?.Started ?? block.Start).Hour, false));
+            if (d.Session?.BlockId == block.Id) { if (d.Session.TimerId is { } t) Timers?.Cancel(t); d.Session.BlockId = ""; d.Session.TimerId = null; }
+        });
+        if (early > 0) block.Minutes = Math.Max(5, planned - early); // the rest of the time is free again
+        await ScheduleAsync(plan, block, ct);
+        store.Change(_ => { });
+        if (block.TaskId is { } task && plan.ProjectId is { } pid && plan.Blocks.Where(b => b.TaskId == task).All(b => b.Done))
+            try { projects.UpdateTask(pid, task, done: true); } catch (ArgumentException) { /* the task is gone */ }
+
+        var say = $"Spuntato «{block.Title}»";
+        var next = plan.Blocks.Where(b => !b.Done).OrderBy(b => b.Start).FirstOrDefault();
+        if (next is null) say += $". Hai finito tutto il piano «{plan.Title}», bravo";
+        else if (early >= 10) say += $". Hai {Duration(early)} liberi: vai avanti con «{next.Title}» o ti fermi?";
+        else say += $". Il prossimo è «{next.Title}», {When(next.Start)}";
+        if (actual is { } a && a > planned * 1.2) say += $". Ci hai messo {Duration(a)} invece di {Duration(planned)}: ne tengo conto";
+        return new PlanReply(say);
+    }
+
+    private async Task<PlanReply> MoreTimeAsync(PlanChange change, CancellationToken ct)
+    {
+        if (Find(change.Block) is not { } found) return NoBlock(change.Block);
+        var (plan, block) = found;
+        var extra = Math.Clamp(change.Minutes ?? 30, 5, 600);
+        var now = Now;
+        var blocks = plan.Blocks.Select(b => b.Copy()).ToList();
+        var mine = blocks.First(b => b.Id == block.Id);
+        var running = mine.Start <= now && now < mine.End.AddMinutes(30);
+        if (running) mine.Minutes += extra;
+        else blocks.Add(new PlanBlock { Id = Scheduler.NewId(), Title = mine.Title + " (seguito)", TaskId = mine.TaskId, Start = mine.End.AddMinutes(Scheduler.Break), Minutes = extra });
+        var changed = await RearrangeAsync(plan, blocks, running ? mine.Id : null, ct);
+        var say = $"Aggiungo {Duration(extra)} a «{block.Title}»";
+        return await ApplyOrAskAsync(plan, changed, say, ct, running ? () => RestartTimer(block.Id) : null);
+    }
+
+    private async Task<PlanReply> PostponeAsync(PlanChange change, CancellationToken ct)
+    {
+        if (Find(change.Block) is not { } found) return NoBlock(change.Block);
+        var (plan, block) = found;
+        var now = Now;
+        var to = change.Date ?? now.Date.AddDays(1);
+        if (to.TimeOfDay == TimeSpan.Zero) to = to.Date + DayRules.From(store.Read(d => d.Preferences)).Start;
+        if (to <= now) to = now;
+        var blocks = plan.Blocks.Select(b => b.Copy()).ToList();
+        var mine = blocks.First(b => b.Id == block.Id);
+        var rules = DayRules.From(store.Read(d => d.Preferences)) with { Sundays = true };
+        var ignore = plan.Blocks.SelectMany(b => new[] { b.Id, b.EventId }).Where(x => x is not null).ToList();
+        var (busy, _) = await BusyAsync(to, to.AddDays(14), ignore, ct);
+        busy.AddRange(blocks.Where(b => !b.Done && b.Id != mine.Id).Select(b => new Busy(b.Start, b.End.AddMinutes(Scheduler.Break))));
+        // Same hour of the day when it is free, else the first free time from then.
+        var wanted = change.Date is { TimeOfDay: var t } && t != TimeSpan.Zero ? to : to.Date + mine.Start.TimeOfDay;
+        if (wanted > now && !busy.Any(b => b.Start < wanted.AddMinutes(mine.Minutes) && b.End > wanted)) mine.Start = wanted;
+        else
+        {
+            var (placed, _) = Scheduler.Plan(new[] { new WorkItem(mine.Title, Math.Min(mine.Minutes, Scheduler.MaxBlock)) }, to, to.AddDays(14), busy, rules);
+            if (placed.Count == 0) return PlanReply.Fail("Non trovo un buco libero nei prossimi giorni");
+            mine.Start = placed[0].Start;
+        }
+        store.Change(d => d.Preferences.Samples.Add(new WorkSample(block.Minutes, 0, block.Start.Hour, true)));
+        var changed = await RearrangeAsync(plan, blocks, mine.Id, ct);
+        return await ApplyOrAskAsync(plan, changed, $"Sposto «{block.Title}» a {When(mine.Start)}", ct, () => EndSessionOn(block.Id));
+    }
+
+    private async Task<PlanReply> AddAsync(PlanChange change, CancellationToken ct)
+    {
+        var title = change.Block?.Trim();
+        if (string.IsNullOrEmpty(title)) return PlanReply.Fail("Cosa aggiungo?");
+        var plan = Current()?.Plan ?? store.Read(d => d.Plans.Where(p => !p.Finished).OrderByDescending(p => p.Created).FirstOrDefault());
+        if (plan is null) return PlanReply.Fail("Non c'è un piano aperto: dimmi cosa devi fare ed entro quando");
+        var blocks = plan.Blocks.Select(b => b.Copy()).ToList();
+        foreach (var part in Scheduler.Split(new[] { new WorkItem(title.Length > 80 ? title[..80] : title, change.Minutes ?? 60) }))
+            blocks.Add(new PlanBlock { Id = Scheduler.NewId(), Title = part.Title, Minutes = part.Minutes, Start = DateTime.MinValue });
+        var changed = await RearrangeAsync(plan, blocks, null, ct);
+        return await ApplyOrAskAsync(plan, changed, $"Aggiungo «{title}» a «{plan.Title}»", ct, ask: true);
+    }
+
+    private async Task<PlanReply> RemoveAsync(PlanChange change, CancellationToken ct)
+    {
+        if (Find(change.Block) is not { } found) return NoBlock(change.Block);
+        var (plan, block) = found;
+        EndSessionOn(block.Id);
+        if (block.ReminderId is { } r) Timers?.Cancel(r);
+        if (block.EventId is { } ev && Calendar is { Connected: true } calendar)
+            try { await calendar.DeleteAsync(ev, ct); } catch (Exception e) when (e is not OperationCanceledException) { /* the event stays */ }
+        store.Change(d => { plan.Blocks.Remove(block); if (plan.Blocks.Count == 0) d.Plans.Remove(plan); });
+        return new PlanReply($"Tolto «{block.Title}» dal piano");
+    }
+
+    private async Task<PlanReply> ReplanAsync(CancellationToken ct)
+    {
+        var plans = store.Read(d => d.Plans.Where(p => !p.Finished).OrderBy(p => p.Deadline).ToList());
+        if (plans.Count == 0) return PlanReply.Fail("Non ci sono piani aperti");
+        foreach (var plan in plans)
+        {
+            var changed = await RearrangeAsync(plan, plan.Blocks.Select(b => b.Copy()).ToList(), null, ct);
+            if (changed.Changed.Count > 0 || changed.LeftOut.Count > 0) return await ApplyOrAskAsync(plan, changed, $"Riorganizzo «{plan.Title}»", ct, ask: true);
+        }
+        return new PlanReply("Il piano è già a posto: non c'è niente da spostare");
+    }
+
+    private PlanReply DropPlan(PlanChange change)
+    {
+        var plan = Find(change.Block)?.Plan;
+        if (plan is null) return NoBlock(change.Block);
+        return Stage("drop", $"Cancello tutto il piano «{plan.Title}», anche dal calendario.", "Vado?", new JsonObject { ["title"] = plan.Title, ["rows"] = new JsonArray(), ["confirm"] = "Vai: cancella" }, _ =>
+        {
+            foreach (var b in plan.Blocks) EndSessionOn(b.Id);
+            store.Change(d => { Drop(plan); d.Plans.Remove(plan); });
+            return Task.FromResult(new PlanReply($"Piano «{plan.Title}» cancellato"));
+        });
+    }
+
+    private sealed record Rearranged(List<PlanBlock> Blocks, List<(PlanBlock New, PlanBlock? Old)> Changed, List<string> LeftOut);
+
+    /// <summary>
+    /// Keeps the blocks that still fit and finds a new time for those that are in the past, after the deadline or on top
+    /// of something else. <paramref name="keep"/> stays where it is.
+    /// </summary>
+    private async Task<Rearranged> RearrangeAsync(WorkPlan plan, List<PlanBlock> blocks, string? keep, CancellationToken ct)
+    {
+        var now = Now;
+        var ignore = plan.Blocks.SelectMany(b => new[] { b.Id, b.EventId }).Where(x => x is not null).ToList();
+        var deadline = plan.Deadline > now.AddHours(1) ? plan.Deadline : now.Date.AddDays(3);
+        var (busy, _) = await BusyAsync(now, deadline.AddDays(7), ignore, ct);
+        var moving = new List<PlanBlock>();
+        foreach (var b in blocks.Where(b => !b.Done).OrderBy(b => b.Id == keep ? 0 : 1).ThenBy(b => b.Start == DateTime.MinValue ? DateTime.MaxValue : b.Start))
+        {
+            var clash = busy.Any(x => x.Start < b.End && x.End > b.Start);
+            if (b.Id != keep && (b.Start == DateTime.MinValue || b.End <= now || b.End > deadline || clash)) moving.Add(b);
+            else busy.Add(new Busy(b.Start, b.End.AddMinutes(Scheduler.Break)));
+        }
+        var left = new List<string>();
+        var rules = DayRules.From(store.Read(d => d.Preferences));
+        foreach (var b in moving)
+        {
+            var (placed, _) = Scheduler.Plan(new[] { new WorkItem(b.Title, Math.Min(b.Minutes, Scheduler.MaxBlock)) }, now, deadline, busy, rules with { Sundays = true });
+            if (placed.Count == 0)
+            {
+                left.Add(b.Title);
+                // Kept in the plan, after the deadline, so it is not forgotten.
+                (placed, _) = Scheduler.Plan(new[] { new WorkItem(b.Title, Math.Min(b.Minutes, Scheduler.MaxBlock)) }, deadline, deadline.AddDays(7), busy, rules with { Sundays = true });
+                if (placed.Count == 0) continue;
+            }
+            b.Start = placed[0].Start;
+            busy.Add(new Busy(b.Start, b.End.AddMinutes(Scheduler.Break)));
+        }
+        blocks.RemoveAll(b => b.Start == DateTime.MinValue);
+        var changed = blocks.Select(b => (New: b, Old: plan.Blocks.FirstOrDefault(o => o.Id == b.Id)))
+            .Where(x => x.Old is null || x.Old.Start != x.New.Start || x.Old.Minutes != x.New.Minutes).OrderBy(x => x.New.Start).ToList();
+        return new Rearranged(blocks, changed, left);
+    }
+
+    /// <summary>One block changed: done at once. Several, or <paramref name="ask"/>: shown and applied after "vai".</summary>
+    private async Task<PlanReply> ApplyOrAskAsync(WorkPlan plan, Rearranged r, string say, CancellationToken ct, Action? after = null, bool ask = false)
+    {
+        var risk = r.LeftOut.Count > 0 ? $" Attenzione: prima di {Day(plan.Deadline)} non ci sta {string.Join(", ", r.LeftOut)}." : "";
+        async Task<PlanReply> Apply(CancellationToken c)
+        {
+            var problem = false;
+            var ids = r.Changed.Select(x => x.New.Id).ToHashSet();
+            foreach (var block in r.Blocks.Where(b => ids.Contains(b.Id))) problem |= !await ScheduleAsync(plan, block, c);
+            store.Change(d =>
+            {
+                var at = d.Plans.FindIndex(p => p.Id == plan.Id);
+                if (at >= 0) d.Plans[at].Blocks = r.Blocks.OrderBy(b => b.Start).ToList();
+            });
+            after?.Invoke();
+            return new PlanReply(say + risk + (problem ? " Il calendario non ha risposto: aggiornalo a mano o riprova." : ""));
+        }
+        if (!ask && r.Changed.Count <= 1) return await Apply(ct);
+        var card = new JsonObject
+        {
+            ["title"] = plan.Title, ["subtitle"] = "Nuovo piano", ["rows"] = new JsonArray(r.Changed.Select(x => (JsonNode)Row(x.New, x.Old)).ToArray()),
+            ["confirm"] = Calendar?.Connected == true ? "Vai: aggiorna il calendario" : "Vai",
+        };
+        var list = string.Join(", ", r.Changed.Take(5).Select(x => $"{x.New.Title} {When(x.New.Start)}"));
+        return Stage("change", $"{say}. Cambiano: {list}.{risk}", "Vado?", card, Apply);
+    }
+
+    // ================================================================ the PC
+
+    private async Task<IReadOnlyList<WindowInfo>> OpenWindowsAsync(CancellationToken ct)
+    {
+        if (ListWindows is not null) return await ListWindows(ct);
+        return Windows is { IsSupported: true } w ? w.List() : Array.Empty<WindowInfo>();
+    }
+
+    public async Task<PlanReply> ProposeStartAsync(string? words, IReadOnlyList<string>? keep = null, IReadOnlyList<string>? close = null, IReadOnlyList<string>? apps = null, CancellationToken ct = default)
+    {
+        if (Find(words) is not { } found) return NoBlock(words);
+        var (plan, block) = found;
+        var prefs = store.Read(d => d.Preferences);
+        var env = WorkEnvironment.Decide(await OpenWindowsAsync(ct),
+            plan.Apps.Concat(apps ?? Array.Empty<string>()).ToList(), plan.Materials, prefs.KeepOpen, keep ?? Array.Empty<string>(), close ?? Array.Empty<string>());
+        var opening = env.Open.Select(a => a.Name).Concat(env.Files.Select(f => f.Name)).ToList();
+        var say = $"Iniziamo «{block.Title}», {Duration(block.Minutes)}.";
+        if (plan.Resume is { Length: > 0 } resume) say += $" Eri rimasto qui: {resume}.";
+        if (opening.Count > 0) say += $" Apro {string.Join(", ", opening)}.";
+        if (env.Close.Count > 0) say += $" Chiudo {string.Join(", ", env.Close.Select(a => a.Name))}.";
+        if (opening.Count == 0 && env.Close.Count == 0) say += " Il PC è già a posto.";
+        if (plan.Searches.Count > 0) say += $" Apro la ricerca di {string.Join(" e di ", plan.Searches)}.";
+        var card = new JsonObject
+        {
+            ["title"] = block.Title, ["subtitle"] = "Preparo il PC", ["rows"] = new JsonArray(),
+            ["open"] = Apps(env.Open.Concat(env.Files.Select(f => new EnvApp(f.Name, "file")))), ["close"] = Apps(env.Close), ["keep"] = Apps(env.Keep),
+            ["confirm"] = "Vai",
+        };
+        return Stage("start", say, "Vado?", card, c => StartAsync(plan.Id, block.Id, env, c));
+    }
+
+    private Task<ActionResult> RunAsync(string type, JsonObject args, CancellationToken ct) =>
+        Run is null ? Task.FromResult(ActionResult.Fail("non disponibile")) : Run(new ActionDefinition { Type = type, Parameters = args }, ct);
+
+    /// <summary>Asks the windows to close, like the X button: an app with unsaved work shows its question and stays.</summary>
+    private async Task<bool> AskToCloseAsync(string process, CancellationToken ct)
+    {
+        var mine = (await OpenWindowsAsync(ct)).Where(x => x.ProcessName.Equals(process, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (mine.Count == 0) return false;
+        if (CloseRemote is not null) await CloseRemote(process, ct);
+        else if (Windows is { IsSupported: true } w)
+            foreach (var window in mine) w.Apply(window.Handle, WindowCommand.Close);
+        else return false;
+        return true;
+    }
+
+    private async Task<PlanReply> StartAsync(string planId, string blockId, EnvironmentPlan env, CancellationToken ct)
+    {
+        var found = store.Read(d => d.Plans.FirstOrDefault(p => p.Id == planId) is { } p && p.Blocks.FirstOrDefault(b => b.Id == blockId) is { } b ? (p, b) : default);
+        if (found.p is null) return PlanReply.Fail("Quel blocco non c'è più");
+        var (plan, block) = found;
+        var closed = new List<string>();
+        foreach (var app in env.Close)
+            if (await AskToCloseAsync(app.Name, ct)) closed.Add(app.Name);
+        var opened = new List<string>();
+        var failed = new List<string>();
+        foreach (var app in env.Open)
+        {
+            var r = await RunAsync("application.launch", new JsonObject { ["application"] = app.Name }, ct);
+            (r.IsSuccess ? opened : failed).Add(app.Name);
+        }
+        foreach (var file in env.Files)
+            if (!(await RunAsync("files.open_found", new JsonObject { ["id"] = file.Id }, ct)).IsSuccess) failed.Add(file.Name);
+        foreach (var query in plan.Searches)
+            await RunAsync("web.search_browser", new JsonObject { ["query"] = query }, ct);
+        if (closed.Count + opened.Count + env.Files.Count > 0) await Task.Delay(Settle, ct);
+        // Two documents side by side.
+        var editors = env.Files.Select(f => WorkEnvironment.AppByExtension.GetValueOrDefault(Path.GetExtension(f.Name))).Where(a => a is not null).Distinct().ToList();
+        if (editors.Count == 2)
+            for (var i = 0; i < 2; i++)
+                await RunAsync("window.place", new JsonObject { ["application"] = WorkEnvironment.ProcessOf(editors[i]!), ["position"] = i == 0 ? "sinistra" : "destra" }, ct);
+        var left = closed.Count > 0 ? await OpenWindowsAsync(ct) : Array.Empty<WindowInfo>();
+        var still = closed.Where(p => left.Any(x => x.ProcessName.Equals(p, StringComparison.OrdinalIgnoreCase))).ToList();
+        closed = closed.Except(still).ToList();
+
+        var now = Now;
+        store.Change(d =>
+        {
+            if (d.Session?.TimerId is { } old) Timers?.Cancel(old);
+            if (block.ReminderId is { } r) { Timers?.Cancel(r); block.ReminderId = null; }
+            d.Session = new WorkSession
+            {
+                PlanId = plan.Id, BlockId = block.Id, Started = now,
+                Closed = (d.Session?.Closed ?? new()).Concat(closed).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                Opened = (d.Session?.Opened ?? new()).Concat(opened).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                TimerId = Timers?.Set($"Tempo finito per «{block.Title}». Di' «fatto» o «mi serve più tempo»", now.AddMinutes(block.Minutes), timer: true),
+            };
+        });
+        var say = $"«{block.Title}» è partito, hai {Duration(block.Minutes)}";
+        if (still.Count > 0) say += $". {string.Join(", ", still)} è ancora aperto, forse chiede di salvare: non lo forzo";
+        if (failed.Count > 0) say += $". Non sono riuscita ad aprire {string.Join(", ", failed)}";
+        return new PlanReply(say);
+    }
+
+    private void RestartTimer(string blockId) => store.Change(d =>
+    {
+        if (d.Session is not { } s || s.BlockId != blockId) return;
+        if (s.TimerId is { } old) Timers?.Cancel(old);
+        var block = d.Plans.SelectMany(p => p.Blocks).FirstOrDefault(b => b.Id == blockId);
+        s.TimerId = block is null || block.End <= Now ? null : Timers?.Set($"Tempo finito per «{block.Title}». Di' «fatto» o «mi serve più tempo»", block.End, timer: true);
+    });
+
+    private void EndSessionOn(string blockId) => store.Change(d =>
+    {
+        if (d.Session is not { } s || s.BlockId != blockId) return;
+        if (s.TimerId is { } t) Timers?.Cancel(t);
+        (s.BlockId, s.TimerId) = ("", null);
+    });
+
+    /// <summary>"Ora voglio smettere": saves where the user got to, puts the rest back in the calendar, puts the PC back.</summary>
+    public PlanReply ProposeStop(string? note = null)
+    {
+        var session = store.Read(d => d.Session);
+        var current = Current();
+        if (session is null && current is null) return PlanReply.Fail("Non c'è nessuna sessione aperta");
+        var now = Now;
+        int left = 0;
+        if (current is { } c && session?.BlockId == c.Block.Id) left = Math.Max(15, (c.Block.Minutes - (int)(now - session.Started).TotalMinutes + 4) / 5 * 5);
+        var close = session?.Opened ?? new();
+        var reopen = session?.Closed ?? new();
+        var say = left > 0 ? $"Mi segno dove sei: per «{current!.Value.Block.Title}» mancano circa {Duration(left)}, li rimetto in calendario." : "Chiudo la sessione.";
+        if (close.Count > 0) say += $" Chiudo {string.Join(", ", close)}.";
+        if (reopen.Count > 0) say += $" Riapro {string.Join(", ", reopen)}.";
+        var card = new JsonObject
+        {
+            ["title"] = "Fine sessione", ["subtitle"] = current?.Block.Title ?? "", ["rows"] = new JsonArray(),
+            ["close"] = Apps(close.Select(a => new EnvApp(a, "aperta per il lavoro"))), ["open"] = Apps(reopen.Select(a => new EnvApp(a, "era aperta prima"))), ["confirm"] = "Vai",
+        };
+        return Stage("stop", say, "Vado?", card, async ct =>
+        {
+            var said = "Sessione chiusa";
+            if (current is { } cur)
+            {
+                store.Change(d =>
+                {
+                    var p = d.Plans.FirstOrDefault(x => x.Id == cur.Plan.Id);
+                    if (p is not null && !string.IsNullOrWhiteSpace(note)) p.Resume = note.Trim().Length > 300 ? note.Trim()[..300] : note.Trim();
+                });
+                if (left > 0)
+                {
+                    var blocks = cur.Plan.Blocks.Select(b => b.Copy()).ToList();
+                    var mine = blocks.First(b => b.Id == cur.Block.Id);
+                    mine.Minutes = left;
+                    mine.Start = DateTime.MinValue.AddDays(0);
+                    // A new time from tomorrow, or later today if the day is long enough.
+                    var ignore = cur.Plan.Blocks.SelectMany(b => new[] { b.Id, b.EventId }).Where(x => x is not null).ToList();
+                    var from = Now.AddHours(1);
+                    var (busy, _) = await BusyAsync(from, from.AddDays(14), ignore, ct);
+                    busy.AddRange(blocks.Where(b => !b.Done && b.Id != mine.Id).Select(b => new Busy(b.Start, b.End.AddMinutes(Scheduler.Break))));
+                    var (placed, _) = Scheduler.Plan(new[] { new WorkItem(mine.Title, Math.Min(left, Scheduler.MaxBlock)) }, from, from.AddDays(14), busy, DayRules.From(store.Read(d => d.Preferences)) with { Sundays = true });
+                    mine.Start = placed.Count > 0 ? placed[0].Start : from.Date.AddDays(1).AddHours(9);
+                    await ScheduleAsync(cur.Plan, mine, ct);
+                    store.Change(d =>
+                    {
+                        var p = d.Plans.FirstOrDefault(x => x.Id == cur.Plan.Id);
+                        if (p is not null) p.Blocks = blocks.OrderBy(b => b.Start).ToList();
+                    });
+                    said += $", il resto di «{mine.Title}» è {When(mine.Start)}";
+                }
+            }
+            foreach (var app in close) await AskToCloseAsync(WorkEnvironment.ProcessOf(app), ct);
+            await ReopenAsync(reopen, ct);
+            store.Change(d => { if (d.Session?.TimerId is { } t) Timers?.Cancel(t); d.Session = null; });
+            return new PlanReply(said);
+        });
+    }
+
+    private async Task<List<string>> ReopenAsync(IReadOnlyList<string> apps, CancellationToken ct)
+    {
+        var failed = new List<string>();
+        foreach (var app in apps)
+            if (!(await RunAsync("application.launch", new JsonObject { ["application"] = app }, ct)).IsSuccess) failed.Add(app);
+        return failed;
+    }
+
+    /// <summary>"Rimetti il PC come prima": reopens what was closed for the work.</summary>
+    public PlanReply ProposeRestore()
+    {
+        var closed = store.Read(d => d.Session?.Closed.ToList() ?? new());
+        if (closed.Count == 0) return PlanReply.Fail("Non ho chiuso niente da riaprire");
+        var card = new JsonObject { ["title"] = "Rimetto il PC come prima", ["rows"] = new JsonArray(), ["open"] = Apps(closed.Select(a => new EnvApp(a, "era aperta prima"))), ["confirm"] = "Vai" };
+        return Stage("restore", $"Riapro {string.Join(", ", closed)}.", "Vado?", card, async ct =>
+        {
+            var failed = await ReopenAsync(closed, ct);
+            store.Change(d => { if (d.Session is { } s) s.Closed.Clear(); });
+            return new PlanReply(failed.Count == 0 ? "PC rimesso come prima" : $"Non sono riuscita a riaprire {string.Join(", ", failed)}", failed.Count == 0);
+        });
+    }
+
+    /// <summary>"Spotify lascialo sempre aperto", working hours, Sundays.</summary>
+    public PlanReply Preferences(IReadOnlyList<string>? alwaysKeep = null, string? dayStart = null, string? dayEnd = null, bool? sundays = null)
+    {
+        store.Change(d =>
+        {
+            var p = d.Preferences;
+            foreach (var app in alwaysKeep ?? Array.Empty<string>())
+                if (app.Trim().Length is > 0 and <= 60 && !p.KeepOpen.Contains(app.Trim(), StringComparer.OrdinalIgnoreCase)) p.KeepOpen.Add(app.Trim());
+            if (TimeSpan.TryParse(dayStart, CultureInfo.InvariantCulture, out _)) p.DayStart = dayStart!;
+            if (TimeSpan.TryParse(dayEnd, CultureInfo.InvariantCulture, out _)) p.DayEnd = dayEnd!;
+            if (sundays is { } s) p.Sundays = s;
+        });
+        return new PlanReply("Me lo ricordo per la prossima volta");
+    }
+
+    // ================================================================ priorities
+
+    /// <summary>Plans that no longer fit in the free time before their deadline (the earliest deadline takes time first).</summary>
+    public async Task<IReadOnlyList<string>> WarningsAsync(CancellationToken ct)
+    {
+        var now = Now;
+        var plans = store.Read(d => d.Plans.Where(p => !p.Finished).OrderBy(p => p.Deadline).ToList());
+        var warnings = new List<string>();
+        if (plans.Count == 0) return warnings;
+        var ignore = plans.SelectMany(p => p.Blocks).SelectMany(b => new[] { b.Id, b.EventId }).Where(x => x is not null).ToList();
+        var horizon = plans.Max(p => p.Deadline);
+        var (busy, _) = await BusyAsync(now, horizon < now ? now : horizon, ignore, ct);
+        var rules = DayRules.From(store.Read(d => d.Preferences)) with { Sundays = true };
+        var claimed = 0;
+        foreach (var p in plans)
+        {
+            var missed = p.Blocks.Count(b => !b.Done && b.End < now);
+            if (p.Deadline <= now) { warnings.Add($"«{p.Title}» è scaduto e mancano {Duration(p.Remaining)}"); continue; }
+            var free = Scheduler.FreeMinutes(now, p.Deadline, busy, rules) - claimed;
+            if (free < p.Remaining) warnings.Add($"«{p.Title}»: servono {Duration(p.Remaining)} e prima di {Day(p.Deadline)} ne hai {Duration(Math.Max(0, free))}");
+            else if (missed > 0) warnings.Add($"«{p.Title}»: {missed} {(missed == 1 ? "blocco saltato" : "blocchi saltati")}, di' «riorganizza»");
+            claimed += p.Remaining;
+        }
+        return warnings;
+    }
+
+    /// <summary>"Cosa faccio adesso?": the block of this moment, else what is late, else the most urgent.</summary>
+    public async Task<PlanReply> NextAsync(CancellationToken ct)
+    {
+        var now = Now;
+        var warnings = await WarningsAsync(ct);
+        var tail = warnings.Count > 0 ? " Attenzione: " + string.Join("; ", warnings.Take(2)) + "." : "";
+        if (Current() is { } c) return new PlanReply($"Adesso tocca a «{c.Block.Title}» di «{c.Plan.Title}», fino alle {c.Block.End:HH:mm}. Di' «iniziamo» e preparo il PC.{tail}");
+        var open = store.Read(d => d.Plans.SelectMany(p => p.Blocks.Where(b => !b.Done).Select(b => (Plan: p, Block: b))).ToList());
+        var late = open.Where(x => x.Block.End <= now).OrderBy(x => x.Plan.Deadline).FirstOrDefault();
+        if (late.Block is not null) return new PlanReply($"Sei indietro con «{late.Block.Title}» di «{late.Plan.Title}», consegna {Day(late.Plan.Deadline)}: comincerei da lì.{tail}");
+        var next = open.OrderBy(x => x.Block.Start).FirstOrDefault();
+        if (next.Block is not null) return new PlanReply($"Il prossimo è «{next.Block.Title}» di «{next.Plan.Title}», {When(next.Block.Start)}. Se hai tempo puoi iniziarlo ora.{tail}");
+        var agenda = projects.Agenda(14).FirstOrDefault();
+        return new PlanReply(agenda is null ? "Non hai niente in programma" : $"Non hai un piano aperto. La cosa più urgente è «{agenda.Task.Title}» di «{agenda.Project.Name}», scadenza {ProjectStore.When(agenda.DaysLeft)}.{tail}");
+    }
+
+    /// <summary>Everything the app shows in the Piani page.</summary>
+    public async Task<JsonObject> StateAsync(CancellationToken ct)
+    {
+        var now = Now;
+        var (plans, session) = store.Read(d => (d.Plans.Where(p => !p.Finished).OrderBy(p => p.Deadline).ToList(), d.Session));
+        var current = Current();
+        var next = current ?? plans.SelectMany(p => p.Blocks.Where(b => !b.Done).Select(b => (p, b))).OrderBy(x => x.b.Start).Select(x => ((WorkPlan, PlanBlock)?)x).FirstOrDefault();
+        var warnings = await WarningsAsync(ct);
+        JsonObject? Focus((WorkPlan Plan, PlanBlock Block)? x) => x is { } v
+            ? new JsonObject { ["blockId"] = v.Block.Id, ["title"] = v.Block.Title, ["plan"] = v.Plan.Title, ["when"] = $"{Cap(DayName(v.Block.Start))} {v.Block.Start:HH:mm} – {v.Block.End:HH:mm}", ["minutes"] = v.Block.Minutes, ["now"] = current is not null }
+            : null;
+        JsonObject? running = null;
+        if (session is not null && plans.SelectMany(p => p.Blocks).FirstOrDefault(b => b.Id == session.BlockId && !b.Done) is { } block)
+            running = new JsonObject
+            {
+                ["blockId"] = block.Id, ["title"] = block.Title, ["minutes"] = block.Minutes,
+                ["secondsLeft"] = Math.Max(0, (int)(session.Started.AddMinutes(block.Minutes) - now).TotalSeconds),
+            };
+        return new JsonObject
+        {
+            ["next"] = Focus(next), ["session"] = running, ["canRestore"] = session?.Closed.Count > 0,
+            ["warnings"] = new JsonArray(warnings.Select(w => (JsonNode)w).ToArray()),
+            ["proposal"] = CurrentProposal?.Card.DeepClone(),
+            ["plans"] = new JsonArray(plans.Select(p => (JsonNode)new JsonObject
+            {
+                ["id"] = p.Id, ["title"] = p.Title, ["deadline"] = $"consegna {Day(p.Deadline)}",
+                ["done"] = p.Blocks.Count(b => b.Done), ["total"] = p.Blocks.Count,
+                ["rows"] = Rows(p.Blocks.OrderBy(b => b.Start)), ["materials"] = Materials(p.Materials), ["resume"] = p.Resume,
+            }).ToArray()),
+        };
+    }
+
+    /// <summary>What the online model needs to know while a session is open: the files of the work, by id.</summary>
+    public string? SessionContext()
+    {
+        var (session, plan) = store.Read(d => (d.Session, d.Plans.FirstOrDefault(p => p.Id == d.Session?.PlanId)));
+        if (session is null || plan is null) return null;
+        var block = plan.Blocks.FirstOrDefault(b => b.Id == session.BlockId);
+        var files = plan.Materials.Where(m => m.FileId is not null).Select(m => $"{m.Name} (id {m.FileId})").ToList();
+        return $"\nSessione di lavoro in corso: «{block?.Title ?? plan.Title}» del piano «{plan.Title}»." +
+               (files.Count > 0 ? $" File del lavoro: {string.Join(", ", files)}. Se non capisce un passaggio usa ask_document con quell'id (modello sul PC; cloud=true solo se lo chiede)." : "");
+    }
+
+    // ================================================================ words
+
+    private static JsonArray Rows(IEnumerable<PlanBlock> blocks) => new(blocks.Select(b => (JsonNode)Row(b, null)).ToArray());
+
+    private static JsonObject Row(PlanBlock b, PlanBlock? old)
+    {
+        var o = new JsonObject
+        {
+            ["blockId"] = b.Id, ["day"] = Cap(b.Start.ToString("ddd d", It)), ["time"] = $"{b.Start:HH:mm} – {b.End:HH:mm}", ["title"] = b.Title, ["done"] = b.Done,
+        };
+        if (old is not null && (old.Start != b.Start || old.Minutes != b.Minutes))
+            o["was"] = old.Start.Date == b.Start.Date ? $"era {old.Start:HH:mm} – {old.End:HH:mm}" : $"era {old.Start.ToString("ddd", It)} {old.Start:HH:mm}";
+        return o;
+    }
+
+    private static JsonArray Materials(IEnumerable<PlanMaterial> materials) =>
+        new(materials.Select(m => (JsonNode)new JsonObject { ["name"] = m.Name, ["found"] = m.Found, ["where"] = m.Where }).ToArray());
+
+    private static JsonArray Apps(IEnumerable<EnvApp> apps) => new(apps.Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["why"] = a.Why }).ToArray());
+
+    public static string Duration(int minutes) => minutes < 60 ? $"{minutes} minuti"
+        : minutes % 60 == 0 ? (minutes == 60 ? "un'ora" : $"{minutes / 60} ore")
+        : (minutes / 60 == 1 ? "un'ora" : $"{minutes / 60} ore") + $" e {minutes % 60} minuti";
+
+    private static string Cap(string s) => s.Length == 0 ? s : char.ToUpper(s[0], It) + s[1..];
+
+    private string DayName(DateTime d) => (d.Date - Now.Date).Days switch { 0 => "oggi", 1 => "domani", -1 => "ieri", > 1 and < 7 => d.ToString("dddd", It), _ => d.ToString("dddd d MMMM", It) };
+    private string DayShort(DateTime d) => DayName(d);
+    private string Day(DateTime d) => DayName(d);
+    private string When(DateTime d) => $"{DayName(d)} alle {d:HH:mm}";
+}

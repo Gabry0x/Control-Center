@@ -8,7 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
-| [4.9.4](#494---2026-12-27) | 2026-12-27 | Niente più suoni del microfono in continuazione |
+| [4.9.4](#494---2026-12-27) | 2026-12-27 | Aurora organizza studio e lavoro (piani con orari, PC preparato, sessioni); niente più suoni del microfono in continuazione |
 | [4.9.3](#493---2026-12-27) | 2026-12-27 | Parlare con Aurora: botta e risposta, «basta» per fermarla, basta il nome |
 | [4.9.2](#492---2026-12-27) | 2026-12-27 | «Controlla ora» non resta più bloccato |
 | [4.9.1](#491---2026-12-27) | 2026-12-27 | A PC spento i suoi comandi sono grigi, con il pulsante Accendi |
@@ -101,7 +101,19 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 ## [4.9.4] - 2026-12-27
 
+### Aggiunto
+- **Piani e sessioni**: dici cosa devi fare ed entro quando (o «ho due ore e sono disperso») e Aurora spezza il lavoro,
+  trova gli orari liberi, li scrive nel calendario con i promemoria e cerca i materiali tra i tuoi file (anche per
+  significato, con EmbeddingGemma). Chiede un solo «vai», a voce, scritto o col pulsante.
+- **PC preparato**: «iniziamo» apre app, file e ricerche che servono e chiude il resto (chiude come la X: se un'app chiede
+  di salvare resta aperta). Prima legge cosa farà; «rimetti come prima» riapre.
+- **Cambi a voce**: «ho finito», «mi serve più tempo», «spostalo a domani», «cosa faccio adesso?» funzionano senza AI; la
+  settimana si riorganizza. Gli avvisi dicono quando un piano non ci sta più.
+- Le stime di Aurora si adattano ai tempi reali; confronto delle fonti nelle ricerche.
+- Pagina **Aurora OS → Piani** e schede in chat, su telefono e tablet.
+
 ### Corretto
+- Chiudere un'app non la forza più se sta chiedendo di salvare.
 - Niente più suoni del microfono in continuazione («ta-tan, tu-tun»): in attesa di «Aurora» e mentre parla l'app legge il
   microfono da sé, in un'unica sessione silenziosa (Android 13 o successivo). Dove non si può, l'interruzione a voce resta
   spenta.

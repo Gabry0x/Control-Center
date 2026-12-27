@@ -104,6 +104,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pcc.app.LocalContainer
+import com.pcc.app.features.auroraos.PlanProposalCard
+import com.pcc.core.commands.PlanProposal
 import com.pcc.app.LocalSnackbar
 import com.pcc.app.net.ConnectionState
 import com.pcc.app.ui.components.GlassCard
@@ -301,7 +303,12 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                     }
                     // The codes just found stay on screen (also while she says them), to be read and copied.
                     val found = ui.lines.lastOrNull()?.deals
+                    val plan = ui.lines.lastOrNull()?.plan
                     when {
+                        // A proposal waits on screen with its buttons, also while she reads it aloud or listens for "vai".
+                        !big && plan != null && (!listening || heard.isNullOrBlank()) -> Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                            ChatPlanCard(plan, active = true) { input = CHANGE_PLAN }
+                        }
                         !big && !listening && found != null -> Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                             DealCards(found)
                         }
@@ -342,7 +349,7 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
                     panel(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp))
                     controls()
                 }
-                if (big) Conversation(ui.lines, Modifier.width(300.dp).fillMaxHeight())
+                if (big) Conversation(ui.lines, Modifier.width(300.dp).fillMaxHeight()) { input = CHANGE_PLAN }
             } else Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 hologram()
                 panel(Modifier.fillMaxWidth().weight(1f).padding(horizontal = Tokens.pad))
@@ -365,7 +372,9 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp), state = list,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Tokens.pad, vertical = 8.dp)) {
             if (ui.lines.isEmpty()) item { Text("Ancora nessun messaggio.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(16.dp)) }
-            items(ui.lines.withIndex().toList(), key = { "line-${it.index}" }) { (_, line) -> Bubble(line) }
+            items(ui.lines.withIndex().toList(), key = { "line-${it.index}" }) { (i, line) ->
+                Bubble(line, last = i == ui.lines.lastIndex) { input = CHANGE_PLAN; historyOpen = false }
+            }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -373,8 +382,15 @@ fun JarvisScreen(onBack: () -> Unit, onSettings: () -> Unit = {}) {
 }
 
 @Composable
-private fun Bubble(line: JarvisLine) {
+private fun Bubble(line: JarvisLine, last: Boolean = false, onChangePlan: () -> Unit = {}) {
     val user = line.role == "user"
+    line.plan?.let { proposal ->
+        Column {
+            Bubble(line.copy(plan = null))
+            ChatPlanCard(proposal, active = last, onChange = onChangePlan)
+        }
+        return
+    }
     line.deals?.let { found ->
         Column {
             Bubble(line.copy(deals = null))
@@ -393,6 +409,19 @@ private fun Bubble(line: JarvisLine) {
             Text(line.text, style = MaterialTheme.typography.bodyMedium, color = if (user) Color.White else MaterialTheme.colorScheme.onSurface)
         }
     }
+}
+
+private const val CHANGE_PLAN = "Cambia il piano: "
+
+/** The plan Aurora proposes, under her answer: "Vai" from here works like saying it, with no AI. */
+@Composable
+private fun ChatPlanCard(proposal: PlanProposal, active: Boolean, onChange: () -> Unit) {
+    val c = LocalContainer.current
+    val state by c.plans.state.collectAsStateWithLifecycle()
+    PlanProposalCard(proposal, state.busy, state.answered[proposal.id], active,
+        onConfirm = { c.scope.launch { c.plans.confirm(proposal.id) } }, onChange = onChange,
+        onCancel = { c.scope.launch { c.plans.cancel(proposal.id) } }, modifier = Modifier.padding(vertical = 4.dp))
+    state.error?.takeIf { active }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Tokens.warn) }
 }
 
 /** The small line above an answer: model and tokens. */
@@ -468,7 +497,7 @@ private fun Suggestions(enabled: Boolean, onPick: (String) -> Unit) {
 
 /** The conversation beside Aurora in a big window, newest at the bottom. */
 @Composable
-private fun Conversation(lines: List<JarvisLine>, modifier: Modifier = Modifier) {
+private fun Conversation(lines: List<JarvisLine>, modifier: Modifier = Modifier, onChangePlan: () -> Unit = {}) {
     val list = rememberLazyListState()
     LaunchedEffect(lines.size) { if (lines.isNotEmpty()) list.scrollToItem(lines.size - 1) }
     Column(modifier.background(Color(0x990C0B12)).drawBehind { drawLine(Color(0xFF23222C), Offset(0f, 0f), Offset(0f, size.height), 1.dp.toPx()) }.padding(horizontal = 14.dp, vertical = 16.dp)) {
@@ -476,7 +505,7 @@ private fun Conversation(lines: List<JarvisLine>, modifier: Modifier = Modifier)
         Spacer(Modifier.height(10.dp))
         if (lines.isEmpty()) Text("Ancora nessun messaggio.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list) {
-            items(lines.withIndex().toList(), key = { "side-${it.index}" }) { (_, line) -> Bubble(line) }
+            items(lines.withIndex().toList(), key = { "side-${it.index}" }) { (i, line) -> Bubble(line, last = i == lines.lastIndex, onChangePlan = onChangePlan) }
         }
     }
 }

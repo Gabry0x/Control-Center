@@ -201,6 +201,7 @@ torna quello originale. Le regole su conferme e sicurezza non stanno nel file e 
 | Foto (con il 740M) | *Aurora OS → File*, filtro Immagini | «trovami le foto della neve», «trova altre foto simili a questa» |
 | Documenti | *Aurora OS → Documenti* | «riassumi il bando», «quali scadenze ci sono nel contratto?» |
 | Memoria | *Aurora OS → Memoria* | «ricordati che la palestra è alle 18», «cosa sai della mia assicurazione?» |
+| Piani | *Aurora OS → Piani* | «devo consegnare la relazione venerdì, organizzami», «ho due ore e sono disperso», «iniziamo», «ho finito» |
 | Progetti | *Aurora OS → Progetti* | «aggiungi alla tesi rileggere il capitolo 3 entro venerdì», «cosa devo fare questa settimana?» |
 
 Il buongiorno («Aurora buongiorno», «che abbiamo oggi?») dice anche le attività dei progetti in ritardo o in

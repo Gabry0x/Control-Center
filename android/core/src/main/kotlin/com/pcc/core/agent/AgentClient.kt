@@ -17,6 +17,7 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -430,6 +431,21 @@ class AgentClient(private val http: HttpTransport, private val baseUrl: String, 
         override suspend fun delete(id: String) { call("DELETE", "/memory/note?id=${enc(id)}", JsonElement.serializer(), timeoutMs = 10_000) }
         override suspend fun confirm(id: String) = call("POST", "/memory/note/confirm?id=${enc(id)}", note, "{}", timeoutMs = 10_000)
         override suspend fun sync() = call("POST", "/memory/sync", com.pcc.core.commands.MemoryStatus.serializer(), "{}", timeoutMs = 30_000)
+    }
+
+    /** Study and work plans on the PC (Aurora OS tab → Piani, and the cards in the chat). */
+    val plans: com.pcc.core.commands.PlansApi get() = object : com.pcc.core.commands.PlansApi {
+        private val out = com.pcc.core.commands.PlanOutcome.serializer()
+        override suspend fun overview() = call("GET", "/plans", com.pcc.core.commands.PlansOverview.serializer(), timeoutMs = 20_000)
+        override suspend fun confirm(id: String?) = call("POST", "/plans/confirm", out,
+            json.encodeToString(JsonObject.serializer(), buildJsonObject { id?.let { put("id", JsonPrimitive(it)) } }), timeoutMs = 90_000)
+        override suspend fun cancel() = call("POST", "/plans/cancel", out, "{}", timeoutMs = 15_000)
+        override suspend fun change(request: com.pcc.core.commands.PlanChangeRequest) = call("POST", "/plans/change", out,
+            json.encodeToString(com.pcc.core.commands.PlanChangeRequest.serializer(), request), timeoutMs = 30_000)
+        override suspend fun start(block: String?) = call("POST", "/plans/start", out,
+            json.encodeToString(JsonObject.serializer(), buildJsonObject { block?.let { put("block", JsonPrimitive(it)) } }), timeoutMs = 30_000)
+        override suspend fun stop() = call("POST", "/plans/stop", out, "{}", timeoutMs = 30_000)
+        override suspend fun restore() = call("POST", "/plans/restore", out, "{}", timeoutMs = 30_000)
     }
 
     /** Projects and tasks in Aurora's memory folder on the PC (the user's own changes). */

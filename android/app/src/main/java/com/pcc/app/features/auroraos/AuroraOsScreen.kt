@@ -114,6 +114,7 @@ fun AuroraOsScreen() {
     val documents by c.documents.state.collectAsStateWithLifecycle()
     val memory by c.memory.state.collectAsStateWithLifecycle()
     val projects by c.projects.state.collectAsStateWithLifecycle()
+    val plans by c.plans.state.collectAsStateWithLifecycle()
     val fridge by c.fridge.state.collectAsStateWithLifecycle()
     val circuits by c.circuits.state.collectAsStateWithLifecycle()
     LaunchedEffect(online, module == 0) {
@@ -123,6 +124,7 @@ fun AuroraOsScreen() {
             launch { c.documents.loadModel() }
             launch { c.memory.load() }
             launch { c.projects.load() }
+            launch { c.plans.load() }
             launch { c.fridge.load() }
             launch { c.circuits.load() }
         }
@@ -146,6 +148,12 @@ fun AuroraOsScreen() {
                 else OsStatus(if (fridge.loaded) count(fridge.items.size, "cosa in frigo", "cose in frigo") else "Scadenze del cibo")
             OsModule.CIRCUITI -> OsStatus(if (circuits.loaded && circuits.query.isEmpty()) count(circuits.items.size, "circuito", "circuiti") else "Schemi e montaggio")
             OsModule.LEZIONI -> OsStatus("Spiegate da Aurora")
+            OsModule.PIANI -> when {
+                plans.data.warnings.isNotEmpty() -> OsStatus(count(plans.data.warnings.size, "piano a rischio", "piani a rischio"), true)
+                plans.data.proposal != null -> OsStatus("Aspetta il tuo «vai»", true)
+                plans.data.session != null -> OsStatus("Sessione in corso", true)
+                else -> OsStatus(plans.data.next?.let { "${it.`when`} · ${it.title}" } ?: "Studio e lavoro organizzati")
+            }
         }
     }
     val todayItems = if (!online) emptyList() else buildList {
@@ -155,6 +163,7 @@ fun AuroraOsScreen() {
             add(OsToday("${a.project}: ${a.title}", if (a.daysLeft < 0) "in ritardo" else ProjectsController.whenText(a.due ?: "", today),
                 if (a.daysLeft < 0) Tokens.danger else Tokens.warn, OsModule.PROGETTI))
         }
+        plans.data.next?.takeIf { it.now }?.let { add(OsToday(it.title, "adesso", Tokens.violetLight, OsModule.PIANI)) }
         if (toReview > 0) add(OsToday(count(toReview, "cosa imparata da Aurora", "cose imparate da Aurora"), "da rivedere", Tokens.violetLight, OsModule.MEMORIA))
     }
 
@@ -194,6 +203,7 @@ fun AuroraOsScreen() {
                                     OsModule.FRIGO -> FridgeSection(online)
                                     OsModule.CIRCUITI -> CircuitsSection(online)
                                     OsModule.LEZIONI -> LessonsSection(online)
+                                    OsModule.PIANI -> PlansSection(online)
                                     null -> {
                                         if (!wide) Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text("Aurora OS", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))

@@ -45,6 +45,8 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public Func<PcControlCenter.Core.Jarvis.AuroraNotes?>? Memory { get; init; }
     /// <summary>Projects in the memory folder (shared with the REST API); null = one in the data folder (tests).</summary>
     public PcControlCenter.Core.Projects.ProjectStore? Projects { get; init; }
+    /// <summary>Study and work plans, shared with Aurora and the REST API; null = one in the data folder (tests).</summary>
+    public PcControlCenter.Core.Planning.PlanningService? Planning { get; init; }
     /// <summary>Lessons, shared with the REST API; null = one in the data folder (tests).</summary>
     public PcControlCenter.Core.Lessons.LessonStore? Lessons { get; init; }
     /// <summary>Fridge expiry dates in the memory folder (shared with the REST API); null = one in the data folder (tests).</summary>
@@ -128,6 +130,14 @@ public static class BuiltinPlugins
         };
         if (p.WebSearch is { } webSearch && p.PageReader is { } pageReader) lessons.Research = new Lessons.LessonResearch(webSearch, pageReader).FindAsync;
         var googleContext = p.GoogleContext ?? new Google.GoogleContext(p.Time);
+        var google = p.Google ?? new Google.GoogleAccount(new InMemorySecretVault(), p.Shell);
+        var planning = p.Planning ?? new PcControlCenter.Core.Planning.PlanningService(
+            new PcControlCenter.Core.Planning.PlanStore(() => Path.Combine(dataDirectory, "memoria"), p.Time), projects,
+            p.Pending ?? new PcControlCenter.Core.Jarvis.PendingActions(p.Time), p.Time);
+        planning.Windows ??= p.Windows;
+        planning.Calendar ??= new Planning.GooglePlanCalendar(new Google.GoogleApi(google), p.Time);
+        planning.FindFiles ??= (words, ct) => Planning.PlanMaterials.FilesAsync(fileSearch, words, ct);
+        planning.FindMaterial ??= (name, ct) => Planning.PlanMaterials.FindAsync(fileSearch, p.Memory?.Invoke(), name, ct);
         return new IPlugin[]
     {
         new ApplicationsPlugin(p.Apps, tracker ?? new LaunchTracker(), p.AppIcons, p.Windows),
@@ -168,7 +178,8 @@ public static class BuiltinPlugins
         new SystemPlugin(p.Power),
         new HardwarePlugin(p.Hardware, p.Apps, p.Audio, p.SystemInfo),
         new SmartHomePlugin(p.SmartHome ?? SmartHomeService.CreateDefault(dataDirectory, new InMemorySecretVault())),
-        new Google.GooglePlugin(p.Google ?? new Google.GoogleAccount(new InMemorySecretVault(), p.Shell), googleContext, p.Shell, p.Time, p.Downloads, p.Pending)
+        new Planning.PlanningPlugin(planning),
+        new Google.GooglePlugin(google, googleContext, p.Shell, p.Time, p.Downloads, p.Pending)
         {
             OnPc = (api, gmail) => new Google.GmailPrivate(api, googleContext, gmail, ollama, documents),
         },

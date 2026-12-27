@@ -98,6 +98,7 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
             var processName = _catalog.Resolve(query, ctx.PluginConfiguration)?.ProcessName ?? query;
             if (IsProtected(processName)) return ActionResult.Denied($"'{processName}' is a protected system process");
             var closed = apps.Close(processName, ctx.GetBool("force"));
+            if (closed < 0) return ActionResult.Fail($"{processName} è ancora aperto, forse chiede di salvare: non lo forzo");
             var done = ActionResult.Ok($"Closed {closed} process(es) of {processName}");
             if (_catalog.Resolve(query, ctx.PluginConfiguration) is { } entry) done = done.WithUndo(() => Reopen(entry));
             return closed > 0 ? done : ActionResult.Fail($"No running process named '{processName}'");
@@ -116,7 +117,7 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
             if (app is null) return ActionResult.Fail($"Application '{query}' was not found");
             var processName = app.ProcessName ?? query;
             if (IsProtected(processName)) return ActionResult.Denied($"'{processName}' is a protected system process");
-            apps.Close(processName, force: false);
+            if (apps.Close(processName, force: false) < 0) return ActionResult.Fail($"{app.Name} è ancora aperto, forse chiede di salvare: non lo riavvio");
             apps.Launch(app);
             tracker.Record(app);
             return ActionResult.Ok($"{app.Name} restarted");
@@ -130,7 +131,7 @@ public sealed class ApplicationsPlugin(IApplicationService apps, LaunchTracker t
         }, ctx =>
         {
             var names = tracker.Launched();
-            var total = names.Where(n => !IsProtected(n)).Sum(n => apps.Close(n, force: false));
+            var total = names.Where(n => !IsProtected(n)).Sum(n => Math.Max(0, apps.Close(n, force: false)));
             tracker.Clear();
             return ActionResult.Ok($"Closed {total} process(es)", new JsonArray(names.Select(n => (JsonNode)n!).ToArray()));
         });
