@@ -82,3 +82,4 @@ Thumbs.db
 server/data/
 server/secret/
 server/rclone/
+server/.versione-installata

@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.9.6](#496---2026-12-27) | 2026-12-27 | Aggiornamento dell'app più leggero e che riprende se cade; il server ritenta un aggiornamento interrotto |
 | [4.9.5](#495---2026-12-27) | 2026-12-27 | Progetti e piani in una pagina; orari e pause a voce, cambio di progetto |
 | [4.9.4](#494---2026-12-27) | 2026-12-27 | Aurora organizza studio e lavoro (piani con orari, PC preparato, sessioni); niente più suoni del microfono in continuazione |
 | [4.9.3](#493---2026-12-27) | 2026-12-27 | Parlare con Aurora: botta e risposta, «basta» per fermarla, basta il nome |
@@ -100,12 +101,13 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
-## [Non rilasciato]
+## [4.9.6] - 2026-12-27
 
 ### Corretto
 - Aggiornamento dell'app: l'APK arriva direttamente da GitHub (dal PC se GitHub non risponde) e un download
   interrotto riprende da dove si era fermato, invece di fallire con un errore di rete.
 - APK circa dimezzato (33 MB invece di 68): tolte le librerie per processori x86, inutili su telefoni e tablet.
+- Server Linux: se il build di un aggiornamento si interrompe, `update.sh` lo ritenta al giro dopo.
 
 ## [4.9.5] - 2026-12-27
 
@@ -1717,6 +1719,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.9.6]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.6
 [4.9.5]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.5
 [4.9.4]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.4
 [4.9.3]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.3
