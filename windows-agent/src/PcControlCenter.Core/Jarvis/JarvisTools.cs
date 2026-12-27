@@ -94,6 +94,7 @@ public static class ToolSelector
         // On the server: "accendi il PC", "fammi vedere le schede / il carrello".
         (Rx(WakeWords), Array.Empty<string>(), new[] { "wake_pc" }),
         (Rx(@"\bacced\w+|\baccesso\b|\blog ?in\b|loggar"), Array.Empty<string>(), new[] { "sign_in_browser" }),
+        (Rx(@"(?:mand|invi|apri|passa|gira|metti)\w* .*(?:sul|al|nel) (?:mio )?(?:pc|computer)\b"), Array.Empty<string>(), new[] { "open_page_on_pc" }),
         (Rx(ShowBrowserWords), Array.Empty<string>(), new[] { "show_browser_on_pc" }),
     };
 

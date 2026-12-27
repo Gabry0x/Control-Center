@@ -33,6 +33,20 @@ public sealed class SiteTaskTests
         Assert.Equal(address, IntentRouter.ManualSignIn(text));
 
     [Theory]
+    [InlineData("mandamelo sul PC", true, true)]
+    [InlineData("Aprilo sul computer.", true, true)]
+    [InlineData("mandami il link sul mio pc", true, true)]
+    [InlineData("cerca un mouse su Amazon e mandamelo sul PC", true, false)]
+    [InlineData("cerca un mouse per il pc su Amazon", false, false)]
+    [InlineData("come sta il pc", false, false)]
+    [InlineData("mandamelo sul telefono", false, false)]
+    public void Sending_to_the_PC_is_understood(string text, bool wanted, bool only)
+    {
+        Assert.Equal(wanted, IntentRouter.WantsOnPc(text));
+        Assert.Equal(only, IntentRouter.IsSendPageToPc(text));
+    }
+
+    [Theory]
     [InlineData("apri Amazon")]
     [InlineData("cerca su Google dei tutorial su KiCad")]
     [InlineData("cerca la mail di Amazon")]

@@ -58,6 +58,8 @@ if (mainPc is not null || !string.IsNullOrWhiteSpace(options.BrowserArguments))
 if (mainPc is not null)
     platform = platform with
     {
+        BrowserOpenOnPc = async (url, ct) => (await mainPc.ExecuteAsync(new ActionDefinition
+            { Type = "web.open", Parameters = new System.Text.Json.Nodes.JsonObject { ["url"] = url.AbsoluteUri } }, ActionSource.User, confirmed: true, ct)).IsSuccess,
         BrowserSignInOpened = ct => ServerSetup.ShowOnPcAsync(mainPc, liveView!,
             () => $"{(options.UseHttps ? "https" : "http")}://{(string.IsNullOrWhiteSpace(options.PublicHost) ? PairingUri.LocalAddress() : options.PublicHost.Trim())}:{options.Port}", ct),
     };

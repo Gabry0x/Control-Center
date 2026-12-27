@@ -8,7 +8,8 @@ using PcControlCenter.Core.Jarvis;
 namespace PcControlCenter.Core.Browser;
 
 /// <summary>How a browser task ended. <paramref name="Done"/> false: Aurora stopped and says why.</summary>
-public sealed record BrowserOutcome(bool Done, string Answer, int Steps);
+/// <summary><paramref name="Url"/>: the page the task ended on, which can be opened again elsewhere.</summary>
+public sealed record BrowserOutcome(bool Done, string Answer, int Steps, string? Url = null);
 
 /// <summary>
 /// Carries out one task in the browser with its own short conversation: the model sees only the browser's commands (no
@@ -39,7 +40,8 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         "umano (captcha, \"non sono un robot\") non provare a risolverlo: usa ask_user. Appena vedi qualcosa di utile scrivi " +
         "in found il meglio trovato finora, con i dati (nome, prezzo, voto): le pagine precedenti non le rivedi, e se il " +
         "compito si ferma è quello che l'utente riceve. Se una strada non funziona provane un'altra. Non fare accessi (login): " +
-        "se serve un account, usa finish e di' all'utente di chiederti «accedi a mano a» quel sito.";
+        "se serve un account, usa finish e di' all'utente di chiederti «accedi a mano a» quel sito. " +
+        "Se l'utente vuole il risultato sul PC, prima di finish apri la pagina di quel risultato: è la pagina che gli verrà aperta.";
 
     private sealed class Run
     {
@@ -76,7 +78,7 @@ public sealed class BrowserAgent(ILlmClient llm, IBrowserLauncher launcher, Func
         // The window is never closed under the user's eyes: they read the page, sign in to their accounts, close it themselves.
         run.Browser.KeepOpen = true;
         BrowserOutcome? outcome = null;
-        try { return outcome = await LoopAsync(run, messages, ct); }
+        try { return outcome = (await LoopAsync(run, messages, ct)) with { Url = run.Page?.Url }; }
         finally
         {
             // Also when stopped or failed: the phone closes its "sta navigando" screen.

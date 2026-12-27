@@ -407,6 +407,17 @@ public static partial class IntentRouter
         return "https://duckduckgo.com/?q=" + Uri.EscapeDataString(site + " accedi");
     }
 
+    private const string ThePc = @"(?:sul|al|nel) (?:mio )?(?:pc|computer)";
+
+    /// <summary>"…e mandamelo sul PC": the result of a task is also wanted on the computer.</summary>
+    public static bool WantsOnPc(string text) =>
+        Regex.IsMatch(Norm(text), @"\b(?:mand\w+|invi[ae]\w*|apri\w*|aprir\w+|passa\w*|gira(?:mi|melo|mela)|metti(?:mi|melo|mela)) (?:[\w']+ ){0,3}?" + ThePc + @"\b", O);
+
+    /// <summary>Only that ("mandamelo sul PC"), about what was just found.</summary>
+    public static bool IsSendPageToPc(string text) => Regex.IsMatch(Norm(text).Trim().TrimEnd('.', '!', '?'),
+        @"^(?:aurora,? )?(?:(?:ok|si|dai|allora|ora|adesso),? )?(?:mandamel[oaie]|inviamel[oaie]|passamel[oaie]|aprimel[oaie]|aprimi(?:l[oa])?|april[oaie]|apri|mandami|inviami|manda|mettimel[oa])" +
+        @"(?: (?:(?:la|quella) pagina|il link|quel link|il risultato|quello|quella))? " + ThePc + @"$", O);
+
     private static IntentPlan? OfficialSite(string t)
     {
         var m = Regex.Match(t, @"^(?:trova|trovami|cerca|cercami|apri|aprimi|vai (?:su|al)|portami (?:su|al)|mostrami|qual e|qual è|dimmi)\s+(?:il\s+|l')?sito\s+(?:web\s+|internet\s+)?(?:ufficiale\s+)?(?:di|del|della|dello|dell'|degli|delle|dei)\s*(?<x>.+)$", O);

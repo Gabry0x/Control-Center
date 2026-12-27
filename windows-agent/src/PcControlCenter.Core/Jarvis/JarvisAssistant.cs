@@ -530,6 +530,12 @@ public sealed class JarvisAssistant
             var o = await ExecuteNamedAsync("sign_in_browser", where.Length > 0 ? new JsonObject { ["site"] = where } : new JsonObject(), "local", ct);
             return (o.Message, o.Ok);
         }
+        // "mandamelo sul PC" after the server's browser found something: that page, opened on the PC.
+        if (IntentRouter.IsSendPageToPc(text) && ToolCatalog.Build(_engine.GetDescriptors()).Any(t => t.Name == "open_page_on_pc"))
+        {
+            var o = await ExecuteNamedAsync("open_page_on_pc", new JsonObject(), "local", ct);
+            if (o.Ok) return (o.Message, true); // nothing browsed lately: "it" is something else, for the AI
+        }
         // "cosa faccio adesso?", "iniziamo", "ho finito", "mi serve più tempo": the plan is on this PC, no AI needed.
         if (Planning is not null && await PcControlCenter.Core.Planning.PlanPhrases.HandleAsync(Planning, text, ct) is { } planned)
             return (planned.Say, planned.Ok);
@@ -1126,12 +1132,15 @@ public sealed class JarvisAssistant
             foreach (var call in calls)
             {
                 var signature = call.Name + "|" + call.Arguments;
+                // "…e mandamelo sul PC" must not depend on the model remembering to say so.
+                var asked = call.Name == "use_browser" && allNames.Contains("open_page_on_pc") && IntentRouter.WantsOnPc(userText)
+                    ? call with { Arguments = WithOpenOnPc(call.Arguments) } : call;
                 string result;
                 if (failures.GetValueOrDefault(signature) >= 2)
                     result = ToolResult("invalid", "This exact call already failed twice: do not repeat it. Tell the user what went wrong.", null);
                 else
                 {
-                    var (r, status) = await ExecuteToolAsync(call, byName, allNames, ct);
+                    var (r, status) = await ExecuteToolAsync(asked, byName, allNames, ct);
                     result = r;
                     if (status is "invalid" or "failed") failures[signature] = failures.GetValueOrDefault(signature) + 1;
                     if (status == "invalid") invalid++;
@@ -1457,6 +1466,17 @@ public sealed class JarvisAssistant
     }
 
     /// <summary>Executes a tool by its AI name, outside the model loop (local intents). Same gate, audit and trace.</summary>
+    private static string WithOpenOnPc(string? arguments)
+    {
+        try
+        {
+            if (JsonNode.Parse(arguments ?? "{}") is not JsonObject args) return arguments ?? "";
+            args["open_on_pc"] = true;
+            return args.ToJsonString();
+        }
+        catch (JsonException) { return arguments ?? ""; }
+    }
+
     public async Task<ToolOutcome> ExecuteNamedAsync(string tool, JsonObject args, string origin, CancellationToken ct)
     {
         var def = ToolCatalog.Build(_engine.GetDescriptors()).FirstOrDefault(t => t.Name == tool);

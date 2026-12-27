@@ -73,6 +73,8 @@ public sealed record PlatformBundle(IApplicationService Apps, IShellOpener Shell
     public Action<PcControlCenter.Core.Browser.BrowserProgress>? BrowserProgress { get; init; }
     /// <summary>The server's: shows the sign-in window on the main PC and says so.</summary>
     public Func<CancellationToken, Task<PcControlCenter.Core.Actions.ActionResult>>? BrowserSignInOpened { get; init; }
+    /// <summary>The server's: opens a page on the main PC; false when the PC cannot be reached.</summary>
+    public Func<Uri, CancellationToken, Task<bool>>? BrowserOpenOnPc { get; init; }
     /// <summary>Web result lists for search_web; null = only open the results page.</summary>
     public IWebSearch? WebSearch { get; init; } = new FallbackWebSearch(new DuckDuckGoSearch(), new BingSearch());
     /// <summary>Smart-home devices and their secrets; null = in-memory (tests), created from the data directory.</summary>
@@ -157,7 +159,7 @@ public static class BuiltinPlugins
         },
         new Browser.BrowserPlugin(
             p.Browser ?? new PcControlCenter.Core.Browser.CdpBrowserLauncher(Path.Combine(dataDirectory, "browser-profile")) { IsAllowed = Browser.BrowserPlugin.IsPublicAsync },
-            p.BrowserModel ?? (() => null), p.BrowserConfirm, p.BrowserProgress, p.BrowserSignInOpened),
+            p.BrowserModel ?? (() => null), p.BrowserConfirm, p.BrowserProgress, p.BrowserSignInOpened, p.BrowserOpenOnPc),
         new WindowsPlugin(p.Windows),
         new FilesPlugin(p.Shell),
         new WindowsSettings.SettingsPagesPlugin(p.Shell),

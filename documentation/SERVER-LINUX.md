@@ -112,6 +112,7 @@ Con Tailscale già sul server, nell'app attiva **Accesso da fuori casa** e tieni
 Il browser di Aurora gira sul server e si chiude da solo dopo 10 minuti senza uso, ma mai mentre lo stai guardando;
 accessi e carrelli restano salvati.
 Per accedere a un sito (anche con Google) di' «accedi a mano a …»: la finestra che si apre non è comandata da Aurora.
+Con "mandamelo sul PC" la pagina trovata si apre nel browser del tuo PC.
 Con "fammi vedere" si apre sul PC la sua vista dal vivo: lì puoi risolvere un captcha, accedere a un sito o premere tu
 il tasto di pagamento. La prima volta il browser del PC avvisa del certificato, che è quello del tuo server. Il link
 vale due ore.

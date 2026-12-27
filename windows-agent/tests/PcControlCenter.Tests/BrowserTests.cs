@@ -281,6 +281,24 @@ public sealed class BrowserTests
         Assert.Equal(yes, await asked);
     }
 
+    [Theory]
+    [InlineData("""{"task":"cerca su esempio.it","open_on_pc":true}""", true)]
+    [InlineData("""{"task":"cerca su esempio.it e mandamelo sul PC"}""", true)]
+    [InlineData("""{"task":"cerca su esempio.it"}""", false)]
+    public async Task On_the_server_the_page_found_is_opened_on_the_PC(string args, bool sent)
+    {
+        var opened = new List<string>();
+        var llm = new Llm(("open", """{"url":"esempio.it/contatti"}"""), ("finish", """{"answer":"Trovato"}"""));
+        var host = new TestHost(builtins: false, extra: [new BrowserPlugin(Form(), () => llm, (_, _) => Task.FromResult(true),
+            openOnPc: (url, _) => { opened.Add(url.Host); return Task.FromResult(true); })]);
+        var run = await host.Run("browser.task", JsonNode.Parse(args)!.AsObject());
+        Assert.Equal(sent ? ["esempio.it"] : Array.Empty<string>(), opened);
+        // Asked afterwards ("mandamelo sul PC"): the same page.
+        opened.Clear();
+        await host.Run("browser.open_on_pc");
+        Assert.Equal(["esempio.it"], opened);
+    }
+
     [Fact]
     public async Task Aurora_uses_the_browser_and_its_chat_model_never_reads_the_answer()
     {

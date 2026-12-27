@@ -10,7 +10,7 @@ namespace PcControlCenter.Plugins.Browser;
 /// goes to the user only: it comes from web pages, so the chat's model, which can use mail and files, never reads it.
 /// </summary>
 public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> llm, Func<BrowserQuestion, CancellationToken, Task<bool>>? confirm,
-    Action<BrowserProgress>? progress = null, Func<CancellationToken, Task<ActionResult>>? signInOpened = null) : BuiltinPlugin
+    Action<BrowserProgress>? progress = null, Func<CancellationToken, Task<ActionResult>>? signInOpened = null, Func<Uri, CancellationToken, Task<bool>>? openOnPc = null) : BuiltinPlugin
 {
     public const string PluginId = "com.pcc.browser";
     protected override string Id => PluginId;
@@ -33,6 +33,14 @@ public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> ll
         try { return await IsPublicAsync(url, ct); }
         catch (System.Net.Sockets.SocketException) { return true; }
     }
+
+    /// <summary>Where the last task ended, for "mandamelo sul PC" said afterwards.</summary>
+    private (Uri Url, DateTime At)? _last;
+
+    /// <summary>Only on the server: its browser is not on the PC, so "sul PC" means opening the page there.</summary>
+    private async Task<string> SendToPcAsync(Uri url, CancellationToken ct) => await openOnPc!(url, ct)
+        ? "Te l'ho aperta sul PC."
+        : "Il PC non è raggiungibile, quindi non l'ho potuta aprire lì. L'indirizzo è " + url.AbsoluteUri;
 
     private readonly SemaphoreSlim _one = new(1, 1);
 
@@ -61,13 +69,33 @@ public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> ll
             return ActionResult.Ok("Ho aperto la finestra di accesso di Aurora: fai tu l'accesso, poi chiudila. Dopo posso usare quel sito con il tuo account.");
         });
 
+        if (openOnPc is not null)
+            yield return new DelegateActionHandler(new ActionTypeDescriptor
+            {
+                Type = "browser.open_on_pc", Title = "Open the page on the PC", Category = "browser",
+                Description = "Opens on the user's PC the page your browser ended on. Use it when the user asks to send or open " +
+                              "what you found on the PC. Your browser runs on the server: its window is not on their PC.",
+                RequiredPermissions = new[] { P.BrowserUse }, AiToolName = "open_page_on_pc",
+            }, async (_, ct) =>
+            {
+                if (_last is not { } last || DateTime.UtcNow - last.At > TimeSpan.FromMinutes(30))
+                    return ActionResult.Fail("Non ho una pagina recente da aprire");
+                return ActionResult.Ok(await SendToPcAsync(last.Url, ct));
+            });
+
         yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "browser.task", Title = "Use the browser", Category = "browser", Timeout = TimeSpan.FromMinutes(15),
             Description = "Does a task on web sites in a browser: open a site and look, fill in a form, book, fill a cart. " +
                           "Also searching a shop or a site like Amazon. task = the whole request with every detail the user gave. Not for simple questions (research_web).",
             RequiredPermissions = new[] { P.BrowserUse }, AiToolName = "use_browser",
-            Parameters = new[] { Builtin.Str("task", "What to do, with all the user's details", maxLength: 1000) with { Private = true } },
+            Parameters = openOnPc is null
+                ? new[] { Builtin.Str("task", "What to do, with all the user's details", maxLength: 1000) with { Private = true } }
+                : new[]
+                {
+                    Builtin.Str("task", "What to do, with all the user's details", maxLength: 1000) with { Private = true },
+                    new ParameterSpec { Name = "open_on_pc", Kind = ParameterKind.Boolean, Required = false, Description = "true when the user wants the result sent or opened on their PC" },
+                },
         }, async (ctx, ct) =>
         {
             if (llm() is not { } model || confirm is null) return ActionResult.Fail("Per usare il browser serve Aurora con l'AI configurata");
@@ -75,9 +103,16 @@ public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> ll
             try
             {
                 var outcome = await new BrowserAgent(model, browser, confirm, progress).RunAsync(ctx.RequireString("task"), ct);
+                var answer = outcome.Answer;
+                if (Uri.TryCreate(outcome.Url, UriKind.Absolute, out var end) && end.Scheme is "http" or "https")
+                {
+                    _last = (end, DateTime.UtcNow);
+                    if (openOnPc is not null && (ctx.GetBool("open_on_pc") || IntentRouter.WantsOnPc(ctx.RequireString("task"))))
+                        answer += "\n\n" + await SendToPcAsync(end, ct);
+                }
                 return ActionResult.Ok(outcome.Done ? "Compito nel browser finito" : "Compito nel browser fermato", new JsonObject
                 {
-                    ["steps"] = outcome.Steps, ["done"] = outcome.Done, ["userOnly"] = outcome.Answer,
+                    ["steps"] = outcome.Steps, ["done"] = outcome.Done, ["userOnly"] = answer,
                 });
             }
             catch (InvalidOperationException e) { return ActionResult.Fail(e.Message); }

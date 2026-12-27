@@ -104,6 +104,8 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 ## [4.9.6] - 2026-12-27
 
 ### Aggiunto
+- Server Linux: «mandamelo sul PC» (anche insieme alla richiesta, «cerca … e mandamelo sul PC») apre sul tuo PC la
+  pagina trovata, invece di aprirla solo nel browser del server.
 - «Accedi a mano» (o «accedi a mano a Temu»): apre il profilo del browser di Aurora in una finestra normale, non comandata
   da Aurora, dove fai tu l'accesso, anche con Google (nel browser comandato Google risponde «This browser or app may not
   be secure»). Quando hai finito chiudi la finestra: l'accesso resta per le ricerche di Aurora. Sul server Linux il
