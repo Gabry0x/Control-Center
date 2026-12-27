@@ -254,8 +254,9 @@ public sealed class JarvisAssistant
 
     /// <summary>What the model answers to words heard with the microphone left open that were not said to Aurora.</summary>
     public const string NotForMe = "[NON_PER_ME]";
-    private const string FollowUpNote = "(Sentito col microfono rimasto aperto dopo la tua risposta: se è chiaramente detto ad altre persone o non " +
-        "chiede niente a te, rispondi solo " + NotForMe + " senza usare strumenti.) ";
+    private const string FollowUpNote = "(Detto a voce subito dopo la tua risposta: di norma l'utente sta continuando il discorso con te, anche con " +
+        "un commento, un racconto o una frase a metà, e gli rispondi. Solo se sta chiaramente parlando con un'altra persona (la chiama, o è un " +
+        "argomento del tutto estraneo detto a lei) rispondi solo " + NotForMe + " senza usare strumenti. Nel dubbio rispondi.) ";
 
     /// <summary>
     /// Streaming version of <see cref="AskAsync"/>: yields text as soon as it is known (local answers at once, AI answers

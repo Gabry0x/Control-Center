@@ -2,8 +2,9 @@ package com.pcc.core.jarvis
 
 /**
  * The open-microphone rules of a conversation with Aurora, decided on the phone: what closes it, what is only Aurora's own
- * voice coming back into the microphone, and what was plausibly said to her rather than to somebody else in the room.
- * The PC's AI gets the last word on the latter (a request heard this way is marked as a follow-up).
+ * voice coming back into the microphone. Whether something else was said to her or to somebody in the room is judged by the
+ * PC's AI, which knows what was being talked about (a request heard this way is marked as a follow-up): a rule on the
+ * phone would throw away the user simply going on with what they were saying.
  */
 object Conversation {
     /** How long Aurora keeps listening after an answer, when nobody starts speaking. */
@@ -56,17 +57,6 @@ object Conversation {
     fun soundsLikeRequest(rest: String): Boolean {
         val w = words(rest)
         return w.dropWhile { it in LEADING && it !in STARTERS }.firstOrNull() in STARTERS
-    }
-
-    /**
-     * Heard with the microphone left open: was it for Aurora? Her name, an order, a question or a few words
-     * ("e domani?", "in cucina") yes; a longer sentence that is none of these is talk between people.
-     */
-    fun directedAtAurora(heard: String, custom: Set<String> = emptySet()): Boolean {
-        val w = words(heard)
-        if (w.isEmpty()) return false
-        if (w.take(3).any { it == "aurora" } || WakePhrase.key(heard) in custom) return true
-        return w.size <= 4 || soundsLikeRequest(heard)
     }
 
     /**

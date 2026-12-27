@@ -474,8 +474,8 @@ class JarvisController(
 
     /**
      * After an answer: listens a few seconds with no wake phrase. [spoken] is what Aurora has just said (her own words
-     * coming back are thrown away); [question]: she asked something, so whatever is said is the answer. Otherwise only
-     * what sounds said to her is sent, and the PC checks it again.
+     * coming back are thrown away); [question]: she asked something, so whatever is said is the answer. Otherwise the PC is
+     * told it was heard with the microphone open, and may answer that it was not for Aurora.
      */
     private fun listenForFollowUp(spoken: String, question: Boolean) {
         if (!foreground || !canListen()) { resumeWaiting(); return }
@@ -520,8 +520,8 @@ class JarvisController(
             when {
                 Conversation.closes(text, question) -> resumeWaiting()
                 question -> submit(text, spokenRequest = true, followUp = false)
-                Conversation.directedAtAurora(text, phraseKeys) -> submit(text, spokenRequest = true, followUp = true)
-                else -> { _notices.tryEmit(NOT_FOR_ME); resumeWaiting() }
+                // Everything else goes to the PC, marked: its AI knows the conversation and judges whether it was for her.
+                else -> submit(text, spokenRequest = true, followUp = true)
             }
         }
     }

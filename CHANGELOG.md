@@ -101,6 +101,12 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
 
+## [Non rilasciato]
+
+### Corretto
+- Se dopo la sua risposta continui il discorso, Aurora non ti ignora più: il telefono non scarta più le frasi che non
+  sono comandi o domande, decide l'AI guardando la conversazione (una frase detta ad altri ora le arriva).
+
 ## [4.9.6] - 2026-12-27
 
 ### Corretto

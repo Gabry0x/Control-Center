@@ -26,13 +26,6 @@ class ConversationTest {
         assertTrue(Conversation.closes("basta", answeringQuestion = true))
     }
 
-    @Test fun `talk between people is not for Aurora`() {
-        for (s in listOf("e domani?", "accendi la luce del bagno per favore", "che tempo fa domani a Roma", "mi dici che ore sono adesso", "in cucina"))
-            assertTrue(Conversation.directedAtAurora(s), s)
-        assertFalse(Conversation.directedAtAurora("secondo me Marco non viene stasera alla cena"))
-        assertFalse(Conversation.directedAtAurora("ho detto a tua sorella di passare più tardi"))
-    }
-
     @Test fun `her own voice is thrown away`() {
         val said = "Domani hai lezione alle nove e il dentista alle quindici."
         assertTrue(Conversation.isEcho("e il dentista alle quindici", said))
