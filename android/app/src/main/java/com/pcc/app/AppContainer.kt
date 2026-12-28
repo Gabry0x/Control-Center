@@ -305,15 +305,21 @@ class AppContainer(context: Context) {
     }
 
     /**
-     * Before each (re)connection of the live channel: home address first, then the Tailscale one. Each try is short
-     * (the home address simply does not answer on mobile data), and the PC must answer with its own identity.
-     * With a single address nothing is probed, as before.
+     * Before each (re)connection of the live channel: home address first, then a search for a new one on this network,
+     * then the Tailscale one (see [chooseRoute]). Each try is short (the home address simply does not answer on mobile
+     * data), and the PC must answer with its own identity.
      */
     private suspend fun resolveRoute(agentId: String, token: String): PairedPc {
-        val pc = settings.current.pcs.firstOrNull { it.agentId == agentId } ?: error("PC removed")
-        val routes = pc.routes()
-        val address = if (routes.size < 2) pc.host
-            else routes.firstOrNull { reachable(pc, it) } ?: pc.host
+        var pc = settings.current.pcs.firstOrNull { it.agentId == agentId } ?: error("PC removed")
+        val route = com.pcc.core.agent.chooseRoute(pc, reachable = { reachable(pc, it) }, find = {
+            runCatching { com.pcc.app.net.Discovery.scan(1500) }.getOrNull()?.firstOrNull { it.agentId == agentId }?.host
+        })
+        route.newHost?.let { host ->
+            diagnostics.info("connection", "${pc.name} has a new home address: $host")
+            pc = pc.copy(host = host)
+            settings.update { s -> s.copy(pcs = s.pcs.map { if (it.agentId == agentId) it.copy(host = host) else it }) }
+        }
+        val address = route.address
         if (address != clientPc?.host) diagnostics.info("connection", if (pc.isAway(address)) "Away from home: ${pc.name} via Tailscale ($address)" else "Home network: ${pc.name} ($address)")
         kotlinx.coroutines.withContext(Dispatchers.Main) { useRoute(pc, address, token) }
         return pc.copy(host = address)

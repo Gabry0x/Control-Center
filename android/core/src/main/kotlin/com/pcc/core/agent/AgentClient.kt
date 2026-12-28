@@ -44,6 +44,22 @@ data class PairedPc(
     fun isAway(address: String): Boolean = remoteHost != null && address == remoteHost && address != host
 }
 
+/** Where to reach a PC now; [newHost] is its home address when it turned out to have changed. */
+data class Route(val address: String, val newHost: String? = null)
+
+/**
+ * The home address when it answers. Else [find] looks for the same PC on this network (its router may have given it
+ * a new address after a restart), and only then the away address. A new address is believed only if it answers with
+ * the pinned certificate ([reachable]), so without a pinned certificate nothing is searched.
+ */
+suspend fun chooseRoute(pc: PairedPc, reachable: suspend (String) -> Boolean, find: suspend () -> String?): Route {
+    if (reachable(pc.host)) return Route(pc.host)
+    val found = if (pc.certificateSha256 == null) null else find()
+    if (!found.isNullOrBlank() && found != pc.host && found != pc.remoteHost && reachable(found)) return Route(found, newHost = found)
+    val away = pc.remoteHost?.takeIf { it.isNotBlank() && it != pc.host && reachable(it) }
+    return Route(away ?: pc.host)
+}
+
 /** "Access from outside home" on the PC (GET/PUT /api/v1/remote-access). */
 @Serializable
 data class RemoteAccessStatus(val enabled: Boolean = false, val tailscaleAddress: String? = null, val tailscaleConnected: Boolean = false)

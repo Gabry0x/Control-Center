@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.9.9](#499---2026-12-28) | 2026-12-28 | In casa l'app ritrova il server anche se cambia indirizzo |
 | [4.9.8](#498---2026-12-28) | 2026-12-28 | Casa smart più stabile, Smart Life con un solo telefono, luci MeRGBW con ESP32 |
 | [4.9.7](#497---2026-12-27) | 2026-12-27 | Se un sito non si vede nel browser di Aurora, ti propone di aprirlo nel tuo |
 | [4.9.6](#496---2026-12-27) | 2026-12-27 | Aggiornamento dell'app più leggero e che riprende se cade; il server ritenta un aggiornamento interrotto; accesso a mano nel browser di Aurora |
@@ -102,6 +103,12 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.9.9] - 2026-12-28
+
+### Corretto
+- **In casa l'app ritrova il server o il PC** anche se il router gli ha dato un indirizzo nuovo (per esempio dopo un
+  riavvio), senza rifare il QR.
 
 ## [4.9.8] - 2026-12-28
 
@@ -1748,6 +1755,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.9.9]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.9
 [4.9.8]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.8
 [4.9.7]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.7
 [4.9.6]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.6
