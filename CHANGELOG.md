@@ -4,6 +4,11 @@ Tutte le versioni di PC Control Center (agent Windows + app Android), dalla prim
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 Ogni versione indica le pull request da cui viene; il link sul numero porta alla release su GitHub.
 
+## [4.9.12] - 2026-12-28
+
+- **Smart Life non si scollega più** dopo un paio d'ore (app e PC): il rinnovo dell'accesso veniva letto nel
+  formato sbagliato. Dopo l'aggiornamento va ricollegato un'ultima volta.
+
 ## [4.9.11] - 2026-12-28
 
 ### Corretto
@@ -17,15 +22,11 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 - Scheda **Note**: accanto al grafo c'è la vista **Elenco**, con tutte le note e quello che Aurora ha imparato
   («Rivedi»).
 
-## [Non rilasciato]
-
-- **Smart Life non si scollega più** dopo un paio d'ore (app e PC): il rinnovo dell'accesso veniva letto nel
-  formato sbagliato. Dopo l'aggiornamento va ricollegato un'ultima volta.
-
 ## Versioni in breve
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.9.12](#4912---2026-12-28) | 2026-12-28 | Smart Life non si scollega più dopo un paio d'ore |
 | [4.9.11](#4911---2026-12-28) | 2026-12-28 | Le preferenze si vedono e le Note hanno la vista Elenco; collegamenti più sensati |
 | [4.9.10](#4910---2026-12-28) | 2026-12-28 | «Cerca nel mio browser»: Aurora apre la ricerca direttamente nel tuo |
 | [4.9.9](#499---2026-12-28) | 2026-12-28 | Il server si aggiorna chiedendolo ad Aurora; in casa l'app lo ritrova se cambia indirizzo |
@@ -1785,6 +1786,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.9.12]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.12
 [4.9.11]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.11
 [4.9.10]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.10
 [4.9.9]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.9
