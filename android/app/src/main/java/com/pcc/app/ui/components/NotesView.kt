@@ -32,9 +32,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,14 +54,19 @@ private fun areaName(area: String) = com.pcc.core.commands.MemoryArea.of(area).l
 
 /**
  * The "Note" tab: Aurora's notes as a graph, filtered by area; a tap on a note lights up its links and shows its text
- * ([text], null while it is read) with the notes it is connected to.
+ * ([text], null while it is read) with the notes it is connected to. With [list] the tab has a second view, "Elenco":
+ * the same notes one under the other, to read, correct and delete them.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NotesView(
     graph: NoteGraph?, message: String?, selected: String?, text: String?,
     onSelect: (String?) -> Unit, onRefresh: () -> Unit, modifier: Modifier = Modifier,
+    list: (@Composable () -> Unit)? = null,
 ) {
+    var listed by rememberSaveable { mutableStateOf(false) }
+    // A note asked for from elsewhere (the Home widget) is shown on the graph.
+    LaunchedEffect(selected) { if (selected != null) listed = false }
     var area by remember { mutableStateOf<String?>(null) }
     val shown = remember(graph, area) { graph?.only(area) }
     val node = graph?.nodes?.firstOrNull { it.id == selected }
@@ -67,9 +74,18 @@ fun NotesView(
         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Note di Aurora", style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(graph?.let { "${it.nodes.size} note · tocca un nodo" } ?: "Il grafo della memoria", style = MaterialTheme.typography.bodySmall, color = Faint)
+                Text(if (listed) "Quello che ricorda: tocca una nota" else graph?.let { "${it.nodes.size} note · tocca un nodo" } ?: "Il grafo della memoria", style = MaterialTheme.typography.bodySmall, color = Faint)
             }
-            IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "Aggiorna", tint = Faint) }
+            if (!listed) IconButton(onClick = onRefresh) { Icon(Icons.Rounded.Refresh, "Aggiorna", tint = Faint) }
+        }
+        if (list != null) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Grafo", null, !listed) { if (listed) { listed = false; onRefresh() } }
+            Chip("Elenco", null, listed) { listed = true; onSelect(null) }
+        }
+        if (listed && list != null) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(vertical = Tokens.gap),
+                verticalArrangement = Arrangement.spacedBy(Tokens.gap)) { list() }
+            return@Column
         }
         if (graph != null && graph.nodes.isNotEmpty()) {
             val areas = remember(graph) { graph.nodes.map { it.area }.distinct().sorted() }

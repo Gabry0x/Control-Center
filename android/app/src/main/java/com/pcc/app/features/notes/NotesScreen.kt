@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pcc.app.LocalContainer
+import com.pcc.app.features.auroraos.MemorySection
 import com.pcc.app.net.ConnectionState
 import com.pcc.app.ui.components.NotesView
 import com.pcc.core.net.HttpException
@@ -50,5 +51,6 @@ fun NotesScreen() {
         connection != ConnectionState.CONNECTED -> "PC non raggiungibile."
         else -> null
     }
-    NotesView(data.graph, message, selected, text, onSelect = { selected = it }, onRefresh = { scope.launch { c.home.refresh(force = true) } })
+    NotesView(data.graph, message, selected, text, onSelect = { selected = it }, onRefresh = { scope.launch { c.home.refresh(force = true) } },
+        list = { MemorySection(online = connection == ConnectionState.CONNECTED) })
 }

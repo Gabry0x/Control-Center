@@ -306,7 +306,7 @@ confirmations and audit apply). Speech is handled on the phone.
 | GET | `/jarvis/state` | `{state, enabled, configured, model, lines, pendingConfirmations, memory}` |
 | POST | `/jarvis/ask` | `{text}` → `{answer, state}` (may chain up to 6 tool rounds) |
 | POST | `/jarvis/stop` · `/jarvis/clear` | cancel the request in progress · forget the conversation |
-| DELETE | `/jarvis/memory` | forget saved preferences |
+| DELETE | `/jarvis/memory` | forget saved preferences (the memory note «Preferenze operative») |
 | POST | `/jarvis/confirm/{id}` | `{approve}` answers a risky action requested by JARVIS |
 | GET/PUT | `/jarvis/settings` | `{enabled, provider: gemini\|custom, baseUrl, model, fallbackModels, timeoutSeconds, reasoningEffort, fastModel, localIntents, smartToolSelection, disableThinking}`; PUT also takes `apiKey` / `clearApiKey` (write-only, DPAPI; GET returns only `hasApiKey`). `provider: gemini` always uses the official endpoint |
 | POST | `/jarvis/test` | checks endpoint and key: `{ok, models}` or `{ok:false, error}` |

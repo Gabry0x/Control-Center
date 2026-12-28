@@ -90,6 +90,44 @@ public class AuroraNotesTests : IDisposable
     }
 
     [Fact]
+    public async Task Preferences_are_a_note_the_user_can_read_and_edit()
+    {
+        var notes = new AuroraNotes(() => _dir);
+        var memory = new JarvisMemory();
+        memory.Set("editor", "VS Code"); // saved by an older version, where the user could not see it
+        var llm = new ScriptedLlm();
+        var jarvis = new JarvisAssistant(new TestHost().Engine, llm, memory, new AutoConfirm(true), () => "PC") { UseLocalIntents = false, Notes = notes };
+
+        llm.Call(("remember_preference", """{"key":"browser","value":"Chrome"}""")).Say("Segnato.");
+        await jarvis.AskAsync("ricorda che uso Chrome");
+
+        var note = notes.Find(JarvisAssistant.PreferencesTitle)!;
+        Assert.Equal("preferenze", note.Area);
+        Assert.False(note.Learned);
+        Assert.Contains("- editor: VS Code", note.Text);
+        Assert.Contains("- browser: Chrome", note.Text);
+        Assert.Empty(memory.All());
+
+        // Edited in the app: what the user wrote is what Aurora follows.
+        notes.Edit(notes.IdOf(note), note.Title, "- browser: Firefox\nRispondi sempre in breve.", null, null, null);
+        llm.Say("Ciao.");
+        await jarvis.AskAsync("ciao");
+        var system = llm.Calls.Last()[0]["content"]!.ToString();
+        Assert.Contains("- browser: Firefox", system);
+        Assert.Contains("Rispondi sempre in breve.", system);
+        Assert.DoesNotContain("VS Code", system);
+
+        llm.Call(("remember_preference", """{"key":"Browser","value":"Edge"}""")).Say("Ok.");
+        await jarvis.AskAsync("ora uso Edge, ricordalo");
+        Assert.Equal("Edge", jarvis.Preferences()["browser"]);
+        Assert.DoesNotContain("Firefox", notes.Find(JarvisAssistant.PreferencesTitle)!.Text);
+
+        llm.Call(("forget_preference", """{"key":"browser"}""")).Say("Fatto.");
+        await jarvis.AskAsync("dimentica il browser");
+        Assert.Equal("Rispondi sempre in breve.", notes.Find(JarvisAssistant.PreferencesTitle)!.Text);
+    }
+
+    [Fact]
     public async Task Aurora_saves_notes_and_gets_the_relevant_ones_in_the_prompt()
     {
         var host = new TestHost();

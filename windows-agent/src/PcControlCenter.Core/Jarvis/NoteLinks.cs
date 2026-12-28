@@ -4,9 +4,9 @@ namespace PcControlCenter.Core.Jarvis;
 
 /// <summary>
 /// Links between notes, so the Obsidian graph shows them connected. Each note ends with a short block of [[links]] that
-/// Aurora rewrites as notes change: titles named in the text first, then notes sharing rare words; a note with nothing in
-/// common with the others hangs from the profile (or from its neighbour in the same area). No AI and no model: it costs
-/// no tokens and no memory. The block is not part of the note's text, so it is never sent to the AI or searched.
+/// Aurora rewrites as notes change: titles named in the text first, then notes clearly about the same thing (see
+/// <see cref="SameSubject"/>). A note with nothing in common with the others stays alone: a link always says something.
+/// No AI and no model: it costs no tokens and no memory. The block is not part of the note's text, so it is never sent to the AI or searched.
 /// </summary>
 public sealed partial class AuroraNotes
 {
@@ -36,6 +36,14 @@ public sealed partial class AuroraNotes
         return line.Length == 0 ? body + nl : $"{body}{nl}{nl}{LinkMarker}{nl}{line}{nl}";
     }
 
+    /// <summary>
+    /// Whether shared words are enough to link two notes. One word is not: "uscite" may be the outputs of a circuit in one
+    /// and the evenings out in the other. It takes a word in both titles or three different words; between notes of the same
+    /// area, a word in one title or two words are enough.
+    /// </summary>
+    private static bool SameSubject(int words, bool inBothTitles, bool inOneTitle, bool sameArea) =>
+        inBothTitles || words >= 3 || (sameArea && (inOneTitle || words >= 2));
+
     /// <summary>Recomputes the links and writes the blocks that changed. Call with the lock held.</summary>
     private void Relink()
     {
@@ -61,7 +69,6 @@ public sealed partial class AuroraNotes
 
         var related = new List<int>[count];
         var written = new HashSet<int>[count]; // links the user (or Aurora) already wrote in the text
-        var linked = new bool[count];
         for (var i = 0; i < count; i++)
         {
             var wanted = LinkTitles(all[i].Note.Text).Select(Resolve).OfType<AuroraNote>().Select(n => n.File).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -69,7 +76,7 @@ public sealed partial class AuroraNotes
         }
         for (var i = 0; i < count; i++)
         {
-            var shared = new Dictionary<int, (int Points, double Weight)>();
+            var shared = new Dictionary<int, (int Words, bool InBothTitles, bool InOneTitle, double Weight)>();
             foreach (var w in words[i])
             {
                 var with = byWord[w];
@@ -79,25 +86,14 @@ public sealed partial class AuroraNotes
                     if (j == i) continue;
                     var points = title[i].Contains(w) || title[j].Contains(w) ? 2 : 1;
                     var s = shared.GetValueOrDefault(j);
-                    shared[j] = (s.Points + points, s.Weight + points * Math.Log(1 + count / (double)with.Count));
+                    shared[j] = (s.Words + 1, s.InBothTitles || (title[i].Contains(w) && title[j].Contains(w)), s.InOneTitle || points == 2,
+                        s.Weight + points * Math.Log(1 + count / (double)with.Count));
                 }
             }
             var mentions = Enumerable.Range(0, count).Where(j => j != i && phrase[j] is { } p && text[i].Contains(p, StringComparison.Ordinal)).ToList();
-            related[i] = mentions.Concat(shared.Where(s => s.Value.Points >= 2)
+            related[i] = mentions.Concat(shared.Where(s => SameSubject(s.Value.Words, s.Value.InBothTitles, s.Value.InOneTitle, all[s.Key].Note.Area == all[i].Note.Area))
                     .OrderByDescending(s => s.Value.Weight * (all[s.Key].Note.Area == all[i].Note.Area ? 1.3 : 1)).ThenBy(s => s.Key).Select(s => s.Key))
                 .Distinct().Where(j => !written[i].Contains(j) && !written[j].Contains(i)).Take(MaxRelated).ToList();
-            foreach (var j in related[i].Concat(written[i]).Where(j => j != i)) { linked[i] = true; linked[j] = true; }
-        }
-
-        var profile = all.FindIndex(n => IsProfile(n.Note));
-        for (var i = 0; i < count; i++)
-        {
-            if (linked[i] || i == profile) continue;
-            var to = profile >= 0 ? profile
-                : Enumerable.Range(0, count).Where(j => j != i && all[j].Note.Area == all[i].Note.Area).OrderBy(j => j < i ? i - j : count + j - i).Cast<int?>().FirstOrDefault() ?? -1;
-            if (to < 0) continue;
-            related[i].Add(to);
-            linked[i] = linked[to] = true;
         }
 
         var stems = all.Select(n => Path.GetFileNameWithoutExtension(n.Note.File)).ToArray();

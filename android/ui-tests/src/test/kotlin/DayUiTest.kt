@@ -51,6 +51,8 @@ import com.pcc.app.ui.components.AuroraMode
 import com.pcc.app.ui.components.BriefingView
 import com.pcc.app.ui.components.ButtonTileFace
 import com.pcc.app.ui.components.NotesView
+import androidx.compose.ui.test.performClick
+import com.pcc.app.ui.components.PccCard
 import com.pcc.app.ui.components.SectionChip
 import com.pcc.app.ui.components.TintBadge
 import com.pcc.app.ui.theme.PccTheme
@@ -265,6 +267,27 @@ class DayUiTest {
 
     @Test fun `notes graph on a phone`() = notes(360, 740, "42-note-phone")
     @Test fun `notes graph on a tablet`() = notes(1100, 700, "43-note-tablet")
+
+    @Test fun `notes tab also lists what Aurora remembers`() = runDesktopComposeUiTest(width = 360, height = 740) {
+        setContent { Dark { NotesView(graph, null, null, null, {}, {}) {
+            listOf(Triple("Preferenze operative", "Preferenze", "- browser: Chrome\n- risposte: brevi"),
+                Triple("Palestra", "Routine · imparata da Aurora", "Va in palestra il lunedì e il giovedì alle 19."),
+                Triple("Esame di Analisi", "Università · fino al 15 febbraio", "Appello a metà febbraio, ripassare gli integrali.")).forEach { (title, meta, text) ->
+                PccCard(Modifier.fillMaxWidth()) {
+                    androidx.compose.material3.Text(title, style = MaterialTheme.typography.bodyLarge)
+                    androidx.compose.material3.Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    androidx.compose.material3.Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } } }
+        onNodeWithText("Elenco").performClick()
+        waitForIdle()
+        onNodeWithText("Preferenze operative").assertExists()
+        shot("50-note-elenco")
+        onNodeWithText("Grafo").performClick()
+        waitForIdle()
+        onNodeWithText("8 note · tocca un nodo").assertExists()
+    }
 
     private val cards = BriefingCards("today", BriefingWeatherCard("Firenze", 9, "poco nuvoloso", 2, 4, 12, 20),
         listOf(BriefingEventCard("10:00", "Riunione progetto", "Aula B3"), BriefingEventCard("19:00", "Palestra")),

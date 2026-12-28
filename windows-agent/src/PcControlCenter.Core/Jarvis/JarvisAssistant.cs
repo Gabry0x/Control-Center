@@ -1078,7 +1078,8 @@ public sealed class JarvisAssistant
         // the profile itself), not for "alza il volume": the model can still read it with search_notes.
         var profile = onPc ? null : Notes?.Profile();
         var profileNeeded = profile is not null && (AboutUser(userText) || Notes!.TouchesProfile(userText));
-        var recalled = found.Where(h => !AuroraNotes.IsProfile(h.Note)).Take(AutoNotes).ToList();
+        // The preferences are already in every prompt: not a second time among the recalled notes.
+        var recalled = found.Where(h => !AuroraNotes.IsProfile(h.Note) && !IsPreferences(h.Note)).Take(AutoNotes).ToList();
         bool firstTurn;
         lock (_lock) firstTurn = !_history.Any(m => m["role"]?.ToString() == "user");
         // "Riprendiamo da dove eravamo": after a restart (or with another model) the last summary says where things were.
@@ -1375,9 +1376,10 @@ public sealed class JarvisAssistant
         }
         // Assistant-local tools (memory), not PC actions.
         byName[RememberTool] = null; byName[ForgetTool] = null;
-        tools.Add(Tool(RememberTool, "Saves a lasting preference or fact the user explicitly asks you to remember (e.g. 'my browser is Chrome').",
+        tools.Add(Tool(RememberTool, "Saves a standing preference on how to do things that the user asks you to remember (e.g. 'my browser is Chrome'), in the memory note '" +
+            PreferencesTitle + "'. Facts about people, projects or dates go in save_note.",
             Schema(("key", "short name of the preference"), ("value", "what to remember"))));
-        if (_memory.All().Count > 0)
+        if (Preferences().Count > 0)
             tools.Add(Tool(ForgetTool, "Deletes a saved preference by key.", Schema(("key", "name of the preference"))));
         if (OffersTasks(userText))
         {
@@ -1449,6 +1451,100 @@ public sealed class JarvisAssistant
         ["function"] = new JsonObject { ["name"] = name, ["description"] = description, ["parameters"] = schema.DeepClone() },
     };
 
+    // ================================================================ preferences
+
+    /// <summary>The note that holds the standing preferences: in the memory folder, so the user reads and edits it in the app.</summary>
+    public const string PreferencesTitle = "Preferenze operative";
+    private const string WhereToRead = "The user can read and edit it in the app: tab Note, view Elenco.";
+
+    private static bool IsPreferences(AuroraNote n) => string.Equals(n.Title, PreferencesTitle, StringComparison.OrdinalIgnoreCase);
+
+    private static string? KeyOf(string line) =>
+        Regex.Match(line, @"^\s*[-*]\s+(?<k>[^:]+?)\s*:\s") is { Success: true } m ? m.Groups["k"].Value : null;
+
+    private static string Line(string key, string value) =>
+        $"- {Regex.Replace(key, @"[:\s]+", " ").Trim()}: {Regex.Replace(value, @"\s+", " ").Trim()}";
+
+    private List<string> NoteLines() =>
+        Notes?.Find(PreferencesTitle)?.Text.Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0).ToList() ?? new();
+
+    /// <summary>Writes the lines in the preference note; false when there is no memory folder to write in or they do not fit.</summary>
+    private bool WritePreferences(List<string> lines)
+    {
+        var text = string.Join("\n", lines);
+        if (Notes is null || text.Length > AuroraNotes.MaxNoteChars) return false;
+        try
+        {
+            if (lines.Count == 0) Notes.Delete(PreferencesTitle);
+            else Notes.Save(PreferencesTitle, text, area: "preferenze", status: AuroraNotes.Definitive);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>Preferences saved before 4.9.11 lived only in memory.json, where the user never saw them: move them to the note.</summary>
+    private void MovePreferencesToNote()
+    {
+        var old = _memory.All();
+        if (Notes is null || old.Count == 0) return;
+        var lines = NoteLines();
+        var missing = old.Where(kv => !lines.Any(l => string.Equals(KeyOf(l), KeyOf(Line(kv.Key, kv.Value)), StringComparison.OrdinalIgnoreCase)));
+        lines.AddRange(missing.Select(kv => Line(kv.Key, kv.Value)).ToList());
+        if (WritePreferences(lines)) _memory.Clear();
+    }
+
+    /// <summary>Every preference line: the note (with what the user wrote there) and what could not be moved into it.</summary>
+    private List<string> PreferenceLines()
+    {
+        MovePreferencesToNote();
+        var lines = NoteLines();
+        lines.AddRange(_memory.All().Select(kv => Line(kv.Key, kv.Value)));
+        return lines;
+    }
+
+    /// <summary>The saved preferences as key and value (lines the user wrote freely have no key).</summary>
+    public IReadOnlyDictionary<string, string> Preferences()
+    {
+        var all = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in PreferenceLines())
+            if (KeyOf(line) is { } key) all[key] = line[(line.IndexOf(':') + 1)..].Trim();
+        return all;
+    }
+
+    public void ClearPreferences()
+    {
+        _memory.Clear();
+        WritePreferences(new List<string>());
+    }
+
+    private (string Result, string Status) Remember(string key, string value)
+    {
+        var line = Line(key.Length > 60 ? key[..60] : key, value.Length > 500 ? value[..500] : value);
+        if (KeyOf(line) is not { } name) return (ToolResult("invalid", "key and value are required", null), "invalid");
+        MovePreferencesToNote();
+        var lines = NoteLines();
+        var at = lines.FindIndex(l => string.Equals(KeyOf(l), name, StringComparison.OrdinalIgnoreCase));
+        if (at >= 0) lines[at] = line; else lines.Add(line);
+        if (WritePreferences(lines))
+        {
+            _memory.Remove(key);
+            return (ToolResult("succeeded", $"Written in the note '{PreferencesTitle}'. {WhereToRead}", null), "succeeded");
+        }
+        if (Notes is not null) return (ToolResult("failed", $"Not saved: the note '{PreferencesTitle}' is full or the memory folder cannot be written", null), "failed");
+        _memory.Set(key, value);
+        return (ToolResult("succeeded", $"Remembered '{key}'", null), "succeeded");
+    }
+
+    private bool Forget(string key)
+    {
+        MovePreferencesToNote();
+        var removed = _memory.Remove(key);
+        var lines = NoteLines();
+        var name = KeyOf(Line(key, "x"));
+        if (lines.RemoveAll(l => string.Equals(KeyOf(l), name, StringComparison.OrdinalIgnoreCase)) > 0) removed |= WritePreferences(lines);
+        return removed;
+    }
+
     private (string Result, string Status) NoteTool(string name, JsonObject args)
     {
         if (Notes is null) return (ToolResult("failed", "Memory notes are not available", null), "failed");
@@ -1461,7 +1557,7 @@ public sealed class JarvisAssistant
                     if (Arg("title").Length == 0 || Arg("text").Length == 0) return (ToolResult("invalid", "title and text are required", null), "invalid");
                     DateTime? until = int.TryParse(Arg("giorni"), out var days) && days > 0 ? _time.GetLocalNow().Date.AddDays(Math.Min(days, 365)) : null;
                     var saved = Notes.Save(Arg("title"), Arg("text"), Arg("area") is { Length: > 0 } a ? a : null, Arg("stato") is { Length: > 0 } st ? st : until is null ? null : AuroraNotes.Temporary, until);
-                    return (ToolResult("succeeded", $"Saved the note '{saved.Title}' ({saved.Area}, {saved.Status})", null), "succeeded");
+                    return (ToolResult("succeeded", $"Saved the note '{saved.Title}' ({saved.Area}, {saved.Status}). {WhereToRead}", null), "succeeded");
                 case SearchNotesTool:
                     var hits = Notes.Search(Arg("query"), 5);
                     var data = new JsonArray(hits.Select(h => (JsonNode)Describe(h.Note, h.Excerpt)).ToArray());
@@ -1549,8 +1645,8 @@ public sealed class JarvisAssistant
         {
             var key = args["key"]?.ToString()?.Trim() ?? "";
             if (key.Length == 0) return (ToolResult("invalid", "key is required", null), "invalid");
-            if (call.Name == RememberTool) { _memory.Set(key, args["value"]?.ToString() ?? ""); return (ToolResult("succeeded", $"Remembered '{key}'", null), "succeeded"); }
-            var removed = _memory.Remove(key);
+            if (call.Name == RememberTool) return Remember(key, args["value"]?.ToString() ?? "");
+            var removed = Forget(key);
             return (ToolResult(removed ? "succeeded" : "failed", removed ? $"Forgot '{key}'" : $"Nothing saved as '{key}'", null), removed ? "succeeded" : "failed");
         }
 
@@ -1687,8 +1783,8 @@ public sealed class JarvisAssistant
     private string SystemPrompt(ICollection<string> offered, IReadOnlyList<NoteHit> recalled, string? profile = null, bool hasProfile = false)
     {
         var now = _time.GetLocalNow();
-        var prefs = _memory.All();
-        var memory = prefs.Count == 0 ? "" : "\nPreferenze salvate dall'utente:\n" + string.Join("\n", prefs.Select(kv => $"- {kv.Key}: {kv.Value}"));
+        var prefs = PreferenceLines();
+        var memory = prefs.Count == 0 ? "" : "\nPreferenze salvate dall'utente (valgono sempre):\n" + string.Join("\n", prefs);
         var recent = Composer.RecentLines(4);
         var avoid = recent.Count == 0 ? "" : "\nFrasi usate di recente (non ripeterle): " + string.Join(" | ", recent);
         var it = CultureInfo.GetCultureInfo("it-IT");
@@ -1739,7 +1835,9 @@ public sealed class JarvisAssistant
         if (Has(SaveNoteTool))
             guide.AppendLine("- Memoria: save_note per conservare in breve fatti utili e duraturi (persone, date, progetti, decisioni, ciò che ti chiede di ricordare), " +
                              "senza dirlo ogni volta, con l'area giusta; stato provvisoria con giorni per le cose temporanee, definitiva per fatti e decisioni " +
-                             "(una decisione definitiva cambia solo se l'utente la smentisce). search_notes prima di dire che non sai.");
+                             "(una decisione definitiva cambia solo se l'utente la smentisce). search_notes prima di dire che non sai. " +
+                             "Di' \"salvato\" solo se lo strumento è riuscito. L'utente legge tutto nell'app, scheda Note, vista Elenco " +
+                             "(quello che hai imparato da sola: \"Rivedi\").");
         if (profile is null && hasProfile && Has(SearchNotesTool))
             memory += "\nC'è un profilo dell'utente nei tuoi appunti: leggilo con search_notes(\"profilo\") solo se la risposta dipende da chi è.";
         if (profile is { Length: > 0 })

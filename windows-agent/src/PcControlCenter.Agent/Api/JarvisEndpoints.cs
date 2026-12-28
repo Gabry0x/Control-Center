@@ -82,7 +82,7 @@ public static class JarvisEndpoints
     {
         var j = secured.MapGroup("/jarvis");
 
-        j.MapGet("/state", (JarvisAssistant jarvis, JarvisConfirmations confirm, JarvisSettingsStore settings, JarvisMemory memory, ChatGptClient chatGpt) => Results.Ok(new JsonObject
+        j.MapGet("/state", (JarvisAssistant jarvis, JarvisConfirmations confirm, JarvisSettingsStore settings, ChatGptClient chatGpt) => Results.Ok(new JsonObject
         {
             ["state"] = jarvis.State.ToString().ToLowerInvariant(),
             ["enabled"] = settings.Options.Enabled,
@@ -97,7 +97,7 @@ public static class JarvisEndpoints
                 return (JsonNode)line;
             }).ToArray()),
             ["pendingConfirmations"] = new JsonArray(confirm.Pending.Select(p => (JsonNode)p.DeepClone()).ToArray()),
-            ["memory"] = new JsonObject(memory.All().Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
+            ["memory"] = new JsonObject(jarvis.Preferences().Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)kv.Value))),
             ["notesSync"] = jarvis.Notes?.SyncStatus() is { } s ? new JsonObject
             {
                 ["online"] = s.Online, ["folder"] = s.Folder, ["notes"] = s.Notes, ["pending"] = s.Pending,
@@ -150,7 +150,7 @@ public static class JarvisEndpoints
 
         j.MapPost("/clear", (JarvisAssistant jarvis) => { jarvis.ClearConversation(); return Results.Ok(new { cleared = true }); });
 
-        j.MapDelete("/memory", (JarvisMemory memory) => { memory.Clear(); return Results.Ok(new { cleared = true }); });
+        j.MapDelete("/memory", (JarvisAssistant jarvis) => { jarvis.ClearPreferences(); return Results.Ok(new { cleared = true }); });
         // The memory notes: titles and dates only (the text stays on the PC; the user reads it in the folder).
         j.MapGet("/notes", (JarvisAssistant jarvis) => Results.Ok(new
         {

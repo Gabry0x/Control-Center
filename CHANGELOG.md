@@ -4,6 +4,19 @@ Tutte le versioni di PC Control Center (agent Windows + app Android), dalla prim
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 Ogni versione indica le pull request da cui viene; il link sul numero porta alla release su GitHub.
 
+## [Non rilasciato]
+
+### Corretto
+- **Le preferenze salvate ora si vedono.** «Ricorda che uso Chrome» finiva in un file interno che l'app non mostrava.
+  Ora sta nella nota «Preferenze operative» (area Preferenze), che puoi leggere, correggere e cancellare; quelle
+  già salvate ci vengono spostate da sole.
+- **Collegamenti tra le note più sensati.** Una sola parola in comune non basta più (le «uscite» di una scheda non sono
+  le uscite con gli amici) e una nota che non c'entra con nessuna resta da sola.
+
+### Aggiunto
+- Scheda **Note**: accanto al grafo c'è la vista **Elenco**, con tutte le note e quello che Aurora ha imparato
+  («Rivedi»).
+
 ## Versioni in breve
 
 | Versione | Data | Cosa cambia |

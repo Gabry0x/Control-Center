@@ -28,7 +28,7 @@ public class NoteLinksTests : IDisposable
         Assert.Contains("[[Server]]", Raw("Voti.md"));
         Assert.Contains($"\r\n\r\n{AuroraNotes.LinkMarker}\r\n", Raw("Voti.md"));
         Assert.Equal(old.AddSeconds(1), File.GetLastWriteTimeUtc(Path.Combine(_dir, "Voti.md")));
-        Assert.Contains("[[profilo|Profilo]]", Raw("Dentista.md")); // nothing in common: hangs from the profile
+        Assert.DoesNotContain(AuroraNotes.LinkMarker, Raw("Dentista.md")); // nothing in common: no invented link
         Assert.Equal("Premi per chi vota il Server.", notes.Find("Voti")!.Text);
         Assert.Equal("Server", notes.Links(notes.Find("Voti")!).Links.Single().Title);
         Assert.Contains(notes.Links(notes.Find("Server")!).Backlinks, n => n.Title == "Voti");
@@ -37,6 +37,17 @@ public class NoteLinksTests : IDisposable
         var again = new AuroraNotes(() => _dir);
         Assert.Equal(4, again.Count);
         Assert.All(before, b => Assert.Equal((b.Item2, b.Item3), (File.ReadAllText(b.f), File.GetLastWriteTimeUtc(b.f))));
+    }
+
+    [Fact]
+    public void One_word_with_two_meanings_does_not_link_notes_of_different_areas()
+    {
+        var notes = new AuroraNotes(() => _dir);
+        notes.Save("Scheda ESP32", "Relè collegati alle uscite della scheda.", "progetti");
+        notes.Save("Amici", "Le uscite del sabato con Marco e Sara.", "personale");
+
+        Assert.Empty(notes.Graph().Edges);
+        Assert.DoesNotContain(AuroraNotes.LinkMarker, Raw(Path.Combine("progetti", "Scheda ESP32.md")));
     }
 
     [Fact]
