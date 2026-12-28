@@ -17,8 +17,7 @@ public class SmartLifeLiveTests
     /// <summary>The Smart Life API as the sharing SDK sees it: encrypted query/body, signed headers, encrypted results.</summary>
     private sealed class FakeSmartLife : HttpMessageHandler
     {
-        public readonly List<(string Path, JsonNode? Body)> Posts = new();
-        public int Refreshes;
+        public readonly List<(string Path, JsonNode? Body)> Posts = new();   public int Refreshes;
 
         public const string Devices = """
             [{"id":"th1","name":"Termostato","category":"wk","online":true,"local_key":"0123456789abcdef",

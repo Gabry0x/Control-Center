@@ -4,21 +4,11 @@ Tutte le versioni di PC Control Center (agent Windows + app Android), dalla prim
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 Ogni versione indica le pull request da cui viene; il link sul numero porta alla release su GitHub.
 
-## [Non rilasciato]
-
-- **Luci MeRGBW** (Bluetooth) in Casa smart, tramite un ESP32 che fa da ponte
-  (`firmware/mergbw-bridge`, guida in `documentation/MERGBW.md`): accensione, colore, luminosità, anche a voce.
-  Provato solo con un ponte simulato, non ancora su luci vere.
-- **Smart Life con un solo telefono**: il QR di collegamento si può inviare a un altro schermo o salvare
-  tra le immagini.
-- **Casa smart più stabile**: l'interruttore non si rispegne più mentre la luce si sta accendendo, gli stati si
-  rileggono da soli, l'app si ricollega subito quando la riapri, un calo di rete non fa sparire i comandi e
-  l'accesso Smart Life del PC non si rinnova più due volte insieme.
-
 ## Versioni in breve
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.9.8](#498---2026-12-28) | 2026-12-28 | Casa smart più stabile, Smart Life con un solo telefono, luci MeRGBW con ESP32 |
 | [4.9.7](#497---2026-12-27) | 2026-12-27 | Se un sito non si vede nel browser di Aurora, ti propone di aprirlo nel tuo |
 | [4.9.6](#496---2026-12-27) | 2026-12-27 | Aggiornamento dell'app più leggero e che riprende se cade; il server ritenta un aggiornamento interrotto; accesso a mano nel browser di Aurora |
 | [4.9.5](#495---2026-12-27) | 2026-12-27 | Progetti e piani in una pagina; orari e pause a voce, cambio di progetto |
@@ -112,6 +102,17 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.9.8] - 2026-12-28
+
+- **Luci MeRGBW** (Bluetooth) in Casa smart, tramite un ESP32 che fa da ponte
+  (`firmware/mergbw-bridge`, guida in `documentation/MERGBW.md`): accensione, colore, luminosità, anche a voce.
+  Provato solo con un ponte simulato, non ancora su luci vere.
+- **Smart Life con un solo telefono**: il QR di collegamento si può inviare a un altro schermo o salvare
+  tra le immagini.
+- **Casa smart più stabile**: l'interruttore non si rispegne più mentre la luce si sta accendendo, gli stati si
+  rileggono da soli, l'app si ricollega subito quando la riapri, un calo di rete non fa sparire i comandi e
+  l'accesso Smart Life del PC non si rinnova più due volte insieme.
 
 ## [4.9.7] - 2026-12-27
 
@@ -1747,6 +1748,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.9.8]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.8
 [4.9.7]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.7
 [4.9.6]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.6
 [4.9.5]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.5
