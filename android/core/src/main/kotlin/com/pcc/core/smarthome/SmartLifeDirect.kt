@@ -198,7 +198,7 @@ class SmartLifeDirect(private val http: HttpTransport, private val store: SmartL
 
     suspend fun setPower(id: String, on: Boolean) = command(id) { t, s -> SmartLifeLights.power(t, s, on) }
     suspend fun setBrightness(id: String, level: Int) = command(id) { t, s -> SmartLifeLights.brightness(t, s, level) }
-    suspend fun setColor(id: String, hex: String) = command(id) { t, s -> SmartLifeLights.color(t, s, hex) }
+    suspend fun setColor(id: String, hex: String, level: Int? = null) = command(id) { t, s -> SmartLifeLights.color(t, s, hex, level) }
     suspend fun setColorTemp(id: String, kelvin: Int) = command(id) { t, s -> SmartLifeLights.colorTemp(t, s, kelvin) }
 
     companion object {
@@ -382,13 +382,15 @@ object SmartLifeLights {
         }
     }
 
-    fun color(t: SmartLifeThing, spec: JsonObject, hex: String): JsonArray {
+    /** [level] (1–100) sets the brightness together with the colour; without it the current one is kept. */
+    fun color(t: SmartLifeThing, spec: JsonObject, hex: String, level: Int? = null): JsonArray {
         val code = colourCode(t, spec) ?: throw SmartLifeException("${t.name} non cambia colore")
         val (r, g, b) = SmartHome.rgb(hex) ?: throw SmartLifeException("Colore non valido: usa #RRGGBB")
         val max = svMax(code)
         val (h, s) = rgbToHs(r, g, b)
         // Keep the current brightness: from the colour value if it was in colour mode, otherwise from the white brightness.
-        val v = colour(t, code)?.third?.takeIf { (t.status["work_mode"] as? JsonPrimitive)?.contentOrNull == "colour" }
+        val v = level?.let { fromPercent(it, Range(if (max > 255) 10.0 else 25.0, max)).toDouble() }
+            ?: colour(t, code)?.third?.takeIf { (t.status["work_mode"] as? JsonPrimitive)?.contentOrNull == "colour" }
             ?: brightCode(t, spec)?.let { bc -> num(t, bc)?.let { fromPercent(toPercent(it, range(spec, bc, brightDefault(bc))), Range(if (max > 255) 10.0 else 25.0, max)).toDouble() } }
             ?: max
         return buildJsonArray {

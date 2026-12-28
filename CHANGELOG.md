@@ -8,8 +8,8 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 - **Smart Life non si scollega più** dopo un paio d'ore (app e PC): il rinnovo dell'accesso veniva letto nel
   formato sbagliato. Dopo l'aggiornamento va ricollegato un'ultima volta.
-- **Colori a piacere.** Accanto ai colori pronti c'è un cerchio arcobaleno: apre la tavolozza libera, anche con il
-  codice `#RRGGBB`. Vale per le luci di Casa smart, il colore principale dell'app, le sezioni e i pulsanti.
+- **Colori a piacere.** Accanto ai colori pronti c'è un cerchio arcobaleno: apre la ruota dei colori, con la
+  luminosità e l'anteprima. Vale per le luci di Casa smart, il colore principale dell'app, le sezioni e i pulsanti.
 
 ## [4.9.11] - 2026-12-28
 

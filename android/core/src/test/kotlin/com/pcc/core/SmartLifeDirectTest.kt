@@ -113,6 +113,8 @@ class SmartLifeDirectTest {
         val body = cloud.calls.last().second!!
         assertTrue(""""work_mode","value":"colour"""" in body)
         assertTrue("""\"h\":120,\"s\":1000,\"v\":1000""" in body, body)
+        sl.setColor("lamp1", "#00FF00", level = 1) // colour and brightness in one command
+        assertTrue("""\"h\":120,\"s\":1000,\"v\":10""" + "}" in cloud.calls.last().second!!, cloud.calls.last().second)
         sl.setColorTemp("lamp1", 6500)
         assertTrue(""""temp_value_v2","value":1000""" in cloud.calls.last().second!!)
     }

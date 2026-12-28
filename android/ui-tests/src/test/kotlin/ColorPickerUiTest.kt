@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import com.pcc.app.data.ThemeMode
@@ -38,7 +39,7 @@ class ColorPickerUiTest {
 
     @Composable
     private fun Phone(content: @Composable () -> Unit) = PccTheme(ThemeMode.DARK, "#8555F2", effects = false) {
-        Box(Modifier.size(390.dp, 640.dp)) {
+        Box(Modifier.size(390.dp, 760.dp)) {
             AppBackdrop()
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { content() }
         }
@@ -46,38 +47,57 @@ class ColorPickerUiTest {
 
     private val quick = listOf("#FF0000", "#FF7A00", "#FFD400", "#00FF66", "#00E5FF", "#2050FF", "#8555F2", "#FF2BD6")
 
-    @Test
-    fun appColourFromCode() = runComposeUiTest {
-        var picked by mutableStateOf("#8555F2")
-        setContent { Phone { Text("Colore principale", color = MaterialTheme.colorScheme.onSurface); ColorPicker(picked) { picked = it } } }
-        shot("color-palette")
+    private fun ComposeUiTest.open() {
         onNodeWithContentDescription("Scegli un altro colore").performClick()
-        onNode(hasSetTextAction()).performTextReplacement("#e0457b")
-        shot("color-dialog-app")
-        onNodeWithText("Usa questo colore").performClick()
-        assertEquals("#E0457B", picked)
+        waitForIdle()
     }
 
     @Test
-    fun lightColourFromSquare() = runComposeUiTest {
-        var sent by mutableStateOf<String?>(null)
-        setContent { Phone { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { LightSwatches(quick, sent) { sent = it } } } }
-        onNodeWithContentDescription("Scegli un altro colore").performClick()
-        // Middle of the top edge: full intensity, hue 180 = cyan.
-        onNodeWithContentDescription("Tonalità e intensità").performTouchInput { click(topCenter.copy(y = 0f)) }
-        shot("color-dialog-light")
+    fun appColourFromPresetAndSlider() = runComposeUiTest {
+        var picked by mutableStateOf("#8555F2")
+        setContent { Phone { Text("Colore principale", color = MaterialTheme.colorScheme.onSurface); ColorPicker(picked) { picked = it } } }
+        shot("color-palette")
+        open()
+        onNodeWithContentDescription("Rosso").performClick()
+        onNodeWithContentDescription("Luminosità del colore").performSemanticsAction(SemanticsActions.SetProgress) { it(0.6f) }
+        shot("color-sheet-app")
+        assertEquals("#8555F2", picked)
+        onNodeWithText("Usa questo colore").performScrollTo().performClick()
+        assertEquals("#990000", picked)
+    }
+
+    @Test
+    fun lightColourFromWheel() = runComposeUiTest {
+        var sent by mutableStateOf<Pair<String, Int?>?>(null)
+        setContent { Phone { FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LightSwatches("Luce salotto", quick, sent?.first, 80) { hex, level -> sent = hex to level }
+        } } }
+        open()
+        // Left edge of the wheel: hue 180 at full intensity.
+        onNodeWithContentDescription("Ruota dei colori").performTouchInput { click(centerLeft.copy(x = 0f)) }
+        shot("color-sheet-light")
         assertEquals(null, sent)
-        onNodeWithText("Usa questo colore").performClick()
-        assertEquals("#00FFFF", sent)
-        shot("color-light-row")
+        onNodeWithText("Usa questo colore").performScrollTo().performClick()
+        assertEquals("#00FFFF" to null, sent)
+    }
+
+    @Test
+    fun lightBrightnessOnlyWhenMoved() = runComposeUiTest {
+        var sent: Pair<String, Int?>? = null
+        setContent { Phone { FlowRow { LightSwatches("Luce", quick, "#FF0000", 80) { hex, level -> sent = hex to level } } } }
+        open()
+        onNodeWithContentDescription("Luminosità del colore").performSemanticsAction(SemanticsActions.SetProgress) { it(0.4f) }
+        onNodeWithText("Usa questo colore").performScrollTo().performClick()
+        assertEquals("#FF0000" to 40, sent)
     }
 
     @Test
     fun cancelChangesNothing() = runComposeUiTest {
         var picked = "#8555F2"
         setContent { Phone { ColorPicker(picked) { picked = it } } }
-        onNodeWithContentDescription("Scegli un altro colore").performClick()
-        onNodeWithText("Annulla").performClick()
+        open()
+        onNodeWithContentDescription("Ruota dei colori").performTouchInput { click(centerRight) }
+        onNodeWithText("Annulla").performScrollTo().performClick()
         assertEquals("#8555F2", picked)
     }
 }

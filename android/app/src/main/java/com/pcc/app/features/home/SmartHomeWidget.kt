@@ -171,13 +171,16 @@ internal fun SmartHomeWidget(large: Boolean, onManage: () -> Unit) {
                 when (type) {
                     "smarthome.power" -> c.smartLife.cloud.setPower(cloudId, p["on"] as Boolean)
                     "smarthome.brightness" -> c.smartLife.cloud.setBrightness(cloudId, p["level"] as Int)
-                    "smarthome.color" -> c.smartLife.cloud.setColor(cloudId, p["color"] as String)
+                    "smarthome.color" -> c.smartLife.cloud.setColor(cloudId, p["color"] as String, p["level"] as Int?)
                     "smarthome.color_temp" -> c.smartLife.cloud.setColorTemp(cloudId, p["kelvin"] as Int)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { error = e.message ?: "Operazione non riuscita" }
         } else {
-            val r = c.engine.execute(Actions.of(type, label, "device" to device.id, *params))
+            // The agent's colour action has no brightness: it is set right after, once the light is in the new colour.
+            val level = params.toMap()["level"].takeIf { type == "smarthome.color" }
+            var r = c.engine.execute(Actions.of(type, label, "device" to device.id, *params.filterNot { type == "smarthome.color" && it.first == "level" }.toTypedArray()))
+            if (r.isSuccess && level != null) r = c.engine.execute(Actions.of("smarthome.brightness", label, "device" to device.id, "level" to level))
             if (!r.isSuccess) error = SmartSetup.explain(r.message.ifBlank { "Operazione non riuscita" })
         }
         if (error != null) {
@@ -219,7 +222,7 @@ internal fun SmartHomeWidget(large: Boolean, onManage: () -> Unit) {
                     DeviceTile(d, s, large,
                         onPower = { on -> exec(d, "smarthome.power", "${d.name} ${if (on) "on" else "off"}", ExpectedState(on = on), "on" to on) },
                         onBrightness = { v -> exec(d, "smarthome.brightness", "${d.name} $v%", ExpectedState(on = true, brightness = v), "level" to v) },
-                        onColor = { hex -> exec(d, "smarthome.color", "${d.name} $hex", ExpectedState(on = true, color = hex, mode = "color"), "color" to hex) },
+                        onColor = { hex, level -> exec(d, "smarthome.color", "${d.name} $hex", ExpectedState(on = true, color = hex, mode = "color", brightness = level), "color" to hex, "level" to level) },
                         onWhite = { k -> exec(d, "smarthome.color_temp", "${d.name} $k K", ExpectedState(on = true, colorTemp = k, mode = "white"), "kelvin" to k) })
                 }
             }
@@ -237,7 +240,7 @@ private fun EmptySmartHome(text: String, onManage: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DeviceTile(d: SmartDevice, s: SmartDeviceState?, large: Boolean, onPower: (Boolean) -> Unit, onBrightness: (Int) -> Unit, onColor: (String) -> Unit, onWhite: (Int) -> Unit) {
+private fun DeviceTile(d: SmartDevice, s: SmartDeviceState?, large: Boolean, onPower: (Boolean) -> Unit, onBrightness: (Int) -> Unit, onColor: (String, Int?) -> Unit, onWhite: (Int) -> Unit) {
     val online = s?.online == true
     val on = s?.on == true && online
     val lightColor = if (s?.mode == "white") Color(0xFFFFE2B0) else parseHex(s?.color) ?: Tokens.cyan
@@ -283,7 +286,8 @@ private fun DeviceTile(d: SmartDevice, s: SmartDeviceState?, large: Boolean, onP
         }
         if (s != null && online && (expanded || large) && d.kind == SmartHome.LIGHT && (s.can(SmartHome.COLOR) || s.can(SmartHome.COLOR_TEMP))) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)) {
-                if (s.can(SmartHome.COLOR)) LightSwatches(QUICK_COLORS, s.color.takeIf { s.mode == "color" }, onColor)
+                if (s.can(SmartHome.COLOR)) LightSwatches(d.name, QUICK_COLORS, s.color.takeIf { s.mode == "color" },
+                    s.brightness.takeIf { s.can(SmartHome.BRIGHTNESS) }, onColor)
                 if (s.can(SmartHome.COLOR_TEMP)) WHITES.forEach { (k, label) ->
                     FilterChip(selected = s.mode == "white" && s.colorTemp?.let { kotlin.math.abs(it - k) < 400 } == true, onClick = { onWhite(k) },
                         label = { Text(label, style = MaterialTheme.typography.labelSmall) }, modifier = Modifier.height(28.dp))
