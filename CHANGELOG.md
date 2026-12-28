@@ -4,7 +4,7 @@ Tutte le versioni di PC Control Center (agent Windows + app Android), dalla prim
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 Ogni versione indica le pull request da cui viene; il link sul numero porta alla release su GitHub.
 
-## [Non rilasciato]
+## [4.9.11] - 2026-12-28
 
 ### Corretto
 - **Le preferenze salvate ora si vedono.** «Ricorda che uso Chrome» finiva in un file interno che l'app non mostrava.
@@ -21,6 +21,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.9.11](#4911---2026-12-28) | 2026-12-28 | Le preferenze si vedono e le Note hanno la vista Elenco; collegamenti più sensati |
 | [4.9.10](#4910---2026-12-28) | 2026-12-28 | «Cerca nel mio browser»: Aurora apre la ricerca direttamente nel tuo |
 | [4.9.9](#499---2026-12-28) | 2026-12-28 | Il server si aggiorna chiedendolo ad Aurora; in casa l'app lo ritrova se cambia indirizzo |
 | [4.9.8](#498---2026-12-28) | 2026-12-28 | Casa smart più stabile, Smart Life con un solo telefono, luci MeRGBW con ESP32 |
@@ -1779,6 +1780,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.9.11]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.11
 [4.9.10]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.10
 [4.9.9]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.9
 [4.9.8]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.8
