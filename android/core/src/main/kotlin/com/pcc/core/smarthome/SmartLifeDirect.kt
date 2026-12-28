@@ -215,10 +215,13 @@ class SmartLifeDirect(private val http: HttpTransport, private val store: SmartL
         internal fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull
         internal fun JsonObject.bool(k: String): Boolean? = (this[k] as? JsonPrimitive)?.booleanOrNull
 
-        fun parseTokens(r: JsonObject?, serverTimeMs: Long, previous: SmartLifeTokens?): SmartLifeTokens {
-            val access = r?.str("access_token"); val refresh = r?.str("refresh_token")
+        fun parseTokens(result: JsonObject?, serverTimeMs: Long, previous: SmartLifeTokens?): SmartLifeTokens {
+            val r = result ?: JsonObject(emptyMap())
+            // The QR login answers in snake_case, the token refresh in camelCase (as in Tuya's own SDK).
+            val access = r.str("access_token") ?: r.str("accessToken")
+            val refresh = r.str("refresh_token") ?: r.str("refreshToken")
             if (access.isNullOrEmpty() || refresh.isNullOrEmpty()) throw SmartLifeException("Smart Life: risposta di accesso senza token")
-            val expire = (r["expire_time"] as? JsonPrimitive)?.longOrNull ?: 7200
+            val expire = ((r["expire_time"] ?: r["expireTime"]) as? JsonPrimitive)?.longOrNull ?: 7200
             return SmartLifeTokens(access, refresh, serverTimeMs + expire * 1000, r.str("uid") ?: previous?.uid ?: "",
                 (r.str("endpoint") ?: previous?.endpoint ?: "https://apigw.tuyaeu.com").trimEnd('/'),
                 r.str("terminal_id") ?: previous?.terminal, r.str("username") ?: previous?.username)

@@ -51,7 +51,7 @@ class SmartLifeDirectTest {
             check(request.headers["X-sign"] == expectedSign) { "bad signature" }
             calls += path to body
             val result = when {
-                path.startsWith("/v1.0/m/token/") -> """{"access_token":"A2","refresh_token":"R2","expire_time":7200}"""
+                path.startsWith("/v1.0/m/token/") -> """{"accessToken":"A2","refreshToken":"R2","expireTime":7200,"uid":"u"}"""
                 path == "/v1.0/m/life/users/homes" -> """[{"ownerId":"h1","name":"Casa"}]"""
                 path == "/v1.0/m/life/ha/home/devices" -> """[
                     {"id":"lamp1","name":"Salotto","category":"dj","online":$lightOnline,"status":[

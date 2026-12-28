@@ -17,6 +17,11 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 - Scheda **Note**: accanto al grafo c'è la vista **Elenco**, con tutte le note e quello che Aurora ha imparato
   («Rivedi»).
 
+## [Non rilasciato]
+
+- **Smart Life non si scollega più** dopo un paio d'ore (app e PC): il rinnovo dell'accesso veniva letto nel
+  formato sbagliato. Dopo l'aggiornamento va ricollegato un'ultima volta.
+
 ## Versioni in breve
 
 | Versione | Data | Cosa cambia |

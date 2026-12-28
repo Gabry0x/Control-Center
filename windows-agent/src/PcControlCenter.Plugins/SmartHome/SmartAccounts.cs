@@ -49,10 +49,11 @@ public sealed class SmartLifeCloud(HttpClient http)
 
     public static Tokens ParseTokens(JsonNode? r, long serverTimeMs, Tokens? previous)
     {
-        var access = r?["access_token"]?.ToString();
-        var refresh = r?["refresh_token"]?.ToString();
+        // The QR login answers in snake_case, the token refresh in camelCase (as in Tuya's own SDK).
+        var access = (r?["access_token"] ?? r?["accessToken"])?.ToString();
+        var refresh = (r?["refresh_token"] ?? r?["refreshToken"])?.ToString();
         if (string.IsNullOrEmpty(access) || string.IsNullOrEmpty(refresh)) throw new SmartHomeException("Smart Life: risposta di accesso senza token");
-        var expire = r?["expire_time"] is JsonValue v && v.TryGetValue<long>(out var s) ? s : 7200;
+        var expire = (r?["expire_time"] ?? r?["expireTime"]) is JsonValue v && v.TryGetValue<long>(out var s) ? s : 7200;
         return new Tokens(access, refresh, serverTimeMs + expire * 1000,
             r?["uid"]?.ToString() ?? previous?.Uid ?? "",
             (r?["endpoint"]?.ToString() ?? previous?.Endpoint ?? "https://apigw.tuyaeu.com").TrimEnd('/'),

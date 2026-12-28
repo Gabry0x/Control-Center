@@ -75,7 +75,7 @@ public class SmartLifeLiveTests
             }
             string result = path switch
             {
-                _ when path.StartsWith("/v1.0/m/token/") => """{"access_token":"acc2","refresh_token":"ref","expire_time":7200}""",
+                _ when path.StartsWith("/v1.0/m/token/") => """{"accessToken":"acc2","refreshToken":"ref","expireTime":7200,"uid":"u1"}""",
                 "/v1.0/m/life/users/homes" => """[{"ownerId":"42","name":"Casa"}]""",
                 "/v1.0/m/life/ha/home/devices" => Devices,
                 "/v1.0/m/scene/ha/home/scenes" => """[{"scene_id":"sc1","name":"Buonanotte","enabled":true},{"scene_id":"sc2","name":"Vecchio","enabled":false}]""",
@@ -125,6 +125,7 @@ public class SmartLifeLiveTests
         await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => svc.SmartLifeOverviewAsync(null, CancellationToken.None)));
 
         Assert.Equal(1, cloud.Refreshes);
+        Assert.Equal("acc2", SmartLifeCloud.DeserializeTokens(vault.Get(SecretKeys.SmartLifeTokens))!.AccessToken);
     }
 
     [Fact]
