@@ -44,7 +44,7 @@ public sealed class SmartHomeService
         _macResolver = macResolver ?? LanScan.ResolveAsync;
         _store = store;
         _vault = vault;
-        _drivers = (drivers ?? new ISmartDriver[] { new MagicHomeDriver(), new TapoDriver(vault), new BroadlinkDriver(), new TuyaDriver(vault) })
+        _drivers = (drivers ?? new ISmartDriver[] { new MagicHomeDriver(), new TapoDriver(vault), new BroadlinkDriver(), new TuyaDriver(vault), new MeRgbwDriver() })
             .ToDictionary(d => d.Provider);
         _cloudHttp = cloudHttp ?? (() => new HttpClient { Timeout = TimeSpan.FromSeconds(20) });
     }
@@ -344,6 +344,8 @@ public sealed class SmartHomeService
         };
         if (provider == Providers.Broadlink && string.IsNullOrEmpty(device.Mac))
             throw new ArgumentException("Per i Broadlink serve il MAC: aggiungilo dalla ricerca in rete");
+        if (provider == Providers.MeRgbw && MacAddress.Normalize(device.Mac) is null)
+            throw new ArgumentException("Per le luci MeRGBW serve il MAC: aggiungile dalla ricerca in rete");
         return _store.Upsert(device);
     }
 
@@ -377,7 +379,7 @@ public sealed class SmartHomeService
         var saved = _store.All;
         return found.Select(f => f with
         {
-            AddedAs = saved.FirstOrDefault(s => s.Provider == f.Provider && (s.Host == f.Host || f.TuyaId is not null && s.TuyaId == f.TuyaId
+            AddedAs = saved.FirstOrDefault(s => s.Provider == f.Provider && (SameAddress(s, f) || f.TuyaId is not null && s.TuyaId == f.TuyaId
                 || f.Mac is not null && s.Mac is not null && s.Mac.Equals(f.Mac, StringComparison.OrdinalIgnoreCase)))?.Id,
         }).OrderBy(f => f.Provider).ThenBy(f => f.Host).ToList();
     }
@@ -507,6 +509,10 @@ public sealed class SmartHomeService
     private static bool SameMac(string? a, string? b) =>
         MacAddress.Normalize(a) is { } x && MacAddress.Normalize(b) is { } y && x == y;
 
+    /// <summary>Same IP means same device, except behind a bridge, where several lights share it.</summary>
+    private static bool SameAddress(SmartDevice saved, DiscoveredDevice found) =>
+        found.Provider != Providers.MeRgbw && saved.Host == found.Host;
+
     /// <summary>
     /// Reads the devices of every linked account (Smart Life/Tuya, TP-Link), searches the LAN, and adds or updates
     /// every device the PC can control: cloud devices are matched to their LAN address by Tuya id or MAC; Magic Home
@@ -604,9 +610,9 @@ public sealed class SmartHomeService
         }
 
         // LAN-only devices: Magic Home and Broadlink need no account; Tapo found without a cloud list.
-        foreach (var f in lan.Where(f => f.Provider is Providers.MagicHome or Providers.Broadlink or Providers.Tapo))
+        foreach (var f in lan.Where(f => f.Provider is Providers.MagicHome or Providers.Broadlink or Providers.Tapo or Providers.MeRgbw))
         {
-            var existing = _store.All.FirstOrDefault(d => d.Provider == f.Provider && (SameMac(d.Mac, f.Mac) || d.Host == f.Host));
+            var existing = _store.All.FirstOrDefault(d => d.Provider == f.Provider && (SameMac(d.Mac, f.Mac) || SameAddress(d, f)));
             if (existing is not null)
             {
                 Updated(existing, existing with { Host = f.Host, Mac = existing.Mac ?? f.Mac, DevType = existing.DevType ?? f.DevType });

@@ -127,6 +127,7 @@ Il PC comanda luci, prese e telecomandi **in rete locale**, aprendo una connessi
 |---|---|---|
 | **Smart Life / Tuya** | accensione, luminosità, colore, bianchi; prese | collegare l'account con lo *User Code* e un QR (le local key si leggono da sole) |
 | **TP-Link Tapo** | prese P1xx, lampadine e strisce L5xx/L9xx: accensione, luminosità, colore, bianco 2500-6500 K | account TP-Link (lo stesso dell'app Tapo) |
+| **MeRGBW** (Bluetooth) | accensione, colore, luminosità | un ESP32 che fa da ponte ([guida](documentation/MERGBW.md)) |
 | **Magic Home / Surplife** | accensione, colore, luminosità, bianco caldo/freddo (solo modelli Wi-Fi) | niente, vengono trovate in rete |
 | **Broadlink** (RM mini 3, RM pro, RM4) | telecomandi IR e RF: impara i tasti e inviali | dispositivo non bloccato nell'app Broadlink |
 

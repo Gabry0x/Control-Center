@@ -282,7 +282,7 @@ response ever contains a password, Tuya local key or cloud secret.
 | Method | Path | Body / result |
 |---|---|---|
 | GET | `/smarthome/devices?state=true` | devices `{id,name,provider,kind,host,room,mac,model,tuyaId,tuyaVersion,hasLocalKey,devType,protocol,buttons:[{name,signal}],state:{online,on,brightness,color,colorTemp,mode,error,capabilities}}` |
-| PUT | `/smarthome/devices` | add (no `id`) or edit: `{id?,name,provider:magichome\|tapo\|broadlink\|tuya,kind:light\|plug\|remote,host,room?,mac?,tuyaId?,tuyaVersion?,localKey?,devType?,protocol?}` |
+| PUT | `/smarthome/devices` | add (no `id`) or edit: `{id?,name,provider:magichome\|tapo\|broadlink\|tuya\|mergbw,kind:light\|plug\|remote,host,room?,mac?,tuyaId?,tuyaVersion?,localKey?,devType?,protocol?}` |
 | DELETE | `/smarthome/devices/{id}` | also forgets its local key |
 | POST | `/smarthome/discover` | LAN search of all brands (≈7 s): `[{provider,host,name,mac,model,kind,tuyaId,tuyaVersion,devType,addedAs,note}]` |
 | GET | `/smarthome/accounts` | `{smartLife:{configured,username (masked),pending},tapo:{configured,email (masked)},tuyaCloud:{configured,region,regions}}` |

@@ -26,7 +26,8 @@ object SmartSetup {
     ) {
         val alreadyAdded get() = found.addedAs != null
         val addable get() = !alreadyAdded && missing == null
-        val key get() = "${found.provider}@${found.host}"
+        // Lights behind the MeRGBW bridge share its address: the MAC tells them apart.
+        val key get() = "${found.provider}@${found.host}" + if (found.provider == "mergbw") "/${found.mac}" else ""
     }
 
     /** Only the providers that [source] is about; [Source.ALL] keeps everything. */

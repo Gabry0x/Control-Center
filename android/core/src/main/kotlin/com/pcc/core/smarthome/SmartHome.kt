@@ -87,6 +87,7 @@ object SmartHome {
         "tapo" -> "TP-Link Tapo"
         "broadlink" -> "Broadlink"
         "tuya" -> "Smart Life / Tuya"
+        "mergbw" -> "MeRGBW"
         else -> p
     }
 

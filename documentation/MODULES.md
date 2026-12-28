@@ -75,6 +75,7 @@ processo o connessione aperta a riposo). Dispositivi in `smarthome/devices.json`
 
 | Marca | Protocollo | Cosa serve | Supporto |
 |---|---|---|---|
+| MeRGBW (Bluetooth) | ponte ESP32: HTTP 80, ricerca UDP 48900 | niente | accensione, colore, luminosità, bianco approssimato; stato = ultimo comando inviato |
 | Magic Home / LEDnet | TCP 5577, ricerca UDP 48899 | niente | accensione, colore, luminosità (colore scalato), bianco (canali WW/CW se presenti, altrimenti approssimato in RGB). Pacchetti 8/9 byte scelti dal modello, forzabili con `protocol` |
 | TP-Link Tapo | KLAP su HTTP 80 (v2, fallback v1), ricerca UDP 20002 | account TP-Link (email+password dell'app Tapo) | prese P1xx, lampadine/strisce L5xx/L9xx: accensione, luminosità, colore (hue/sat), bianco 2500-6500 K. Non supportati: firmware vecchi "securePassthrough" |
 | Broadlink | UDP 80, ricerca broadcast | dispositivo **non bloccato** nell'app Broadlink | RM mini 3, RM pro, RM4 mini/pro: invio codici, apprendimento IR (30 s) e RF (modelli Pro), import codici base64/hex |

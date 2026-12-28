@@ -10,8 +10,10 @@ public static class Providers
     public const string Tapo = "tapo";
     public const string Broadlink = "broadlink";
     public const string Tuya = "tuya";
-    public static readonly string[] All = { MagicHome, Tapo, Broadlink, Tuya };
-    public static string Label(string p) => p switch { MagicHome => "Magic Home", Tapo => "Tapo", Broadlink => "Broadlink", Tuya => "Smart Life", _ => p };
+    /// <summary>Bluetooth lights of the MeRGBW app, behind the ESP32 bridge.</summary>
+    public const string MeRgbw = "mergbw";
+    public static readonly string[] All = { MagicHome, Tapo, Broadlink, Tuya, MeRgbw };
+    public static string Label(string p) => p switch { MagicHome => "Magic Home", Tapo => "Tapo", Broadlink => "Broadlink", Tuya => "Smart Life", MeRgbw => "MeRGBW", _ => p };
 }
 
 /// <summary>What a device is, which decides the controls the app shows.</summary>
@@ -55,7 +57,7 @@ public sealed record SmartDevice
     /// <summary>Tuya: role → data point (power, mode, brightness, temp, color) and "scale" (1000 or 255).</summary>
     public Dictionary<string, string>? Dps { get; init; }
 
-    /// <summary>Broadlink: device type code reported by discovery (decides the packet format).</summary>
+    /// <summary>Broadlink and MeRGBW: device type code reported by discovery (decides the packet format).</summary>
     public int? DevType { get; init; }
     /// <summary>Broadlink: learned buttons.</summary>
     public List<RemoteButton> Buttons { get; init; } = new();

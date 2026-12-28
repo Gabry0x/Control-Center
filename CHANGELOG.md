@@ -4,6 +4,12 @@ Tutte le versioni di PC Control Center (agent Windows + app Android), dalla prim
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 Ogni versione indica le pull request da cui viene; il link sul numero porta alla release su GitHub.
 
+## [Non rilasciato]
+
+- **Luci MeRGBW** (Bluetooth) in Casa smart, tramite un ESP32 che fa da ponte
+  (`firmware/mergbw-bridge`, guida in `documentation/MERGBW.md`): accensione, colore, luminosità, anche a voce.
+  Provato solo con un ponte simulato, non ancora su luci vere.
+
 ## Versioni in breve
 
 | Versione | Data | Cosa cambia |
