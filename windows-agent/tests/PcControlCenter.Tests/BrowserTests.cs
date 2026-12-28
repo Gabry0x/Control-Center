@@ -342,6 +342,41 @@ public sealed class BrowserTests
     public void The_users_browser_gets_the_shops_own_search(string page, string? words, string expected) =>
         Assert.Equal(expected, ShopSearch.For(new Uri(page), words).AbsoluteUri);
 
+    [Theory]
+    [InlineData("amazon", "cavo usb", "https://www.amazon.it/s?k=cavo%20usb")]
+    [InlineData("Temu", "cavo usb", "https://www.temu.com/search_result.html?search_key=cavo%20usb")]
+    [InlineData("esempio.it", "cavo usb", "https://www.google.com/search?q=cavo%20usb%20site%3Aesempio.it")]
+    [InlineData(null, "meteo domani", "https://www.google.com/search?q=meteo%20domani")]
+    [InlineData("amazon", null, "https://www.amazon.it/")]
+    public void A_search_in_the_users_browser_goes_to_the_shop_or_the_web(string? site, string? words, string expected) =>
+        Assert.Equal(expected, ShopSearch.InUsersBrowser(site, words).AbsoluteUri);
+
+    [Theory]
+    [InlineData("cerca un cavo usb su amazon nel mio browser", true)]
+    [InlineData("Guarda, devi cercarlo sul browser del mio computer", true)]
+    [InlineData("cerca su amazon col mio Chrome", true)]
+    [InlineData("cerca un cavo usb su amazon", false)]
+    [InlineData("apri il tuo browser", false)]
+    [InlineData("non usare il mio browser, cerca su amazon", false)]
+    public void Asking_for_the_users_browser_leaves_Auroras_closed(string said, bool mine)
+    {
+        static PcControlCenter.Core.Ai.AiToolDefinition Tool(string name) =>
+            new(name, "d", name, false, PcControlCenter.Core.Actions.RiskLevel.Safe, "browser", new JsonObject());
+        var all = new[] { Tool("use_browser"), Tool("search_in_my_browser") };
+        var offered = ToolSelector.ForSiteTask([Tool("use_browser")], all, said).Select(t => t.Name).ToList();
+        Assert.Equal(mine, offered.Contains("search_in_my_browser"));
+        if (mine) Assert.DoesNotContain("use_browser", offered);
+    }
+
+    [Fact]
+    public async Task The_search_opens_in_the_users_browser()
+    {
+        var opened = new List<string>();
+        var host = new TestHost(builtins: false, extra: [new BrowserPlugin(Form(), () => null, null, openHere: url => opened.Add(url.AbsoluteUri))]);
+        await host.Run("browser.search_mine", new JsonObject { ["site"] = "esempio.invalid", ["words"] = "cavo" });
+        Assert.Single(opened);
+    }
+
     // ---------------------------------------------------------------- a real browser, when one is given (PCC_BROWSER=path)
 
     private const string TestPage = """

@@ -170,6 +170,10 @@ public static class ToolSelector
     /// <summary>For a site task only Aurora's browser is offered among the web tools: the model cannot pick the user's one.</summary>
     public static IReadOnlyList<AiToolDefinition> ForSiteTask(IReadOnlyList<AiToolDefinition> selected, IReadOnlyList<AiToolDefinition> all, string request)
     {
+        // "nel mio browser": that one tool, and none that would open Aurora's first.
+        if (IntentRouter.WantsUsersBrowser(request) && all.FirstOrDefault(t => t.Name == "search_in_my_browser") is { } mine)
+            return selected.Where(t => !OtherWebTools.Contains(t.Name) && t.Name is not ("use_browser" or "show_browser_on_pc" or "open_page_on_pc")
+                && t.Name != mine.Name).Prepend(mine).ToList();
         if (!IsSiteTask(request) || all.FirstOrDefault(t => t.Name == "use_browser") is not { } browser) return selected;
         return selected.Where(t => !OtherWebTools.Contains(t.Name) && t.Name != browser.Name).Prepend(browser).ToList();
     }

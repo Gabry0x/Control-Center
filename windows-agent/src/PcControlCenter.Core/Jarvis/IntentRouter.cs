@@ -407,6 +407,14 @@ public static partial class IntentRouter
         return "https://duckduckgo.com/?q=" + Uri.EscapeDataString(site + " accedi");
     }
 
+    /// <summary>"cerca … nel mio browser", "nel Chrome del computer": the user's browser, not Aurora's.</summary>
+    public static bool WantsUsersBrowser(string text)
+    {
+        var t = Norm(text);
+        return !Regex.IsMatch(t, @"\bnon (?:\w+ ){0,3}?(?:mio (?:browser|chrome)|(?:browser|chrome) (?:del|sul))", O)
+            && Regex.IsMatch(t, @"\b(?:mio (?:browser|chrome)|(?:browser|chrome) (?:del|sul) (?:mio )?(?:pc|computer|fisso))\b", O);
+    }
+
     private const string ThePc = @"(?:sul|al|nel) (?:mio )?(?:pc|computer)";
 
     /// <summary>"…e mandamelo sul PC": the result of a task is also wanted on the computer.</summary>

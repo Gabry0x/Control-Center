@@ -361,7 +361,8 @@ public sealed class JarvisAssistant
 
             var plan = UseLocalIntents ? ContinuePending(text) ?? IntentRouter.Route(text) : null;
             // A search on a shop or in Aurora's own browser must not be caught by "apri …" and end up in the user's browser.
-            if (plan is not null && ToolSelector.IsSiteTask(text) && plan.Kind is IntentKind.OpenSite or IntentKind.BrowserSearch or IntentKind.WebSearch or IntentKind.OfficialSite or IntentKind.OpenApp) plan = null;
+            if (plan is not null && (ToolSelector.IsSiteTask(text) || IntentRouter.WantsUsersBrowser(text)
+                    && ToolCatalog.Build(_engine.GetDescriptors()).Any(t => t.Name == "search_in_my_browser")) && plan.Kind is IntentKind.OpenSite or IntentKind.BrowserSearch or IntentKind.WebSearch or IntentKind.OfficialSite or IntentKind.OpenApp) plan = null;
             // "ok" / "va bene" answering a question of Aurora ("Vuoi che lo aggiunga al calendario?") is an answer for the AI,
             // not small talk to acknowledge.
             if (plan?.Kind == IntentKind.Ack && LastAnswerAsked()) plan = null;

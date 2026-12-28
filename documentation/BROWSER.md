@@ -12,6 +12,12 @@ ricerca nel browser del tuo computer (quello predefinito): rispondi «sì». Su 
 MediaWorld e Subito si apre la ricerca del negozio stesso; altrove la pagina a cui era arrivata. Lì la guardi tu; Aurora non può leggerla né
 cliccare.
 
+## Nel tuo browser
+
+Di base Aurora usa il suo. Se dici «nel mio browser» (o «nel Chrome del computer») apre subito la ricerca nel browser
+predefinito del tuo PC, dentro il negozio se lo nomini, senza aprire il suo. Lì non può leggere né cliccare. Dal server
+il PC deve essere acceso.
+
 ## Accedere a un sito
 
 Di' «accedi a mano a Temu» (o solo «accedi a mano»). Si apre una finestra normale con il profilo di Aurora, che nessun

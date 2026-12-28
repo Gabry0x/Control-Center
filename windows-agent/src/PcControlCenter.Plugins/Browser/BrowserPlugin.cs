@@ -106,6 +106,31 @@ public sealed class BrowserPlugin(IBrowserLauncher browser, Func<ILlmClient?> ll
                 return ActionResult.Ok("Te l'ho aperta nel tuo browser.");
             });
 
+        if (openOnPc is not null || openHere is not null)
+            yield return new DelegateActionHandler(new ActionTypeDescriptor
+            {
+                Type = "browser.search_mine", Title = "Search in my browser", Category = "browser",
+                Description = "Opens a search in the user's OWN browser on their computer, only when they ask for their browser " +
+                              "(\"nel mio browser\", \"nel Chrome del PC\"). You cannot read or click there.",
+                RequiredPermissions = new[] { P.BrowserUse }, AiToolName = "search_in_my_browser",
+                Parameters = new[]
+                {
+                    Builtin.Str("words", "Only what to search for (e.g. cavo usb); empty to just open the site", required: false, maxLength: 200),
+                    Builtin.Str("site", "The shop or site if the user named one (e.g. amazon, temu, example.com)", required: false, maxLength: 100),
+                },
+            }, async (ctx, ct) =>
+            {
+                var site = ctx.GetString("site");
+                var url = ShopSearch.InUsersBrowser(site, ctx.GetString("words"));
+                if (!await IsPublicOrUnknownAsync(url, ct)) return ActionResult.Fail("Posso aprire solo siti pubblici");
+                if (openOnPc is not null)
+                    return await openOnPc(url, ct)
+                        ? ActionResult.Ok("Ti ho aperto la ricerca nel browser del tuo PC.")
+                        : ActionResult.Fail("Il PC non è raggiungibile: accendilo (o chiedimi di accenderlo) e richiedimelo");
+                openHere!(url);
+                return ActionResult.Ok("Ti ho aperto la ricerca nel tuo browser.");
+            });
+
         yield return new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "browser.task", Title = "Use the browser", Category = "browser", Timeout = TimeSpan.FromMinutes(15),
