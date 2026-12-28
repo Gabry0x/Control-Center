@@ -14,6 +14,6 @@ sudo docker compose up -d --build
 
 # Ogni notte alle 5 controlla se c'è una nuova release e, se c'è, aggiorna il server.
 LINE="0 5 * * * $(pwd)/update.sh >> $(pwd)/update.log 2>&1"
-(sudo crontab -l 2>/dev/null | grep -v '/server/update.sh' || true; echo "$LINE") | sudo crontab -
+(sudo crontab -l 2>/dev/null | grep -v '/server/update.sh' || true; echo "$LINE"; echo "* * * * * $(pwd)/update.sh --se-richiesto >> $(pwd)/update.log 2>&1") | sudo crontab -
 echo "Fatto. Ora collega il PC:  sudo docker compose exec agent aurora link --host <indirizzo del PC> --code <codice>"
 echo "Poi il QR per il telefono: sudo docker compose exec agent aurora pair"

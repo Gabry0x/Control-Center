@@ -9,9 +9,17 @@ namespace PcControlCenter.Agent.Services;
 /// <summary>The server's own actions and its console commands.</summary>
 public static class ServerSetup
 {
-    /// <summary>"Accendi il PC" and "fammi vedere": available to Aurora only on the server.</summary>
-    public static void RegisterActions(ActionEngine engine, MainPc pc, LiveView view, Func<string> viewBase, Func<CancellationToken, Task> openBrowser)
+    /// <summary>"Accendi il PC", "fammi vedere" and "aggiorna il server": available to Aurora only on the server.</summary>
+    public static void RegisterActions(ActionEngine engine, MainPc pc, LiveView view, Func<string> viewBase, Func<CancellationToken, Task> openBrowser,
+        ServerUpdate update)
     {
+        engine.Register(new DelegateActionHandler(new ActionTypeDescriptor
+        {
+            Type = "server.update", Title = "Aggiorna il server", Category = "system", PluginId = CorePlugin.Id, AiToolName = "update_server",
+            Description = "Updates the Aurora server (the user's home Linux server you run on) to the latest published version. " +
+                          "Use it when the user asks to update the server or yourself. It restarts you for a few minutes.",
+        }, (_, ct) => update.StartAsync(ct)));
+
         engine.Register(new DelegateActionHandler(new ActionTypeDescriptor
         {
             Type = "pc.wake", Title = "Accendi il PC", Category = "system", PluginId = CorePlugin.Id, AiToolName = "wake_pc",

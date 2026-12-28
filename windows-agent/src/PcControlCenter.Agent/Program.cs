@@ -309,8 +309,15 @@ string PublicHost() => string.IsNullOrWhiteSpace(options.PublicHost) ? PairingUr
 if (mainPc is not null)
 {
     mainPc.Confirm = (question, ct) => jarvisConfirmations.ConfirmAsync("Conferma per il PC", question, PcControlCenter.Core.Actions.RiskLevel.Sensitive, ct);
+    var serverUpdate = new ServerUpdate(options.DataDirectory, UpdateService.CurrentVersionText,
+        ct => ServerUpdate.LatestTagAsync(options.UpdateRepository, ct));
+    app.Lifetime.ApplicationStarted.Register(() => _ = Task.Run(async () =>
+    {
+        if (serverUpdate.Finished() is { } done)
+            await push.NotifyAsync(PcControlCenter.Plugins.Notifications.PushKind.Note, "Aurora", done, ttl: TimeSpan.FromDays(1));
+    }));
     ServerSetup.RegisterActions(app.Services.GetRequiredService<ActionEngine>(), mainPc, liveView!,
-        () => $"{(options.UseHttps ? "https" : "http")}://{PublicHost()}:{options.Port}", serverBrowser!.ShowAsync);
+        () => $"{(options.UseHttps ? "https" : "http")}://{PublicHost()}:{options.Port}", serverBrowser!.ShowAsync, serverUpdate);
     // The page's browser button is for signing in: an ordinary window, unless Aurora is working in hers.
     Chooser.Map(app, new WebDoor(options.DataDirectory), liveView!, options.VelxioUrl, async ct =>
     {

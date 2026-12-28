@@ -1,8 +1,25 @@
 #!/bin/sh
 # Aggiorna il server all'ultima release pubblicata su GitHub, solo se è più nuova di quella installata.
 set -eu
+# Il controllo al minuto per "aggiorna il server": si aggiunge da solo anche sulle installazioni già fatte.
+install_watcher() {
+  [ "$(id -u)" = 0 ] && command -v crontab >/dev/null || return 0
+  ! crontab -l 2>/dev/null | grep -q '/server/update.sh --se-richiesto' || return 0
+  dir=$(pwd)/server
+  (crontab -l 2>/dev/null || true; echo "* * * * * $dir/update.sh --se-richiesto >> $dir/update.log 2>&1") | crontab -
+}
 main() {
   cd "$(dirname "$0")/.."
+  install_watcher
+  # Un aggiornamento alla volta: chi arriva mentre si costruisce aspetta il giro dopo.
+  exec 9> server/.aggiornamento.lock
+  flock -n 9 || return 0
+  # Ogni minuto, con --se-richiesto: si parte solo se l'utente lo ha chiesto ad Aurora. Il file non viene mai letto.
+  request=server/data/update.request
+  if [ "${1:-}" = --se-richiesto ]; then
+    [ -e "$request" ] || return 0
+  fi
+  rm -f "$request"
   repo=Gabry0x/Control-Center
   latest=$(curl -fsSL "https://api.github.com/repos/$repo/releases/latest" | sed -n 's/.*"tag_name": *"\(v[0-9][0-9.]*\)".*/\1/p' | head -n 1)
   [ -n "$latest" ] || { echo "Nessuna release trovata"; return 0; }

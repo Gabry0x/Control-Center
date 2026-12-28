@@ -18,6 +18,39 @@ public class ServerModeTests
 {
     private static string Temp() => Directory.CreateTempSubdirectory("pcc-server").FullName;
 
+    [Fact]
+    public async Task Asking_to_update_leaves_one_request_and_reports_the_new_version_after_the_restart()
+    {
+        var dir = Temp();
+        var request = Path.Combine(dir, ServerUpdate.RequestFile);
+        var update = new ServerUpdate(dir, "1.0.0", _ => Task.FromResult<string?>("v1.1.0"));
+        Assert.True((await update.StartAsync(default)).IsSuccess);
+        Assert.True(File.Exists(request));
+        Assert.Null(update.Finished());
+        // Not taken by the server: said, instead of promising again.
+        File.SetLastWriteTimeUtc(request, DateTime.UtcNow.AddMinutes(-10));
+        Assert.False((await update.StartAsync(default)).IsSuccess);
+
+        var after = new ServerUpdate(dir, "1.1.0", _ => Task.FromResult<string?>("v1.1.0"));
+        Assert.Contains("1.1.0", after.Finished());
+        Assert.Null(after.Finished());
+    }
+
+    [Fact]
+    public async Task Nothing_is_requested_when_already_updated_or_GitHub_does_not_answer()
+    {
+        var dir = Temp();
+        Assert.True((await new ServerUpdate(dir, "1.1.0", _ => Task.FromResult<string?>("v1.1.0")).StartAsync(default)).IsSuccess);
+        Assert.False((await new ServerUpdate(dir, "1.0.0", _ => throw new HttpRequestException("off")).StartAsync(default)).IsSuccess);
+        Assert.False(File.Exists(Path.Combine(dir, ServerUpdate.RequestFile)));
+    }
+
+    [Theory]
+    [InlineData("aggiorna il server")]
+    [InlineData("aggiorna il server alla nuova versione")]
+    [InlineData("il server va aggiornato")]
+    public void Updating_the_server_is_a_request_for_the_AI(string request) => Assert.True(ToolSelector.IsServerRequest(request));
+
     private static ActionTypeDescriptor Type(string type, string plugin) =>
         new() { Type = type, Title = type, Category = "test", PluginId = plugin };
 

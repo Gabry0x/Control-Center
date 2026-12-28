@@ -96,13 +96,15 @@ public static class ToolSelector
         (Rx(@"\bacced\w+|\baccesso\b|\blog ?in\b|loggar"), Array.Empty<string>(), new[] { "sign_in_browser" }),
         (Rx(@"(?:mand|invi|apri|passa|gira|metti)\w* .*(?:sul|al|nel) (?:mio )?(?:pc|computer)\b"), Array.Empty<string>(), new[] { "open_page_on_pc" }),
         (Rx(ShowBrowserWords), Array.Empty<string>(), new[] { "show_browser_on_pc" }),
+        (Rx(UpdateServerWords), Array.Empty<string>(), new[] { "update_server" }),
     };
 
     private const string WakeWords = @"(?:accend|svegli)\w* .{0,20}(?:\bpc\b|computer|fisso)";
     private const string ShowBrowserWords = @"(?:(?:fammi|fai) vedere|mostra\w*|aprimi)\b.{0,30}(?:pagin[ae]|sched[ae]|carrello|browser)";
-    private static readonly Regex ServerWords = Rx(WakeWords + "|" + ShowBrowserWords);
+    private const string UpdateServerWords = @"(?:aggiorn\w*|nuova versione|ultima versione).{0,40}\bserver\b|\bserver\b.{0,40}(?:aggiorn\w*|nuova versione|ultima versione)";
+    private static readonly Regex ServerWords = Rx(WakeWords + "|" + ShowBrowserWords + "|" + UpdateServerWords);
 
-    /// <summary>"Accendi il PC", "fammi vedere le schede": not an app to open, so the local shortcuts leave them to the AI.</summary>
+    /// <summary>"Accendi il PC", "fammi vedere le schede", "aggiorna il server": not an app to open, so the local shortcuts leave them to the AI.</summary>
     public static bool IsServerRequest(string request) => ServerWords.IsMatch(IntentRouter.Norm(request));
 
     /// <summary>Specialist tools of a broad category and the words that ask for them.</summary>

@@ -148,7 +148,13 @@ solo la scheda di rete del PC al collegamento.
 ## Aggiornamenti
 
 App e agent del PC si aggiornano come sempre. Il server controlla ogni notte alle 5 se c'è una nuova release e si
-aggiorna da solo (`server/update.log`). A mano: `sudo ./update.sh`.
+aggiorna da solo (`server/update.log`).
+
+Per non aspettare la notte, di' ad Aurora **"aggiorna il server"**: parte entro un minuto, il server si riavvia e quando
+ha finito arriva una notifica. A mano resta `sudo ./update.sh`.
+
+Se il server è stato installato prima di questa funzione, per attivarla esegui una volta sola
+`sudo ./update.sh && sudo ./update.sh` (la prima scarica la versione nuova, la seconda attiva il controllo).
 
 ## Sicurezza
 

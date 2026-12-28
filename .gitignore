@@ -83,3 +83,4 @@ server/data/
 server/secret/
 server/rclone/
 server/.versione-installata
+server/.aggiornamento.lock
