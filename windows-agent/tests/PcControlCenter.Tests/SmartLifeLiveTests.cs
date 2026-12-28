@@ -18,6 +18,7 @@ public class SmartLifeLiveTests
     private sealed class FakeSmartLife : HttpMessageHandler
     {
         public readonly List<(string Path, JsonNode? Body)> Posts = new();
+        public int Refreshes;
 
         public const string Devices = """
             [{"id":"th1","name":"Termostato","category":"wk","online":true,"local_key":"0123456789abcdef",
@@ -68,8 +69,14 @@ public class SmartLifeLiveTests
                 lock (Posts) Posts.Add((path, JsonNode.Parse(SmartLifeCloud.Decrypt(bodyEnc, secret))));
                 return Json(new JsonObject { ["success"] = true, ["result"] = SmartLifeCloud.Encrypt("true", secret) }.ToJsonString());
             }
+            if (path.StartsWith("/v1.0/m/token/"))
+            {
+                Interlocked.Increment(ref Refreshes);
+                await Task.Delay(50, ct); // long enough for the other reads to arrive
+            }
             string result = path switch
             {
+                _ when path.StartsWith("/v1.0/m/token/") => """{"access_token":"acc2","refresh_token":"ref","expire_time":7200}""",
                 "/v1.0/m/life/users/homes" => """[{"ownerId":"42","name":"Casa"}]""",
                 "/v1.0/m/life/ha/home/devices" => Devices,
                 "/v1.0/m/scene/ha/home/scenes" => """[{"scene_id":"sc1","name":"Buonanotte","enabled":true},{"scene_id":"sc2","name":"Vecchio","enabled":false}]""",
@@ -105,6 +112,20 @@ public class SmartLifeLiveTests
         var svc = new SmartHomeService(new SmartDeviceStore(null), vault, new ISmartDriver[] { new DeadLan() }, () => new HttpClient(cloud, disposeHandler: false),
             (_, _) => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()));
         return (new TestHost(smartHome: svc), svc, cloud);
+    }
+
+    [Fact]
+    public async Task Parallel_reads_with_an_expired_token_refresh_it_once()
+    {
+        var cloud = new FakeSmartLife();
+        var vault = new InMemorySecretVault();
+        vault.Set(SecretKeys.SmartLifeTokens, SmartLifeCloud.SerializeTokens(
+            new SmartLifeCloud.Tokens("acc", "ref", 0, "u1", "https://apigw.tuyaeu.com", null, "gabry")));
+        var svc = new SmartHomeService(new SmartDeviceStore(null), vault, new ISmartDriver[] { new DeadLan() }, () => new HttpClient(cloud, disposeHandler: false));
+
+        await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => svc.SmartLifeOverviewAsync(null, CancellationToken.None)));
+
+        Assert.Equal(1, cloud.Refreshes);
     }
 
     [Fact]

@@ -2,6 +2,7 @@ package com.pcc.core.smarthome
 
 import com.pcc.core.net.HttpRequest
 import com.pcc.core.net.HttpTransport
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -118,9 +119,16 @@ class SmartLifeDirect(private val http: HttpTransport, private val store: SmartL
         )
         headers["X-sign"] = sign(hashKey, headers, queryEnc, bodyEnc)
         val url = t.endpoint + path + if (queryEnc.isNotEmpty()) "?encdata=${enc(queryEnc)}" else ""
+        val req = HttpRequest(method, url, headers + ("Content-Type" to "application/json"),
+            if (bodyEnc.isNotEmpty()) buildJsonObject { put("encdata", bodyEnc) }.toString() else null, timeoutMs = 12_000)
+        // One more try when the network drops for a moment: reads and "set this value" commands can safely repeat.
+        // Not the token refresh, whose token may be used once only.
         val res = try {
-            http.send(HttpRequest(method, url, headers + ("Content-Type" to "application/json"),
-                if (bodyEnc.isNotEmpty()) buildJsonObject { put("encdata", bodyEnc) }.toString() else null, timeoutMs = 12_000))
+            try { http.send(req) }
+            catch (e: java.io.IOException) {
+                if (path.startsWith("/v1.0/m/token/")) throw e
+                delay(600); http.send(req)
+            }
         } catch (e: java.io.IOException) {
             throw SmartLifeException("Smart Life non raggiungibile: controlla la connessione a internet")
         }
@@ -163,9 +171,10 @@ class SmartLifeDirect(private val http: HttpTransport, private val store: SmartL
     /** What a device accepts and reports (types, ranges); kept for the app's lifetime. Empty when the cloud gives none. */
     suspend fun spec(id: String): JsonObject {
         synchronized(specs) { specs[id] }?.let { return it }
-        val s = runCatching { request("GET", "/v1.1/m/life/${enc(id)}/specifications") as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
-        synchronized(specs) { specs[id] = s }
-        return s
+        val s = runCatching { request("GET", "/v1.1/m/life/${enc(id)}/specifications") as? JsonObject }.getOrNull()
+        // A failed read is not remembered: one network hiccup would otherwise hide the device's controls until restart.
+        if (s != null) synchronized(specs) { specs[id] = s }
+        return s ?: JsonObject(emptyMap())
     }
 
     suspend fun send(id: String, commands: JsonArray) {

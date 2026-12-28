@@ -193,6 +193,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         val jarvis = (application as PccApplication).container.jarvis
         jarvis.setForeground(true)
+        (application as PccApplication).container.events.reconnectIfDown()
         val micGranted = jarvis.hasMicPermission()
         if (jarvis.wakeWord.value && !micGranted && !jarvis.askedMicPermission()) {
             jarvis.markMicPermissionAsked()

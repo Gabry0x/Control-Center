@@ -9,6 +9,11 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 - **Luci MeRGBW** (Bluetooth) in Casa smart, tramite un ESP32 che fa da ponte
   (`firmware/mergbw-bridge`, guida in `documentation/MERGBW.md`): accensione, colore, luminosità, anche a voce.
   Provato solo con un ponte simulato, non ancora su luci vere.
+- **Smart Life con un solo telefono**: il QR di collegamento si può inviare a un altro schermo o salvare
+  tra le immagini.
+- **Casa smart più stabile**: l'interruttore non si rispegne più mentre la luce si sta accendendo, gli stati si
+  rileggono da soli, l'app si ricollega subito quando la riapri, un calo di rete non fa sparire i comandi e
+  l'accesso Smart Life del PC non si rinnova più due volte insieme.
 
 ## Versioni in breve
 

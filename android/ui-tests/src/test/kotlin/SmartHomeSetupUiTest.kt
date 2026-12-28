@@ -97,6 +97,21 @@ class SmartHomeSetupUiTest {
     }
 
     @Test
+    fun onePhoneCanSendOrSaveTheQr() = runComposeUiTest {
+        var sent = 0
+        var saved = 0
+        val qr = androidx.compose.ui.graphics.ImageBitmap(64, 64)
+        setContent { Phone {
+            SmartLifeStep(linked = false, ui = SmartLifeUi(userCode = "eu1a7Kq2", waiting = true, qr = qr, secondsLeft = 272), onBack = {}, onUserCode = {}, onPaste = {},
+                onShowQr = {}, onSearch = {}, onAdvanced = {}, forPhone = true, onShareQr = { sent++ }, onSaveQr = { saved++ })
+        } }
+        onNodeWithText("Invia QR").performScrollTo().performClick()
+        onNodeWithText("Salva QR").performScrollTo().performClick()
+        assertEquals(1 to 1, sent to saved)
+        shot("smarthome-3-smartlife-phone")
+    }
+
+    @Test
     fun smartLifeStepsEnableQrAfterCode() = runComposeUiTest {
         var ui by mutableStateOf(SmartLifeUi())
         var qr = 0

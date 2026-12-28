@@ -1,5 +1,7 @@
 package com.pcc.app.features.smarthome
 
+import androidx.compose.ui.graphics.ImageBitmap
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,6 +69,7 @@ fun SmartHomeScreen(onBack: () -> Unit) {
     val c = LocalContainer.current
     val snackbar = LocalSnackbar.current
     val clipboard = LocalClipboardManager.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(Page.HOME) }
     var pcDevices by remember { mutableStateOf<List<SmartDevice>?>(null) }
@@ -239,6 +242,15 @@ fun SmartHomeScreen(onBack: () -> Unit) {
         }
     }
 
+    fun shareQrImage(qr: ImageBitmap?) {
+        if (qr != null && !shareQr(context, qr)) scope.launch { snackbar.showSnackbar("Non riesco a inviare il QR") }
+    }
+    fun saveQrImage(qr: ImageBitmap?) {
+        if (qr == null) return
+        val saved = saveQr(context, qr)
+        scope.launch { snackbar.showSnackbar(if (saved) "QR salvato nelle immagini. Vale 5 minuti" else "Non riesco a salvarlo: usa Invia QR") }
+    }
+
     /** Devices read only from this phone's Smart Life login are managed in the Smart Life app, not on the PC. */
     fun phoneOnly(d: SmartDevice) = d.id.startsWith(com.pcc.core.smarthome.SmartLifeDirect.ID_PREFIX)
 
@@ -295,6 +307,7 @@ fun SmartHomeScreen(onBack: () -> Unit) {
                 onShowQr = { showSmartLifeQr() },
                 onSearch = { smartLife = smartLife.copy(busy = "Cerco i tuoi dispositivi in rete…"); syncAndShow("Cerco i tuoi dispositivi in rete…") },
                 onAdvanced = { goHome(); advancedOpen = true },
+                onSaveQr = { saveQrImage(smartLife.qr) }, onShareQr = { shareQrImage(smartLife.qr) },
             )
             Page.PHONE_SMART_LIFE -> SmartLifeStep(
                 linked = phoneLinked, ui = phoneUi, onBack = { goHome() },
@@ -304,6 +317,7 @@ fun SmartHomeScreen(onBack: () -> Unit) {
                 onSearch = { goHome() },
                 onAdvanced = {},
                 forPhone = true,
+                onSaveQr = { saveQrImage(phoneUi.qr) }, onShareQr = { shareQrImage(phoneUi.qr) },
             )
             Page.TAPO -> TapoStep(
                 linkedEmail = accounts?.tapo?.takeIf { it.configured }?.email, email = tapoEmail, password = tapoPassword, busy = busy,

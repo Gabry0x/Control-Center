@@ -285,6 +285,7 @@ internal data class SmartLifeUi(
 internal fun SmartLifeStep(
     linked: Boolean, ui: SmartLifeUi, onBack: () -> Unit, onUserCode: (String) -> Unit, onPaste: () -> Unit,
     onShowQr: () -> Unit, onSearch: () -> Unit, onAdvanced: () -> Unit, forPhone: Boolean = false,
+    onSaveQr: () -> Unit = {}, onShareQr: () -> Unit = {},
 ) {
     SetupHeader(if (forPhone) "Smart Life su questo telefono" else "Collega Smart Life", onBack, step = if (forPhone) null else "Passo 2 di 2")
     ui.busy?.let { BusyCard(it) }
@@ -318,13 +319,13 @@ internal fun SmartLifeStep(
         Row(verticalAlignment = Alignment.CenterVertically) { StepBadge(2, done = false, active = codeOk); Spacer(Modifier.width(10.dp)); Text("Inquadra il QR", style = MaterialTheme.typography.titleMedium) }
         Spacer(Modifier.height(6.dp))
         if (!ui.waiting) {
-            Hint(if (forPhone) "Tocca Mostra QR: se il PC è acceso si apre anche sul suo schermo, altrimenti inquadralo dal tablet o da un altro telefono. Nell'app Smart Life tocca l'icona di scansione in alto a destra e conferma."
+            Hint(if (forPhone) "Tocca Mostra QR: se il PC è acceso si apre anche sul suo schermo, altrimenti salvalo o invialo a un altro schermo. Nell'app Smart Life tocca l'icona di scansione in alto a destra e conferma."
                 else "Tocca Mostra QR: si apre sullo schermo del PC. Poi nell'app Smart Life tocca l'icona di scansione in alto a destra e conferma.")
             Spacer(Modifier.height(10.dp))
             Button(onClick = onShowQr, enabled = codeOk, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Mostra QR") }
         } else {
             Hint(if (ui.shownOnPc) "Il QR è aperto sullo schermo del PC. Nell'app Smart Life tocca l'icona di scansione in alto a destra e conferma."
-                else "Inquadra questo QR con l'app Smart Life da un altro telefono o tablet, poi conferma.")
+                else "Apri questo QR su un altro schermo (o salvalo come immagine), inquadralo con l'app Smart Life e conferma.")
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ui.qr?.let { img -> Image(img, "QR Smart Life", Modifier.size(128.dp).clip(RoundedCornerShape(10.dp)).background(Color.White).padding(8.dp)) }
@@ -333,6 +334,15 @@ internal fun SmartLifeStep(
                     StatusPill("In attesa della conferma", Tokens.cyan)
                     ui.secondsLeft?.let { s -> Hint("Scade tra %d:%02d".format(s / 60, s % 60)) }
                 }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("Hai solo questo telefono?", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(4.dp))
+            Hint("Invia il QR a un PC, una TV o a chiunque abbia uno schermo e inquadralo da lì. Oppure salvalo: se lo scanner di Smart Life mostra l'icona della galleria, scegli l'immagine.")
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onShareQr, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Invia QR") }
+                OutlinedButton(onClick = onSaveQr, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Salva QR") }
             }
         }
     }

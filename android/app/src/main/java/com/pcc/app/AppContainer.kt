@@ -358,6 +358,7 @@ class AppContainer(context: Context) {
                     val changed = last != null && last != network
                     last = network
                     if (changed && settings.current.activePc?.remoteHost != null) scope.launch { events.reconnectNow() }
+                    else scope.launch { events.reconnectIfDown() } // the network is back
                 }
             })
         }

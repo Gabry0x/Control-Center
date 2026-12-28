@@ -476,10 +476,9 @@ public sealed class SmartHomeService
 
     private async Task<IReadOnlyList<TuyaCloud.CloudDevice>?> TuyaCloudDevicesAsync(HttpClient http, CancellationToken ct)
     {
-        if (SmartLifeCloud.DeserializeTokens(_vault.Get(SecretKeys.SmartLifeTokens)) is { } tokens)
+        if (SmartLifeLinked)
         {
-            var cloud = new SmartLifeCloud(http).WithTokens(tokens);
-            if (await cloud.RefreshIfNeededAsync(ct).ConfigureAwait(false)) _vault.Set(SecretKeys.SmartLifeTokens, SmartLifeCloud.SerializeTokens(cloud.Current!));
+            var cloud = await OpenSmartLifeAsync(http, ct).ConfigureAwait(false);
             return await cloud.DevicesAsync(ct).ConfigureAwait(false);
         }
         var id = _vault.Get(SecretKeys.TuyaAccessId);
@@ -644,17 +643,34 @@ public sealed class SmartHomeService
 
     private async Task<T> WithSmartLifeAsync<T>(Func<SmartLifeCloud, Task<T>> f, CancellationToken ct)
     {
-        var tokens = SmartLifeCloud.DeserializeTokens(_vault.Get(SecretKeys.SmartLifeTokens))
-                     ?? throw new SmartHomeException("Account Smart Life non collegato: collegalo in Casa smart (QR dall'app Smart Life)");
         using var http = _cloudHttp();
-        var cloud = new SmartLifeCloud(http).WithTokens(tokens);
         try
         {
-            if (await cloud.RefreshIfNeededAsync(ct).ConfigureAwait(false)) _vault.Set(SecretKeys.SmartLifeTokens, SmartLifeCloud.SerializeTokens(cloud.Current!));
+            var cloud = await OpenSmartLifeAsync(http, ct).ConfigureAwait(false);
             return await f(cloud).ConfigureAwait(false);
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested) { throw new SmartHomeException("Il cloud Smart Life non risponde"); }
         catch (HttpRequestException ex) { throw new SmartHomeException($"Smart Life non raggiungibile: {ex.Message}"); }
+    }
+
+    private readonly SemaphoreSlim _tokenLock = new(1, 1);
+
+    /// <summary>
+    /// A client with a valid token. Only one caller refreshes at a time: the state reads of a list run in parallel,
+    /// and two refreshes with the same token make one fail and can leave the account logged out.
+    /// </summary>
+    private async Task<SmartLifeCloud> OpenSmartLifeAsync(HttpClient http, CancellationToken ct)
+    {
+        await _tokenLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var tokens = SmartLifeCloud.DeserializeTokens(_vault.Get(SecretKeys.SmartLifeTokens))
+                         ?? throw new SmartHomeException("Account Smart Life non collegato: collegalo in Casa smart (QR dall'app Smart Life)");
+            var cloud = new SmartLifeCloud(http).WithTokens(tokens);
+            if (await cloud.RefreshIfNeededAsync(ct).ConfigureAwait(false)) _vault.Set(SecretKeys.SmartLifeTokens, SmartLifeCloud.SerializeTokens(cloud.Current!));
+            return cloud;
+        }
+        finally { _tokenLock.Release(); }
     }
 
     /// <summary>Spec of a device, kept for the agent's lifetime (it never changes); empty when the cloud doesn't give one.</summary>

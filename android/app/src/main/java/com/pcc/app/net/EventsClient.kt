@@ -10,7 +10,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -113,8 +112,11 @@ class EventsClient(private val scope: CoroutineScope) {
                 })
                 closed.await()
                 if (_state.value == ConnectionState.UNAUTHORIZED) return@launch
+                // Waits before the next try; reconnectNow() cuts the wait short.
+                val wake = kotlinx.coroutines.CompletableDeferred<Unit>()
+                sleeping = wake
+                if (!kicked) kotlinx.coroutines.withTimeoutOrNull(backoff) { wake.await() }
                 if (kicked) { kicked = false; backoff = 1000L; continue }
-                delay(backoff)
                 backoff = (backoff * 2).coerceAtMost(30_000)
             }
         }
@@ -122,6 +124,7 @@ class EventsClient(private val scope: CoroutineScope) {
 
     @Volatile private var retry: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile private var kicked = false
+    @Volatile private var sleeping: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile private var generation = 0
 
     /** The phone changed network (Wi-Fi ↔ mobile data): drop the socket and reconnect at once on the best route. */
@@ -131,6 +134,12 @@ class EventsClient(private val scope: CoroutineScope) {
         generation++
         socket?.cancel()
         retry?.complete(Unit)
+        sleeping?.complete(Unit)
+    }
+
+    /** The app is back on screen: a dropped connection is retried now, not at the end of the waiting time. */
+    fun reconnectIfDown() {
+        if (_state.value == ConnectionState.DISCONNECTED || _state.value == ConnectionState.ERROR) reconnectNow()
     }
 
     fun disconnect() {

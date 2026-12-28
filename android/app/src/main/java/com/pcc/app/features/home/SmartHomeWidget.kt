@@ -50,7 +50,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.pcc.app.LocalContainer
 import com.pcc.app.LocalSnackbar
 import com.pcc.app.net.ConnectionState
@@ -60,11 +62,16 @@ import com.pcc.app.ui.components.NeonSlider
 import com.pcc.app.ui.components.SkeletonLine
 import com.pcc.app.ui.theme.Tokens
 import com.pcc.core.model.Actions
+import com.pcc.core.smarthome.ExpectedState
 import com.pcc.core.smarthome.SmartDevice
 import com.pcc.core.smarthome.SmartDeviceState
 import com.pcc.core.smarthome.SmartHome
 import com.pcc.core.smarthome.SmartSetup
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** How often the widget reads the devices again while it is on screen. */
+private const val REFRESH_MS = 25_000L
 
 /** Quick colours offered on lights (the full list of the agent is any #RRGGBB). */
 private val QUICK_COLORS = listOf("#FF0000", "#FF7A00", "#FFD400", "#00FF66", "#00E5FF", "#2050FF", "#8555F2", "#FF2BD6")
@@ -77,7 +84,8 @@ private class SmartData(val devices: List<SmartDevice>?, val cloud: List<SmartDe
 
 /**
  * Loads the devices with their state: from the PC through the `smarthome.devices` action and, when this phone is
- * linked to Smart Life, straight from the Smart Life cloud (works with the PC off or away from home). No polling.
+ * linked to Smart Life, straight from the Smart Life cloud (works with the PC off or away from home). Read again every
+ * [REFRESH_MS] while on screen, so changes made from switches or the Smart Life app show up.
  */
 @Composable
 private fun rememberSmartDevices(): SmartData {
@@ -92,21 +100,32 @@ private fun rememberSmartDevices(): SmartData {
     var cloudDevices by remember { mutableStateOf<List<SmartDevice>?>(null) }
     var pcError by remember { mutableStateOf<String?>(null) }
     var cloudError by remember { mutableStateOf<String?>(null) }
+    // Reads can overlap and answer out of order: an older one never overwrites a newer one.
+    val order = remember { IntArray(3) } // last started, last PC answer shown, last cloud answer shown
     val load: () -> Unit = {
+        val n = ++order[0]
         if (connected && known) scope.launch {
             val r = c.engine.execute(Actions.of("smarthome.devices", "Dispositivi smart", "state" to true))
+            if (n < order[1]) return@launch
+            order[1] = n
             if (r.isSuccess) { pcDevices = SmartHome.parseDevices(r.data); pcError = null }
             else pcError = r.message.ifBlank { "Casa smart non disponibile" }
         }
         if (c.smartLife.linked.value) scope.launch {
-            try { cloudDevices = c.smartLife.cloud.devices(); cloudError = null }
+            try {
+                val read = c.smartLife.cloud.devices()
+                if (n >= order[2]) { order[2] = n; cloudDevices = read; cloudError = null }
+            }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { cloudError = e.message ?: "Smart Life non risponde" }
         }
     }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(connected, known, phoneLinked) {
         if (!phoneLinked) cloudDevices = null
-        load()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) { load(); delay(REFRESH_MS) }
+        }
     }
     LaunchedEffect(connection, known) { if (connected && !known && pcActions.isNotEmpty()) pcError = "Aggiorna l'agent sul PC per usare la casa smart" }
     val error = when {
@@ -132,12 +151,18 @@ internal fun SmartHomeWidget(large: Boolean, onManage: () -> Unit) {
     val devices = data.devices
     val error = data.error
     val load = data.load
-    // Optimistic state while an action runs, so switches and sliders don't jump back.
-    var pending by remember { mutableStateOf<Map<String, SmartDeviceState>>(emptyMap()) }
+    // What was just asked, shown until the device reports it (or for ExpectedState.HOLD_MS at most).
+    var pending by remember { mutableStateOf<Map<String, ExpectedState>>(emptyMap()) }
+    LaunchedEffect(devices) {
+        val done = devices.orEmpty().filter { d -> pending[d.id]?.confirmedBy(d.state) == true }.map { it.id }
+        if (done.isNotEmpty()) pending = pending - done.toSet()
+    }
 
-    fun exec(device: SmartDevice, type: String, label: String, optimistic: SmartDeviceState?, vararg params: Pair<String, Any?>) = scope.launch {
-        if (optimistic != null) pending = pending + (device.id to optimistic)
+    fun exec(device: SmartDevice, type: String, label: String, asked: ExpectedState, vararg params: Pair<String, Any?>) = scope.launch {
+        val expected = pending[device.id]?.then(asked) ?: asked
+        pending = pending + (device.id to expected)
         val cloudId = SmartHome.cloudId(device, data.cloud)
+        var error: String? = null
         if (cloudId != null) {
             // Smart Life straight from the phone: no PC needed.
             try {
@@ -148,15 +173,27 @@ internal fun SmartHomeWidget(large: Boolean, onManage: () -> Unit) {
                     "smarthome.color" -> c.smartLife.cloud.setColor(cloudId, p["color"] as String)
                     "smarthome.color_temp" -> c.smartLife.cloud.setColorTemp(cloudId, p["kelvin"] as Int)
                 }
-                kotlinx.coroutines.delay(800) // the cloud reports the new values a moment later
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { snackbar.showSnackbar(e.message ?: "Operazione non riuscita") }
+            catch (e: Exception) { error = e.message ?: "Operazione non riuscita" }
         } else {
             val r = c.engine.execute(Actions.of(type, label, "device" to device.id, *params))
-            if (!r.isSuccess) snackbar.showSnackbar(SmartSetup.explain(r.message.ifBlank { "Operazione non riuscita" }))
+            if (!r.isSuccess) error = SmartSetup.explain(r.message.ifBlank { "Operazione non riuscita" })
         }
-        load()
+        if (error != null) {
+            if (pending[device.id] === expected) pending = pending - device.id
+            launch { snackbar.showSnackbar(error) }
+            load()
+            return@launch
+        }
+        // The new values arrive a moment later: look a few times, then let the device's answer win.
+        var waited = 0L
+        for (at in longArrayOf(1_000, 4_000, 10_000, ExpectedState.HOLD_MS)) {
+            delay(at - waited); waited = at
+            if (pending[device.id] !== expected) return@launch // confirmed, or a newer command took over
+            if (at < ExpectedState.HOLD_MS) load()
+        }
         pending = pending - device.id
+        load()
     }
 
     GlassCard(tint = Tokens.cyan) {
@@ -177,12 +214,12 @@ internal fun SmartHomeWidget(large: Boolean, onManage: () -> Unit) {
                     TextButton(onClick = onManage) { Text("Collega") }
                 }
                 list.forEach { d ->
-                    val s = pending[d.id] ?: d.state
+                    val s = pending[d.id]?.applyTo(d.state) ?: d.state
                     DeviceTile(d, s, large,
-                        onPower = { on -> exec(d, "smarthome.power", "${d.name} ${if (on) "on" else "off"}", s?.copy(on = on), "on" to on) },
-                        onBrightness = { v -> exec(d, "smarthome.brightness", "${d.name} $v%", s?.copy(brightness = v, on = true), "level" to v) },
-                        onColor = { hex -> exec(d, "smarthome.color", "${d.name} $hex", s?.copy(color = hex, mode = "color", on = true), "color" to hex) },
-                        onWhite = { k -> exec(d, "smarthome.color_temp", "${d.name} $k K", s?.copy(colorTemp = k, mode = "white", on = true), "kelvin" to k) })
+                        onPower = { on -> exec(d, "smarthome.power", "${d.name} ${if (on) "on" else "off"}", ExpectedState(on = on), "on" to on) },
+                        onBrightness = { v -> exec(d, "smarthome.brightness", "${d.name} $v%", ExpectedState(on = true, brightness = v), "level" to v) },
+                        onColor = { hex -> exec(d, "smarthome.color", "${d.name} $hex", ExpectedState(on = true, color = hex, mode = "color"), "color" to hex) },
+                        onWhite = { k -> exec(d, "smarthome.color_temp", "${d.name} $k K", ExpectedState(on = true, colorTemp = k, mode = "white"), "kelvin" to k) })
                 }
             }
         }
