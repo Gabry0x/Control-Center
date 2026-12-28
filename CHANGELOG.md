@@ -8,6 +8,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
+| [4.9.10](#4910---2026-12-28) | 2026-12-28 | «Cerca nel mio browser»: Aurora apre la ricerca direttamente nel tuo |
 | [4.9.9](#499---2026-12-28) | 2026-12-28 | Il server si aggiorna chiedendolo ad Aurora; in casa l'app lo ritrova se cambia indirizzo |
 | [4.9.8](#498---2026-12-28) | 2026-12-28 | Casa smart più stabile, Smart Life con un solo telefono, luci MeRGBW con ESP32 |
 | [4.9.7](#497---2026-12-27) | 2026-12-27 | Se un sito non si vede nel browser di Aurora, ti propone di aprirlo nel tuo |
@@ -103,6 +104,12 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 | [1.2.0](#120---2026-11-24) | 2026-11-24 | Mixer Sonar e Home in italiano |
 | [1.1.0](#110---2026-11-24) | 2026-11-24 | Nuova Home con Spotify |
 | [1.0.0](#100---2026-11-24) | 2026-11-24 | Prima versione |
+
+## [4.9.10] - 2026-12-28
+
+### Aggiunto
+- «Cerca … nel mio browser» (o «nel Chrome del computer»): Aurora apre subito la ricerca nel browser predefinito del tuo
+  PC, dentro il negozio se lo nomini, senza aprire prima il suo. Di base continua a usare il suo.
 
 ## [4.9.9] - 2026-12-28
 
@@ -1759,6 +1766,7 @@ Prima versione pubblicata (nel codice si chiamava ancora 0.1.0).
 - CI GitHub Actions, workflow di release (APK + installer), script di setup GitHub.
 
 [Unreleased]: https://github.com/Gabry0x/Control-Center/compare/v4.0.1...HEAD
+[4.9.10]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.10
 [4.9.9]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.9
 [4.9.8]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.8
 [4.9.7]: https://github.com/Gabry0x/Control-Center/releases/tag/v4.9.7
