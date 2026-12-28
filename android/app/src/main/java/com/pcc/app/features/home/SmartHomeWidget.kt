@@ -56,6 +56,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.pcc.app.LocalContainer
 import com.pcc.app.LocalSnackbar
 import com.pcc.app.net.ConnectionState
+import com.pcc.app.ui.components.LightSwatches
 import com.pcc.app.ui.components.CardHeader
 import com.pcc.app.ui.components.GlassCard
 import com.pcc.app.ui.components.NeonSlider
@@ -282,13 +283,7 @@ private fun DeviceTile(d: SmartDevice, s: SmartDeviceState?, large: Boolean, onP
         }
         if (s != null && online && (expanded || large) && d.kind == SmartHome.LIGHT && (s.can(SmartHome.COLOR) || s.can(SmartHome.COLOR_TEMP))) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp, bottom = 4.dp)) {
-                if (s.can(SmartHome.COLOR)) QUICK_COLORS.forEach { hex ->
-                    val selected = s.mode == "color" && s.color.equals(hex, ignoreCase = true)
-                    Box(Modifier.size(24.dp).clip(CircleShape).background(parseHex(hex)!!)
-                        .border(if (selected) 2.dp else 0.dp, Color.White, CircleShape)
-                        .clickable { onColor(hex) }
-                        .semantics { contentDescription = "Colore $hex" })
-                }
+                if (s.can(SmartHome.COLOR)) LightSwatches(QUICK_COLORS, s.color.takeIf { s.mode == "color" }, onColor)
                 if (s.can(SmartHome.COLOR_TEMP)) WHITES.forEach { (k, label) ->
                     FilterChip(selected = s.mode == "white" && s.colorTemp?.let { kotlin.math.abs(it - k) < 400 } == true, onClick = { onWhite(k) },
                         label = { Text(label, style = MaterialTheme.typography.labelSmall) }, modifier = Modifier.height(28.dp))

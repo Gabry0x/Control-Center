@@ -8,6 +8,8 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 - **Smart Life non si scollega più** dopo un paio d'ore (app e PC): il rinnovo dell'accesso veniva letto nel
   formato sbagliato. Dopo l'aggiornamento va ricollegato un'ultima volta.
+- **Colori a piacere.** Accanto ai colori pronti c'è un cerchio arcobaleno: apre la tavolozza libera, anche con il
+  codice `#RRGGBB`. Vale per le luci di Casa smart, il colore principale dell'app, le sezioni e i pulsanti.
 
 ## [4.9.11] - 2026-12-28
 
@@ -26,7 +28,7 @@ Ogni versione indica le pull request da cui viene; il link sul numero porta alla
 
 | Versione | Data | Cosa cambia |
 |---|---|---|
-| [4.9.12](#4912---2026-12-28) | 2026-12-28 | Smart Life non si scollega più dopo un paio d'ore |
+| [4.9.12](#4912---2026-12-28) | 2026-12-28 | Smart Life non si scollega più dopo un paio d'ore; colori a piacere |
 | [4.9.11](#4911---2026-12-28) | 2026-12-28 | Le preferenze si vedono e le Note hanno la vista Elenco; collegamenti più sensati |
 | [4.9.10](#4910---2026-12-28) | 2026-12-28 | «Cerca nel mio browser»: Aurora apre la ricerca direttamente nel tuo |
 | [4.9.9](#499---2026-12-28) | 2026-12-28 | Il server si aggiorna chiedendolo ad Aurora; in casa l'app lo ritrova se cambia indirizzo |
