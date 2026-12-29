@@ -71,7 +71,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Notifications with the app closed. Started by hand with the ids of the user's own Firebase project, sent by the PC:
     // no google-services.json (and no Google plugin) in the build.
-    implementation("com.google.firebase:firebase-messaging:24.1.0")
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
     // Frigo: the camera reads barcode and expiry date on the phone (ML Kit, models inside the app: works offline, no AI).
     val camerax = "1.4.1"
     implementation("androidx.camera:camera-camera2:$camerax")
