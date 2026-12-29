@@ -68,7 +68,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // QR of the phone's own Smart Life login (pure Java, no camera).
     implementation("com.google.zxing:core:3.5.3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     // Notifications with the app closed. Started by hand with the ids of the user's own Firebase project, sent by the PC:
     // no google-services.json (and no Google plugin) in the build.
     implementation("com.google.firebase:firebase-messaging:24.1.0")
