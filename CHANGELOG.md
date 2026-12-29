@@ -4,6 +4,12 @@ Tutte le versioni di PC Control Center (agent Windows + app Android), dalla prim
 Formato [Keep a Changelog](https://keepachangelog.com/it/1.1.0/), versionamento [SemVer](https://semver.org/lang/it/).
 Ogni versione indica le pull request da cui viene; il link sul numero porta alla release su GitHub.
 
+## [Non rilasciato]
+
+- **«Spegni il led» non usa più l'AI.** Se hai una sola luce Aurora la comanda subito, se sono di più chiede quale,
+  senza consumare token. Capisce anche «puoi spegnere…», «mi accendi…».
+- Quando per la casa serve davvero il modello, gli arrivano solo gli strumenti della casa e i nomi dei dispositivi.
+
 ## [4.9.12] - 2026-12-28
 
 - **Smart Life non si scollega più** dopo un paio d'ore (app e PC): il rinnovo dell'accesso veniva letto nel

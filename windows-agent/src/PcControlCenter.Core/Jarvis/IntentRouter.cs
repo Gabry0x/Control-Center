@@ -118,8 +118,12 @@ public static partial class IntentRouter
             t = Regex.Replace(t, @"^(?:per favore|per piacere|perfavore|cortesemente|gentilmente|dai|ok|allora|senti|ascolta|ehi|ciao)\b[\s,]*(?=\S)", "", O);
             t = Regex.Replace(t, @"[\s,]+(?:per favore|per piacere|perfavore|grazie|dai|subito|adesso|ora)$", "", O);
             t = Regex.Replace(t, @"^(?:puoi|potresti|riesci a|ti va di|vorrei che (?:tu )?|ho bisogno che (?:tu )?|ti chiedo di|mi serve che (?:tu )?|devi|dovresti|voglio che (?:tu )?)\s*", "", O);
-            t = Regex.Replace(t, @"^(?:mi|me|ci)\s+(?=(?:apri|aprire|avvii|avviare|lanci|lanciare|cerchi|cercare|trovi|trovare|metti|mettere|alzi|alzare|abbassi|abbassare|chiudi|chiudere|mandi|mandare|scrivi|scrivere|dici|dire|porti|portare|fai|fare)\b)", "", O);
+            t = Regex.Replace(t, @"^(?:mi|me|ci)\s+(?=(?:accendi|accendere|accenderesti|spegni|spegnere|spegneresti|riaccendi|riaccendere|apri|aprire|avvii|avviare|lanci|lanciare|cerchi|cercare|trovi|trovare|metti|mettere|alzi|alzare|abbassi|abbassare|chiudi|chiudere|mandi|mandare|scrivi|scrivere|dici|dire|porti|portare|fai|fare)\b)", "", O);
             // Infinitives after "puoi …" → imperative-like stems the patterns know.
+            t = Regex.Replace(t, @"^(?:accendere|accenderesti|accendermi)\b", "accendi", O);
+            t = Regex.Replace(t, @"^(?:spegnere|spegneresti|spegnermi)\b", "spegni", O);
+            t = Regex.Replace(t, @"^(?:riaccendere|riaccendermi)\b", "riaccendi", O);
+            t = Regex.Replace(t, @"^(accendi|accendimi|spegni|spegnimi|riaccendi)\s+(?:anche|pure)\s+", "$1 ", O);
             t = Regex.Replace(t, @"^aprire\b", "apri", O);
             t = Regex.Replace(t, @"^(?:avviare|avvii)\b", "avvia", O);
             t = Regex.Replace(t, @"^(?:lanciare|lanci)\b", "lancia", O);

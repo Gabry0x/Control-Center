@@ -239,7 +239,7 @@ public sealed class JarvisAssistant
     public void ClearConversation()
     {
         _ = LearnNowAsync();
-        lock (_lock) { _history.Clear(); _lines.Clear(); _pending = null; _recentTools.Clear(); }
+        lock (_lock) { _history.Clear(); _lines.Clear(); _pending = null; _pendingDevice = null; _recentTools.Clear(); }
         Journal.Clear();
         Emit("cleared", new JsonObject());
     }
@@ -398,10 +398,12 @@ public sealed class JarvisAssistant
                 heldBack = false;
                 local = true;
                 var routeSw = Stopwatch.StartNew();
-                var (reply, ok) = await RunPlanAsync(plan, tone, cts.Token);
+                // "spegni il led" with no name: the only light, or a question, both without the AI.
+                var (chosen, question) = await ChooseDeviceAsync(plan, text, cts.Token);
+                var (reply, ok) = question is null ? await RunPlanAsync(plan = chosen, tone, cts.Token) : (question, true);
                 Diagnostics.Stage("local_intent", routeSw.Elapsed.TotalMilliseconds, ok);
                 // The named light or plug doesn't exist (nothing was done): the AI looks the devices up and asks.
-                if (ReferenceEquals(reply, HandToAi)) { local = false; success = await RunAiAsync(text, null, Write, cts.Token); }
+                if (ReferenceEquals(reply, HandToAi)) { local = false; success = await RunAiAsync(text, null, Write, cts.Token, home: plan.Kind is IntentKind.SmartPower or IntentKind.SmartBrightness); }
                 else
                 {
                 success = ok;
@@ -758,6 +760,7 @@ public sealed class JarvisAssistant
     /// <summary>A follow-up that fills the detail asked for in the previous turn ("A chi scrivo?" → "a Marco").</summary>
     private IntentPlan? ContinuePending(string text)
     {
+        if (ContinueDevice(text) is { } answered) return answered;
         PendingMessage? p;
         lock (_lock) { p = _pending; _pending = null; }
         if (p is null || p.Expires < _time.GetUtcNow()) return null;
@@ -778,6 +781,37 @@ public sealed class JarvisAssistant
 
         static IntentPlan Send(string contact, string message) => new(IntentKind.SendMessage,
             [new PlannedStep("whatsapp_send_message", new JsonObject { ["contact"] = contact, ["message"] = message })], Slots.Of(("contact", contact), ("message", message)));
+    }
+
+    private sealed record PendingDevice(IntentPlan Plan, HomeCommands.Choice Choice, DateTimeOffset Expires);
+    private PendingDevice? _pendingDevice;
+
+    /// <summary>The answer to "Quale: …?": null when nothing was asked or the words are not one of the choices.</summary>
+    private IntentPlan? ContinueDevice(string text)
+    {
+        PendingDevice? p;
+        lock (_lock) { p = _pendingDevice; _pendingDevice = null; }
+        if (p is null || p.Expires < _time.GetUtcNow()) return null;
+        if (IntentRouter.Route(text) is { } other && other.Kind is not IntentKind.Ack) return other; // a new request wins
+        var clean = IntentRouter.Norm(IntentRouter.Clean(text));
+        if (Regex.IsMatch(clean, @"^(?:annulla|lascia stare|niente|nessun[oa]|lascia perdere|no)$")) return new IntentPlan(IntentKind.Ack, [], new Slots());
+        return HomeCommands.Answer(p.Choice, clean) is { } device ? HomeCommands.WithDevice(p.Plan, device) : null;
+    }
+
+    private async Task<(IntentPlan Plan, string? Question)> ChooseDeviceAsync(IntentPlan plan, string text, CancellationToken ct)
+    {
+        if (plan.Kind is not (IntentKind.SmartPower or IntentKind.SmartBrightness)) return (plan, null);
+        var word = plan.Slots.GetValueOrDefault("device");
+        if (word is null || !HomeCommands.IsGeneric(word)) return (plan, null);
+        var list = await ExecuteNamedAsync("list_smart_devices", new JsonObject { ["state"] = false }, "local", ct);
+        if (!list.Ok || list.Data is not JsonArray devices) return (plan, null);
+        var choice = HomeCommands.Pick(devices, word, HomeCommands.IsPlural(text));
+        if (choice.Ask.Count > 0)
+        {
+            lock (_lock) _pendingDevice = new PendingDevice(plan, choice, _time.GetUtcNow().AddMinutes(2));
+            return (plan, HomeCommands.Question(choice));
+        }
+        return (choice.Device is { } one ? HomeCommands.WithDevice(plan, one) : plan, null);
     }
 
     /// <summary>Returned by a local plan whose device was not found: the same request goes to the AI.</summary>
@@ -1060,7 +1094,7 @@ public sealed class JarvisAssistant
 
     // ================================================================ AI
 
-    private async Task<bool> RunAiAsync(string userText, string? contextNote, Action<string> write, CancellationToken ct)
+    private async Task<bool> RunAiAsync(string userText, string? contextNote, Action<string> write, CancellationToken ct, bool home = false)
     {
         var all = ToolCatalog.Build(_engine.GetDescriptors());
         List<string> recentTools;
@@ -1070,13 +1104,24 @@ public sealed class JarvisAssistant
         var onPc = ToolSelector.IsPrivateRequest(userText);
         var selected = onPc ? ToolSelector.OnlyPrivate(all) : SmartToolSelection ? ToolSelector.Select(all, userText, recentTools, activeCategories: active) : all;
         if (!onPc) selected = ToolSelector.ForSiteTask(selected, all, userText);
+        // A light or plug command: only the smart home tools and the device names, not the whole PC.
+        var homeTools = !onPc && (home || HomeCommands.IsHomeCommand(userText)) ? all.Where(t => t.Category == "smarthome").ToList() : [];
+        var devices = "";
+        if (homeTools.Count > 0)
+        {
+            selected = homeTools;
+            var list = await ExecuteNamedAsync("list_smart_devices", new JsonObject { ["state"] = false }, "local", ct);
+            if (list.Ok && list.Data is JsonArray known && known.Count > 0)
+                devices = "\nDispositivi di casa (usali direttamente, senza rileggere l'elenco): " + HomeCommands.Names(known) + ".";
+        }
+        var homeOnly = homeTools.Count > 0;
         var tools = ToolBudget.Fit(BuildTools(selected, userText, out var byName, notes: !onPc));
         // For a private request the tools not offered are refused too.
         var allNames = onPc ? byName.Keys.ToList() : all.Select(t => t.Name).Concat(new[] { RememberTool, ForgetTool, SaveNoteTool, SearchNotesTool, DeleteNoteTool, ListNotesTool, SyncMemoryTool, TaskTool }).ToList();
-        var found = onPc ? Array.Empty<NoteHit>() : Notes?.Search(userText, AutoNotes + 1, minScore: 1.0, excerptChars: 300, area: AuroraNotes.GuessArea(userText), projectExcerptChars: ProjectChars) ?? Array.Empty<NoteHit>();
+        var found = onPc || homeOnly ? Array.Empty<NoteHit>() : Notes?.Search(userText, AutoNotes + 1, minScore: 1.0, excerptChars: 300, area: AuroraNotes.GuessArea(userText), projectExcerptChars: ProjectChars) ?? Array.Empty<NoteHit>();
         // The profile only when the answer may depend on who the user is ("cosa mi consigli", "come mi chiamo", words of
         // the profile itself), not for "alza il volume": the model can still read it with search_notes.
-        var profile = onPc ? null : Notes?.Profile();
+        var profile = onPc || homeOnly ? null : Notes?.Profile();
         var profileNeeded = profile is not null && (AboutUser(userText) || Notes!.TouchesProfile(userText));
         // The preferences are already in every prompt: not a second time among the recalled notes.
         var recalled = found.Where(h => !AuroraNotes.IsProfile(h.Note) && !IsPreferences(h.Note)).Take(AutoNotes).ToList();
@@ -1094,13 +1139,13 @@ public sealed class JarvisAssistant
         lock (_lock)
         {
             _history.Add(new JsonObject { ["role"] = "user", ["content"] = contextNote + userText });
-            messages = new List<JsonObject> { new() { ["role"] = "system", ["content"] = SystemPrompt(byName.Keys, recalled, about, hasProfile: profile is not null) } };
+            messages = new List<JsonObject> { new() { ["role"] = "system", ["content"] = SystemPrompt(byName.Keys, recalled, about, hasProfile: profile is not null) + devices } };
             messages.AddRange(CompactHistory());
         }
 
         var failures = new Dictionary<string, int>(StringComparer.Ordinal);
         var invalid = 0;
-        var tier = ChooseTier(userText, topicTools: selected.Count > ToolSelector.Core.Count);
+        var tier = homeOnly ? AiTier.Quick : ChooseTier(userText, topicTools: selected.Count > ToolSelector.Core.Count);
         LastTier = tier;
         var choice = TierModel?.Invoke(tier);
         var model = choice?.Model ?? (tier != AiTier.Deep && userText.Length < 120 && selected.Count <= 30 ? FastModel?.Invoke() : null);
